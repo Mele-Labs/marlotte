@@ -5,7 +5,7 @@
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut } = world
+const world = require('./fakes/own-world.cjs'), { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, wait, all, session, waits, bookOf, saved, became, killed, part, parts, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut, went } = world
 const { uuidOf } = require('../own-messages.cjs')
 const { drawing, plain } = require('./fixtures/drawn.cjs')
 
@@ -15,7 +15,7 @@ test('it runs on the owner’s own setup, in its own copy of the project they pi
   assert.deepEqual(await me.act('project'), { ok: true })
   assert.deepEqual(await me.act('retry'), { ok: true })
   assert.ok(me.page().commands.length && me.page().models.length)
-  assert.deepEqual(await me.say('Hello'), { ok: true })
+  assert.deepEqual(went(await me.say('Hello')), { ok: true })
   await me.idle()
   assert.equal(me.last(), 'You said **Hello**')
   const { folder, copy } = me.page()
@@ -207,6 +207,8 @@ test('no is no, with the owner’s words, and Always allow is Claude Code’s ow
   await me.say('make a file')
   await me.until('no more asking', p => p.state === 'idle' && p.items.filter(i => i.name === 'Bash' && !i.running).length === 3)
   assert.equal(me.page().items.findLast(i => i.name === 'Bash').ask, undefined)
+  // The real one keeps that rule in the project, and the tests after this one are to be asked.
+  fs.rmSync(path.join(project, '.claude/settings.local.json'), { force: true })
 })
 
 test('a question is answered in place', { timeout: 60_000 }, async () => {
@@ -411,6 +413,46 @@ test('a turn that failed sends nothing that waited for it', { timeout: 60_000, s
   await me.say('Hello'); await me.idle(); await wait(100)
   assert.deepEqual(me.order().filter(i => i.later).map(i => i.text), ['Then this'])
 })
+test('a turn says what its own stream says: since when, on what, each step as it is written, and how it ended', { timeout: 90_000 }, async () => {
+  const me = await session('at-work', project, () => ({ mcpServers: { marlotte: { type: 'stdio', command: process.execPath, args: [path.join(__dirname, 'fakes/page-tools.cjs')] } } }))
+  await me.act('project')
+  assert.deepEqual([me.page().began, me.page().on, me.page().ended], [undefined, undefined, undefined])
+  const seen = [], plan = async () => {
+    await me.say('plan slowly')
+    let p
+    for (let i = 0; i < 1500; i++) {
+      p = me.page()
+      const now = JSON.stringify(p.making ?? null)
+      if (p.making && seen.at(-1) !== now) seen.push(now)
+      if (p.state === 'waiting') await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' })
+      if (p.state === 'idle' && p.ended && !p.items.some(i => i.queued || i.sending)) break
+      if (p.state === 'working' && p.on.length) {
+        assert.equal(p.items.find(i => i.id === p.on[0]).text, 'plan slowly')
+        assert.ok(p.began <= p.heard && p.heard <= new Date().toISOString())
+      }
+      await wait(10)
+    }
+    return p
+  }
+  const done = await plan(), first = done.order[0]
+  const plans = seen.map(JSON.parse).filter(x => x.tool === 'mcp__marlotte__voyage_plan').map(x => x.steps ?? [])
+  assert.ok(seen.some(x => JSON.parse(x).thinking), JSON.stringify(seen))
+  assert.deepEqual(plans, [[], ['Draw “three” versions'], ['Draw “three” versions', 'Build the one you pick']])
+  assert.deepEqual([done.ended.how, done.ended.on, done.began, done.making, done.on], ['done', [first], undefined, undefined, undefined])
+  assert.ok(done.ended.began < done.ended.at)
+  await me.say('take your time')
+  await me.until('it to start', p => p.state === 'working' && p.items.some(i => i.writing) && p)
+  await me.act('stop')
+  const cut = await me.idle()
+  assert.deepEqual([cut.ended.how, cut.ended.on.length], ['cut', 1])
+  if (real) return
+  await me.say('reach the limit')
+  assert.equal((await me.idle()).ended.how, 'failed')
+  await me.say('crash')
+  const gone = await me.until('it to end', p => p.state === 'off' && p)
+  assert.deepEqual([gone.ended.how, gone.items.find(i => i.id === gone.ended.on[0]).text], ['closed', 'crash'])
+})
+
 test('what stands apart from the words is kept with the words in the box', async () => {
   const me = await session('pasted')
   assert.equal(await me.s.typed.keep('first-mate', { text: 'Look at this', pieces: [{ kind: 'text', text: 'one\ntwo', name: 'Pasted text' }] }), true)
@@ -467,7 +509,7 @@ test('the conversation and its memory outlive the app, and a session Claude Code
   fs.rmSync(path.join(home, '.claude'), { recursive: true, maxRetries: 9, retryDelay: 50 })
   fs.mkdirSync(path.join(home, '.claude')); signIn()
   const anew = await session('restart')
-  assert.deepEqual(await anew.say('what have I said'), { ok: true })
+  assert.deepEqual(went(await anew.say('what have I said')), { ok: true })
   await anew.idle()
   assert.equal(anew.page().folder, folder) // and what was made there
   assert.ok(anew.page().items.some(i => i.event === 'recalled'))
@@ -534,7 +576,7 @@ test('only a press gives it a role it doesn’t hold', { timeout: 60_000 }, asyn
 
 test('the folder is the Ship’s: one for the whole crew, there again next time', { timeout: 60_000 }, async () => {
   const other = path.join(base, 'ship-folder')
-  fs.mkdirSync(other)
+  fs.mkdirSync(other); fs.writeFileSync(path.join(other, 'notes.txt'), 'one\ntwo\nthree\n')
   // Put there before the app first opens, as scripts/try-marlotte does.
   const dir = path.join(base, 'host-ship')
   fs.mkdirSync(dir, { mode: 0o700 })
@@ -581,7 +623,7 @@ test('while the folder changes nobody still in the old one is sent anything', { 
   let picks = project
   const me = await session('moving', () => picks), to = (role, action, more) => me.s.act({ role, action, ...more }, {}, true)
   await me.act('project')
-  for (const role of ['first-mate', 'engineer']) assert.deepEqual(await to(role, 'send', { text: 'Hello' }), { ok: true })
+  for (const role of ['first-mate', 'engineer']) assert.deepEqual(went(await to(role, 'send', { text: 'Hello' })), { ok: true })
   // Pressed just now, before anything has started: it isn't cut off by the folder.
   picks = other
   assert.equal((await to('first-mate', 'project')).refused, 'busy')
@@ -593,7 +635,7 @@ test('while the folder changes nobody still in the old one is sent anything', { 
   for (const [action, more] of [['send', { text: 'And now?' }], ['retry'], ['new'], ['project']]) assert.deepEqual(await to('engineer', action, more), { refused: 'busy', why: 'The Ship’s folder is still changing. Try again in a moment.' }, action)
   assert.deepEqual([me.s.page('engineer').items.length, me.s.typed.read('engineer').text], [said, 'And now?'])
   assert.deepEqual(await move, { ok: true })
-  assert.deepEqual(await to('engineer', 'send', { text: 'And now?' }), { ok: true })
+  assert.deepEqual(went(await to('engineer', 'send', { text: 'And now?' })), { ok: true })
   await me.until('its reply', () => me.s.page('engineer').items.findLast(i => i.kind === 'role')?.text.includes('And now?'))
   assert.equal(me.s.page('engineer').folder, other)
   assert.ok(!me.s.page('engineer').items.some(i => i.unsent || i.refused || i.stuck))
@@ -669,12 +711,12 @@ test('the owner’s words are in the Engine before Claude Code has them, once', 
   await me.act('project')
   await me.act('open')
   me.crew.offline = true
-  assert.deepEqual(await me.say('Hello'), { ok: true })
+  assert.deepEqual(went(await me.say('Hello')), { ok: true })
   assert.deepEqual(me.stuck(), [['Hello', 'not-sent']])
   assert.deepEqual(await me.act('drop', { id: me.page().items[0].id }), { ok: true })
   me.crew.offline = false
   me.crew.deaf = true
-  assert.deepEqual(await me.say('Hello'), { ok: true }) // kept, but nobody saw the answer
+  assert.deepEqual(went(await me.say('Hello')), { ok: true }) // kept, but nobody saw the answer
   const [press] = me.page().items
   assert.deepEqual([press.text, press.stuck], ['Hello', 'unsure'])
   assert.equal(me.last(), undefined)
@@ -755,7 +797,7 @@ test('one press nobody saw kept is one message, however it is found again, and C
     assert.deepEqual([press.text, press.stuck, owed(me).length], ['Add a reminder', 'unsure', 1])
     me = await between(me, press.id)
     // The next words take it along when it hasn't gone.
-    assert.deepEqual(await me.say('Something else'), { ok: true })
+    assert.deepEqual(went(await me.say('Something else')), { ok: true })
     await me.idle()
     assert.equal(me.crew.messages.filter(m => m.body === 'Add a reminder').length, 1, name)
     assert.equal(me.order().filter(i => i.text === 'Add a reminder').length, 1, name)
@@ -774,7 +816,7 @@ test('the same words pressed again are another message', { timeout: 60_000 }, as
   me.crew.deaf = false
   await me.say('Something else')
   await me.idle()
-  assert.deepEqual(await me.say('Hello, yes'), { ok: true })
+  assert.deepEqual(went(await me.say('Hello, yes')), { ok: true })
   await me.idle()
   assert.equal(me.last(), 'You said **Hello, yes**')
   assert.equal(me.crew.messages.filter(m => m.body === 'Hello, yes').length, 2)
@@ -889,7 +931,7 @@ test('a press is out of the box and written down before Send answers, and nothin
   await me.act('project')
   await me.act('retry')
   await me.s.typed.keep('first-mate', { text: 'Hello' })
-  assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello' }, {}, true), { ok: true })
+  assert.deepEqual(went(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello' }, {}, true)), { ok: true })
   assert.deepEqual([box(me).text, box(me).sent.map(p => p.text)], ['', ['Hello']])
   await me.idle()
   await me.s.typed.keep('first-mate', { text: 'Hello again' })
@@ -933,7 +975,7 @@ test('with the disk full after Return, what says Not sent was not sent, before a
   // The press is on disk, and nothing after it can be.
   hooks.onSaved = file => { if (file.startsWith(folder)) { hooks.onSaved = undefined; fs.chmodSync(folder, 0o500) } }
   try {
-    assert.deepEqual(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' }), { ok: true })
+    assert.deepEqual(went(await me.s.act({ role: 'first-mate', action: 'send', text: 'Hello again' })), { ok: true })
     await me.until('it to stop', () => me.stuck().length)
     assert.deepEqual([me.stuck(), posted()], [[['Hello again', 'not-sent']], 0])
     await me.s.close()
@@ -991,7 +1033,8 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   assert.deepEqual(me.order().filter(i => i.kind === 'tool').map(i => i.name), ['Read', 'Edit'])
   assert.equal(me.crew.messages.filter(m => m.body.startsWith('change notes')).length, 1) // nothing goes by itself
   // Asked again: another message, with its picture, and Claude Code is told what may have run.
-  assert.deepEqual(await me.act('repeat', { id }), { ok: true })
+  const { ok, id: again } = await me.act('repeat', { id })
+  assert.ok(ok && me.order().find(i => i.press === again)?.repeats === id)
   assert.deepEqual(await me.act('repeat', { id }), { refused: 'state' })
   const ask = await me.asks()
   assert.deepEqual([last('change notes').id === id, last('change notes').images], [false, [png]])
@@ -1011,7 +1054,7 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   await me.until('it to begin', p => p.items.some(i => i.writing))
   await me.act('stop')
   await me.idle()
-  assert.equal(marks().length, 1)
+  assert.deepEqual(marks().slice(1), [['take your time', 'stopped', 0]])
   assert.equal(Object.values(saved(bookOf(me)).messages[last('take your time').id].ids).at(-1), 'stopped')
   // Finished as the app died: the answer is in Claude Code's record.
   await me.say('Hello again')
@@ -1021,13 +1064,33 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   became(me, answered, 'taken')
   me = await session('unanswered')
   await me.act('open')
-  assert.deepEqual(marks(), [['change notes', 'asked', ran]])
+  assert.deepEqual(marks(), [['change notes', 'asked', ran], ['take your time', 'stopped', 0]])
   if (real) return
   for (const words of ['reach the limit', 'crash']) {
     await me.say(words)
     await me.until('it to end', () => marks().at(-1)[0] === words)
     assert.deepEqual(marks().at(-1), [words, 'no', 0])
   }
+})
+
+test('one the owner stopped says so, and is asked again where it was first said', { timeout: 90_000, skip: real && 'reads what the stand-in was told' }, async () => {
+  const me = await session('stopped-asked'), marks = () => me.order().filter(i => i.kind === 'you').map(i => [i.text, i.unanswered]), last = text => me.order().findLast(i => i.kind === 'you' && i.text === text)
+  await me.act('project')
+  await me.say('take your time')
+  await me.until('it to begin', p => p.items.some(i => i.writing))
+  await me.act('stop')
+  await me.idle()
+  assert.deepEqual(marks(), [['take your time', 'stopped']])
+  const { id } = last('take your time')
+  assert.equal((await me.act('repeat', { id })).ok, true)
+  assert.deepEqual(await me.act('repeat', { id }), { refused: 'state' })
+  await me.until('it to begin', p => p.items.some(i => i.writing))
+  assert.deepEqual([marks(), last('take your time').repeats], [[['take your time', 'asked'], ['take your time', undefined]], id])
+  await me.act('stop')
+  await me.idle()
+  await me.say('what have I said')
+  await me.idle()
+  assert.match(me.last(), /They stopped you before it was done\./)
 })
 
 test('killed within a second of the message before, each message keeps its place and what ran for it', { timeout: 60_000 }, async () => {
@@ -1228,7 +1291,7 @@ test('the role is taken at a press, once, and nothing of Claude Code runs withou
     await me.act('open') // looking asks nothing
     assert.equal(me.crew.asked, 1)
     me.crew.says = 'role' // agreed to, then not given by the Engine
-    assert.deepEqual(await me.say('Hello'), { ok: true })
+    assert.deepEqual(went(await me.say('Hello')), { ok: true })
     assert.deepEqual(me.stuck(), [['Hello', 'not-sent']])
     assert.equal(me.page().trouble.why, 'role')
     assert.deepEqual(me.crew.messages, [])
@@ -1346,7 +1409,7 @@ test('First mate is told what the owner has open', { timeout: 60_000 }, async ()
   assert.deepEqual([me.page().items[0].text, me.page().items[0].about], ['Hello', { kind: 'Page', id: 'p-1', name: 'Reminders\n"now"' }])
   if (real) assert.ok(world.provider.seen.some(x => x.includes(JSON.stringify('the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"').slice(1, -1))))
   else assert.match(me.last(), /the owner has the Page "Reminders\\n\\"now\\"" open, id "p-1"/)
-  assert.deepEqual(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } }), { ok: true })
+  assert.deepEqual(went(await me.say('Hello', { about: { kind: 'Result', id: 'r-1', name: 'Reminders sent' } })), { ok: true })
   await me.idle()
   // First mate reads a Voyage by its id, and can't find it from a decision's.
   await me.say('Which?', { about: { kind: 'Decision', id: 've_7 in Voyage harbor', name: 'Keep it?' } })
@@ -1424,30 +1487,8 @@ console.log(JSON.stringify({ ok: true, receipt: { op: a[a.indexOf('call') + 1], 
   await Promise.all([change, end])
 })
 
-// An Engine that takes `slow` ms over each call, and writes down what it kept. `hold(n)` keeps the nth change and
-// those after it from being written until `go()`, or for good with `lose()`. `begun()` says how many have come.
-function slowEngine(name, slow) {
-  const cli = path.join(base, name), log = cli + '.log'
-  const held = cli + '.held', came = cli + '.came'
-  fs.writeFileSync(log, ''); fs.writeFileSync(came, '')
-  fs.writeFileSync(cli, `#!${process.execPath}
-const a = process.argv, op = a[a.indexOf('call') + 1], input = JSON.parse(a[a.indexOf('--input') + 1])
-setTimeout(() => {
-  const fs = require('node:fs'), log = ${JSON.stringify(log)}, read = () => fs.readFileSync(log, 'utf8').split('\\n').filter(Boolean).map((x, n) => ({ id: 'en_' + (n + 1), ...JSON.parse(x) }))
-  if (op === 'voyage.record') {
-    fs.appendFileSync(${JSON.stringify(came)}, 'x')
-    const n = fs.statSync(${JSON.stringify(came)}).size, at = () => { try { return fs.readFileSync(${JSON.stringify(held)}, 'utf8') } catch { return '' } }
-    for (let to; (to = at()) && (to === 'lose' || n >= +to);) { if (to === 'lose') process.exit(1); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10) }
-    fs.appendFileSync(log, JSON.stringify(input) + '\\n')
-  }
-  console.log(JSON.stringify({ ok: true, receipt: { op, caller: { kind: 'agent', id: 'first-mate@marlotte', binding: 'b' } }, result: op === 'catalogue.list' ? { operations: [] } : op === 'voyage.list' ? { voyages: [] } : op === 'voyage.entries' ? { entries: read() } : { id: read().at(-1)?.id } }))
-}, op === 'catalogue.list' ? 0 : ${slow})
-`, { mode: 0o700 })
-  // Written beside it and moved there, so it is never read half written.
-  const set = to => { fs.writeFileSync(held + '.new', to); fs.renameSync(held + '.new', held) }
-  return { cli, hold: n => set(String(n)), go: () => fs.rmSync(held), lose: () => set('lose'), begun: () => fs.statSync(came).size, kept: () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(x => JSON.parse(x).kind) }
-}
-const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known' }] }
+const slowEngine = (name, slow) => require('./fixtures/slow-engine.cjs')(path.join(base, name), slow)
+const CREATE = { title: 'Reminders', brief: 'Send them', steps: [{ title: 'Look', outcome: 'Known', role: 'first-mate' }] }
 const asking = (name, args) => ({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
 
 test('a change whose tools stopped is never said to have failed, and a read can be tried again', { timeout: 30_000 }, async () => {
@@ -1540,7 +1581,7 @@ test('a change cut short after its message was stopped is said on a line of its 
   await me.s.close(); e.lose()
   const back = await session('closing-stopped', project, tools)
   await back.act('open'); await back.read()
-  assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [[undefined, undefined], ['no', undefined]])
+  assert.deepEqual(back.order().filter(i => i.kind === 'you').map(i => [i.unanswered, i.half]), [['stopped', undefined], ['no', undefined]])
   assert.deepEqual(back.order().filter(i => i.event === 'unfinished').map(i => i.text), ['Reminders'])
   await back.s.close()
 })
@@ -1935,7 +1976,7 @@ test('one the sign-in failed for is there to send again, wherever it stands amon
     // What was new came after all that was there, and the page says what to do about the sign-in.
     const all = me.order(), at = text => all.findIndex(i => i.text === text), signedOut = all.findLastIndex(i => i.event === 'signed-out')
     assert.ok(at('Four') > all.findLastIndex(i => i.kind === 'role') && signedOut > at('Four'), JSON.stringify(all.map(i => i.event ?? i.text)))
-    assert.match(plain(drawing().ownItemHTML(all[signedOut], me.page(), false, [], () => false, all)), /couldn’t sign in.*then send these again\.$/)
+    assert.match(plain(shown().ownItemHTML(all[signedOut], me.page(), false, [], () => false, all)), /couldn’t sign in.*then send these again\.$/)
     // He signs in and sends another. Until that has gone the list of crew still says it. Each then stands where First mate
     // read it, with what was said after it, and does so when opened again.
     fs.rmSync(out)
@@ -2187,6 +2228,27 @@ test('what goes to Claude Code is what the record says, after a kill and when a 
   } finally { for (const f of ['signed-out', 'handed']) fs.rmSync(path.join(home, f), { force: true }) }
 })
 
+test('asked again, a message stands where it was first said: a newer one that never arrived is what the owner says now', { timeout: 90_000, skip: real && 'the real one needs a login that expires' }, async () => {
+  const out = path.join(home, 'signed-out')
+  try {
+    const me = await session('older-again')
+    await me.act('project')
+    await me.say('Make it blue, stay busy')
+    await me.until('it to begin', p => p.state === 'working')
+    await killed(me)
+    fs.writeFileSync(out, '')
+    await me.say('No, red'); await me.idle()
+    fs.rmSync(out)
+    assert.deepEqual(went(await me.act('repeat', { id: one(me, 'Make it blue, stay busy') })), { ok: true })
+    await me.until('it to be given', () => /No, red/.test(me.last()))
+    const given = me.last()
+    assert.match(part(given, 'before'), /asks again\.\]\n(\[.*\]\n)*Make it blue, stay busy$/)
+    assert.doesNotMatch(part(given, 'before'), /red/)
+    assert.match(given, /No, red\**$/)
+    await me.act('stop'); await me.idle(); await me.s.close()
+  } finally { fs.rmSync(out, { force: true }) }
+})
+
 test('Ask again sends what went along with it too, also after Marlotte opens again', { timeout: 120_000, skip: real && 'the real one needs a login that expires' }, async () => {
   const out = path.join(home, 'signed-out')
   try {
@@ -2201,7 +2263,7 @@ test('Ask again sends what went along with it too, also after Marlotte opens aga
       await killed(me)
       if (name === 'along-reopened') { await me.s.close(); me = await session(name); await me.read() }
       assert.deepEqual(waits(me), ['One read', 'Two read', 'Three, stay busy no'])
-      assert.deepEqual(await me.act('repeat', { id: one(me, 'Three, stay busy') }), { ok: true })
+      assert.deepEqual(went(await me.act('repeat', { id: one(me, 'Three, stay busy') })), { ok: true })
       await me.idle()
       assert.equal(part(me.last(), 'before'), 'One\n\nTwo'); assert.match(me.last(), /\nThree, stay busy\*\*$/)
       assert.deepEqual(waits(me), ['One read', 'Two read', 'Three, stay busy asked', 'Three, stay busy read'])
@@ -2230,8 +2292,9 @@ test('what the owner answered is kept when everything stops before it is heard, 
     assert.ok(me.order().some(i => i.use === ask.use && shows(i)), 'shown where it was asked')
     const said = me.order().find(i => i.kind === 'you' && i.text === name)
     assert.equal(said.unanswered, 'no')
-    assert.deepEqual(await me.act('repeat', { id: said.id }), { ok: true })
+    const again = await me.act('repeat', { id: said.id })
     await me.idle()
+    assert.deepEqual(again, { ok: true, id: me.order().findLast(i => i.kind === 'you').press })
     assert.match(me.last(), goes)
     await me.s.close()
   }
@@ -2248,11 +2311,12 @@ test('First mate is told it hasn’t seen a message only of those it never had',
     await me.say('Two, stay busy')
     await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
     await killed(me)
-    // It had the first with the second. Another was said elsewhere since.
-    await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.act('open')
-    assert.deepEqual(waits(me), ['One read', 'Two, stay busy no', 'Three waits'])
+    // It had the first with the second. Two more were said elsewhere since, and the last of them is what the owner says now.
+    await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.crew.engine.tell('first-mate', 'elsewhere too', 'Four'); await me.act('open')
+    assert.deepEqual(waits(me), ['One read', 'Two, stay busy no', 'Three waits', 'Four waits'])
     await me.act('repeat', { id: one(me, 'Two, stay busy') }); await me.idle()
-    assert.equal(part(me.last(), 'before'), 'One\n\n[From Marlotte: you haven’t seen this one.]\nThree')
+    assert.equal(part(me.last(), 'before'), 'One\n\n[From Marlotte: this is the one the owner asks again.]\nTwo, stay busy\n\n[From Marlotte: you haven’t seen this one.]\nThree')
+    assert.match(me.last(), /\nFour\**$/)
     assert.doesNotMatch(me.last(), /earlier, and you haven’t seen it/)
     await me.close()
   } finally { fs.rmSync(out, { force: true }) }
@@ -2316,7 +2380,7 @@ test('where the work has moved to another Marlotte, nobody starts, and what was 
 })
 
 test('the page says only what will help with a sign-in, a subscription or a change left half made', () => {
-  const c = drawing()
+  const c = shown()
   const page = { name: 'first-mate', title: 'First mate', state: 'idle', project: '/work' }
   const line = (all, n) => plain(c.ownItemHTML(all[n], page, false, [], () => false, all))
   const you = more => ({ id: 'y', kind: 'you', text: 'Hello', ...more }), out1 = more => ({ id: 'e', kind: 'event', event: 'signed-out', text: 'your login expired', ...more })
@@ -2363,6 +2427,7 @@ test('the page says only what will help with a sign-in, a subscription or a chan
   assert.deepEqual([up(waiting, 0), up(waiting, 1), up([waiting[0]], 0)], ['One', 'TwoFirst mate reads these next', 'OneFirst mate reads this next'])
   const said = more => plain(c.ownItemHTML(you({ unanswered: 'no', ran: 1, ...more }), page, false))
   assert.equal(said(), 'HelloNo answer. First mate may already have done some of it: the action below.Ask again')
+  assert.match(said({ unanswered: 'stopped' }), /Ask again$/)
   assert.equal(said({ half: ['Reminders'] }), 'HelloA change to “Reminders” may be half made, and this got no answer. Ask again, and First mate looks at what’s there first.Ask again')
   assert.equal(said({ half: ['Reminders', '', 'Tides'] }), 'HelloChanges to “Reminders” and “Tides” may be half made, and this got no answer. Ask again, and First mate looks at what’s there first.Ask again')
   assert.equal(half(undefined), 'A change may be half made. Your next message tells First mate to look before doing it again.')
@@ -2524,7 +2589,10 @@ test('the permission mode is said only once it is known', { timeout: 60_000 }, a
 test('@ offers the project’s files', { timeout: 60_000 }, async () => {
   const me = await session('files')
   await me.act('project')
-  assert.deepEqual(await me.s.files('first-mate', 'not'), ['notes.txt'])
+  // A program the project names to watch its files isn't run for this.
+  const watch = path.join(home, 'watch'), ran = path.join(home, 'watch-ran')
+  fs.writeFileSync(watch, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o700 }); git('config', 'core.fsmonitor', watch)
+  try { assert.deepEqual(await me.s.files('first-mate', 'not'), ['notes.txt']); assert.equal(fs.existsSync(ran), false) } finally { git('config', '--unset', 'core.fsmonitor') }
   const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   await me.say('Hello', { pictures: [{ name: 'a.png', src: picture }] })
   await me.idle()
@@ -2978,7 +3046,7 @@ test('with every record on this Mac gone, it says how many answers may not have 
   await start('gone', { blank: false })
   assert.equal(gone(), undefined)
 })
-test('what waits on the owner names the Voyage and step it was on when it asked', { timeout: 60_000 }, async () => {
+test('what waits on the owner names the Voyage it was on when it asked', { timeout: 60_000 }, async () => {
   const me = await session('asking')
   let host
   me.s.join(undefined, { connect: talk => { host = talk }, look() {}, follow() {} })
@@ -2992,6 +3060,13 @@ test('what waits on the owner names the Voyage and step it was on when it asked'
   await me.say('wait for me', { about: { kind: 'Voyage', id: 'reminders', name: 'Reminders' } }); await me.asks()
   assert.deepEqual(host.asking(), [{ role: 'first-mate', kind: 'permission', voyage: 'reminders' }])
   await answer()
+})
+test('it names the step a crew member said it started, and never one it only looked at', { timeout: 60_000, skip: real && 'the calls are the stand-in’s own' }, async () => {
+  const me = await session('asking-step')
+  let host
+  me.s.join(undefined, { connect: talk => { host = talk }, look() {}, follow() {} })
+  await me.act('project')
+  const answer = async () => { const i = await me.asks(); await me.act('answer', { id: i.id, behavior: 'allow' }); await me.idle() }
   // The step it is on is the one it said it started. What it only looked at, finished or couldn't start is never named.
   const a = { voyage: 'a', step: 's1' }, b = { voyage: 'b', step: 's9' }, on = (at, state) => ['voyage_step', { ...at, state }], read = v => ['voyage_read', { voyage: v }], about = { about: { kind: 'Voyage', id: 'a', name: 'A' } }
   for (const [calls, more, where] of [

@@ -17,7 +17,7 @@ export type UpdateView = {
   problem: Problem | null
   progress: { bytes: number; total: number } | null
   /** `runs`: the commands the owner played that still run, and in whose conversation. */
-  held: { crew: string[]; runs?: { role: string; id: string; command: string }[]; words: boolean } | null
+  held: { crew: string[]; runs?: { role: string; id: string; command: string }[]; merging?: boolean; words: boolean } | null
   // What it waits to do, while `waiting`.
   waitingFor?: 'restart' | 'count' | null
   // That count is for data set aside, which would be brought back.
@@ -102,7 +102,7 @@ export function strip(v: UpdateView): { mark: Icon; words: string; tone?: 'ready
   const to = v.offer?.label ?? 'a build'
   if (v.state === 'downloading') return { mark: 'running', words: `Getting ${to}` }
   if (v.state === 'preparing') return { mark: 'running', words: `Checking ${to}` }
-  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? v.held?.runs?.length && !v.held.crew.length ? 'Waiting for your command' : 'Waiting for your crew' : 'Waiting to restart' }
+  if (v.state === 'waiting') return { mark: 'held', words: v.waitingFor === 'count' ? v.held?.crew.length ? 'Waiting for your crew' : v.held?.runs?.length ? 'Waiting for your command' : v.held?.merging ? 'Waiting for your project' : 'Waiting for your crew' : 'Waiting to restart' }
   if (v.state === 'closing') return { mark: 'running', words: 'Restarting' }
   if (v.state === 'counting') return { mark: 'running', words: 'Checking your data' }
   if (v.leaving) return { mark: 'held', words: 'Waiting for your answer' }
@@ -126,8 +126,8 @@ export function leftBehind(w: Written): string[] {
 
 export function waitingFor(held: UpdateView['held'], title: (name: string) => string, counting = false): string[] {
   const crew = held?.crew ?? [], runs = held?.runs?.length ?? 0, words = 'Some of your changes aren’t saved yet.'
-  const going = [...(crew.length ? [names(crew, title)] : []), ...(runs ? [runs === 1 ? 'A command you ran is still going.' : `${runs} commands you ran are still going.`] : [])]
-  const finish = runs === 1 && !crew.length ? 'it finishes' : 'they finish'
+  const going = [...(crew.length ? [names(crew, title)] : []), ...(runs ? [runs === 1 ? 'A command you ran is still going.' : `${runs} commands you ran are still going.`] : []), ...(held?.merging ? ['Accepted work is going into your project.'] : [])]
+  const finish = !crew.length && runs + (held?.merging ? 1 : 0) === 1 ? 'it finishes' : 'they finish'
   if (counting) return [`${going.join(' ') || 'Your crew is still working.'} When ${finish}, you’ll see what would be set aside.`]
   if (going.length && held?.words) return [...going, words, `Marlotte restarts when ${going.length > 1 ? 'all of that is' : 'both are'} done.`]
   return going.length ? [`${going.join(' ')} Marlotte restarts when ${finish}.`] : held?.words ? [words + ' Marlotte restarts when they are.'] : []

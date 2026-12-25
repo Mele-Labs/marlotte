@@ -6,13 +6,15 @@ import { released } from './released'
 import { sends } from '../application/preferences'
 import { quietHints } from './hints'
 import { longQuotes } from './long-quotes'
-import { MOMENT, renew, settled } from './settles'
+import { MOMENT, carry, renew, settled, wrote } from './settles'
 import { ownCards, type CardHost } from './own-cards'
-import { belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
+import { answeredIn, belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
+import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/waits'
+import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import type { Message } from '../components/about'
-import { ownAboutHTML } from '../components/own-said'
-import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
+import { boxWith, ownAboutHTML } from '../components/own-said'
+import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
 // What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
 export function sentFrom(field: HTMLTextAreaElement, sent: number) {
@@ -26,7 +28,9 @@ export function sentFrom(field: HTMLTextAreaElement, sent: number) {
 // is sent; then `then` tells the host, which gives it room. In the `here` view it is
 // opened in place, under a line that already says who this is, and in the `beside` view it stands next to what the owner has
 // open. `then` closes both. In the `block` view it is part of a Voyage's page. `things` are what @ can name besides files.
-export function ownConversation(port: OwnPort, name: string, how: () => Parameters<typeof sends>[1], host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => []) {
+export function ownConversation(port: OwnPort, name: string, how: () => Parameters<typeof sends>[1], host: () => CardHost | undefined = () => undefined, things: () => Array<{ href: string; name: string; what: string }> = () => [],
+  // What the session holds now, also while this is put away and isn't read.
+  known: () => { page?: OwnPage; items: readonly OwnItem[] } | undefined = () => undefined) {
   quietHints()
   const el = document.createElement('article')
   el.dataset.own = name
@@ -45,12 +49,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
   const cards = ownCards(host, { read: () => refresh(), write, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
-    steady, near, toPlan, onward: () => { onto(); follow() } })
-  function write() {
-    // A request of First mate's stands where the box does, and their words need the box.
-    if (asked) writes(true)
-    field.focus()
-  }
+    steady, near, toPlan, onward: () => { onto(); follow() }, unsaid: slug => unsaid(slug) })
+  // A request of First mate's stands where the box does, and their words need the box.
+  function write(text?: string) { if (asked) writes(true); opening(text); field.focus() }
+  function opening(text?: string) { if (text) { field.value = boxWith(text, field.value); edited(0) } }
+  // The plan waiting for a word goes back to the end when First mate has answered what was said since, so Approve is
+  // under the answer. It is moved only then, and never while it writes.
+  let planned: { id: string; after?: string } | undefined
 
   // The page follows its newest line until the owner scrolls away from it, or First mate asks them something. A new
   // quiz or plan is brought into view, its heading first, and what is said after it doesn't push it away.
@@ -63,7 +68,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const edge = () => { const top = scroller.getBoundingClientRect().top; return { top: top + head.offsetHeight + 16, foot: top + scroller.clientHeight - 16 } }
   // Where the page is, and the furthest it can go.
   const noted = () => { last = scroller.scrollTop; most = scroller.scrollHeight - scroller.clientHeight }
-  const move = (by: number) => { scroller.scrollTop += by; noted() }
+  const move = (by: number) => { carry(scroller, scroller.scrollTop + by); noted() }
   // On to the newest line, wherever they are now.
   // Once a command is played it follows that command instead, so its output and its Stop stay in view.
   let watched: HTMLElement | undefined
@@ -170,12 +175,24 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     held = undefined
     // Nor while they answer a question here, which would move under them.
     if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
-    scroller.scrollTop = scroller.scrollHeight
+    carry(scroller, scroller.scrollHeight)
     noted()
   }
 
-  // What the keyboard reaches is brought below the name at the top, never under it.
-  new ResizeObserver(() => { scroller.style.scrollPaddingTop = head.offsetHeight + 16 + 'px'; follow(); paintBelow() }).observe(scroller)
+  // Shown again, or made smaller: what came meanwhile is brought up, and what they are asked stays in view.
+  new ResizeObserver(() => {
+    // What the keyboard reaches is brought below the name at the top, never under it.
+    scroller.style.scrollPaddingTop = head.offsetHeight + 16 + 'px'
+    moved()
+    arrive([])
+    // What they are writing in stays where it is.
+    const at = held && cards.waits(held) && !thread.contains(document.activeElement) && asks(held)
+    if (at) near(at)
+    follow()
+    paintBelow()
+  }).observe(scroller)
+  // What First mate is doing gets longer by itself: a minute of nothing new is said under it.
+  new ResizeObserver(() => follow()).observe(get('[data-own-work]'))
 
   const put = (host: HTMLElement, words: string) => { const html = how() === 'command' ? words.replaceAll('  ↵"', '  ⌘↵"') : words; if (host.dataset.drawn === html) return; host.dataset.drawn = html; host.innerHTML = html }
   // What a helper does is folded under its line. What waits for the owner never is.
@@ -209,8 +226,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     }
     cards.drop(id)
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
-    const t = document.createElement('template')
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : [], x => pageNamed(x, pages))
+    const t = document.createElement('template'), all = i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : []
+    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), all, x => pageNamed(x, pages), answeredIn(all, parts))
     const next = t.content.firstElementChild as HTMLElement | null
     // What it did for itself isn't shown.
     if (!next) { old?.remove(); return void rows.delete(id) }
@@ -258,6 +275,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (next.items.some(i => i.kind === 'you')) for (const i of items.values()) if (i.kind === 'you' && (i.unsent || i.unsure || i.queued)) dirty.add(i.id)
         // What to do about a failed sign-in goes by what was sent since.
         if (next.items.some(i => i.kind === 'you' || i.kind === 'event')) for (const i of items.values()) if (i.kind === 'event' && i.event === 'signed-out') dirty.add(i.id)
+        // What the owner answered is in the quiz's card for as long as that is there.
+        if (next.items.some(i => i.kind === 'tool')) for (const i of items.values()) if (i.kind === 'you' && i.of) dirty.add(i.id)
         const all = next.order.flatMap(id => items.get(id) ?? [])
         steady(() => {
         const there = new Set(next.order)
@@ -271,8 +290,14 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         for (const id of dirty) draw(id)
         if (played.size) for (const [id, row] of rows) { const i = items.get(id); if (i?.kind === 'role' && !dirty.has(id) && played.has(i.kept ?? id)) plays.paint(row) }
         plays.tick()
+        const open = [...all].reverse().find(i => i.kind === 'tool' && parts.get(i.id)?.includes('plan') && cards.waits(i.id) === 'plan'), end = all.at(-1)
+        if (!open) planned = undefined
+        else if (planned?.id !== open.id) planned = { id: open.id }
+        if (open && next.state === 'idle' && end !== open && all.slice(all.indexOf(open) + 1).some(i => i.kind === 'you' && !i.queued && !i.later)) planned!.after = end!.id
+        if (open) cards.said(open.id, !!planned!.after)
+        const order = planned?.after && next.order.includes(planned.after) ? next.order.filter(id => id !== planned!.id).flatMap(id => id === planned!.after ? [id, planned!.id] : id) : next.order
         let at: Element | null = thread.firstElementChild
-        for (const id of next.order) {
+        for (const id of order) {
           const row = rows.get(id), i = items.get(id)
           if (!row || above(i)) continue
           if (row === at) at = at.nextElementSibling
@@ -284,7 +309,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (row) rest(row)
         })
         arrive(next.order.filter(id => !known.has(id)))
-        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.order.flatMap(id => items.get(id) ?? [])))
+        put(head, ownHeadHTML(next, el.dataset.view === 'beside', next.order.flatMap(id => items.get(id) ?? []), next.state === 'idle' && within() && host()?.work?.() ? 'Sending' : ''))
         get('[data-lamp-load]').hidden = !next.reading
         put(get('[data-own-folder]'), ownFolderHTML(next))
         const words = ownNoticeHTML(next)
@@ -297,18 +322,44 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (menu) { picker(menu.what)?.setAttribute('aria-expanded', 'true'); fill() }
         // The keyboard stays with the box when what it was on goes.
         const on2 = get('[data-own-now]').contains(document.activeElement) || get('[data-own-later]').contains(document.activeElement)
-        put(get('[data-own-now]'), ownNowHTML(next, all, stops()))
+        nowLine(next, all)
         lists(all)
         if (on2 && document.activeElement === document.body) field.focus({ preventScroll: true })
         drawAsks(all)
         fit()
         if (on && el.contains(picks) && !picks.contains(document.activeElement)) picker(on)?.focus({ preventScroll: true })
-        field.placeholder = working() ? 'Add to what it’s doing' : `Message ${next.title}`
+        hint()
         field.setAttribute('aria-label', `Message ${next.title}`)
         el.dataset.state = next.state
         controls()
         follow()
       } while (again)
+  }
+  // What it is on, by the name of what the owner waits for when that is a Voyage's plan.
+  let nowKey = '', workKey = ''
+  const count = steadyClock()
+  const still = (html: string) => html.replace(/>\d+(:\d\d)+</g, '><').replace(/Nothing new for [^<]+/, '')
+  function nowLine(p: OwnPage, all: readonly OwnItem[]) {
+    // In the Voyage's own page, the page says it where the plan will be.
+    const card = within() && el.dataset.view !== 'block' ? host()?.work?.() : undefined, cardKey = still(card?.html ?? '')
+    if (cardKey !== workKey) {
+      const at = get('[data-own-work]'), on = at.contains(document.activeElement)
+      workKey = cardKey
+      put(at, card?.html ?? '')
+      if (on) (at.querySelector<HTMLElement>('button') ?? field).focus({ preventScroll: true })
+    }
+    // Said there, it isn't said again over the box, unless First mate is on something else first.
+    if (card && !(card.next && p.state === 'working')) { nowKey = ''; return put(get('[data-own-now]'), '') }
+    const now = get('[data-own-now]'), w = workOn(p, all, 'any'), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined
+    const made = about?.kind === 'New Voyage' ? [...all].reverse().find((i): i is OwnTool => i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && i.at >= you!.at && !!i.card)?.card!.voyage : undefined
+    const waits: Waits | undefined = p.name !== 'first-mate' ? undefined : about?.kind === 'New Voyage' && !made ? 'goal' : made ?? (about?.kind === 'Voyage' ? about.id : undefined) ? host()?.waits?.((made ?? about!.id), atWork(w) && !!w.plan) : undefined
+    const timed = count(waits + ' ' + (made ?? about?.id ?? ''), waits && you && atWork(w) ? { ...w, from: you.at } : w)
+    const line = atWork(timed) ? workLineHTML(timed, waits, p.title, Date.now()) : `<span>${p.state === 'starting' ? 'Starting' : 'Working'}</span>`
+    // The clock and the quiet line move by themselves (browser/waits.ts).
+    const html = ownNowHTML(p, all, line, stops()), key = still(html)
+    if (key === nowKey) return
+    nowKey = key
+    put(now, html)
   }
   // Where the conversation can be put away, Escape does that. Elsewhere it stops the work, and Stop says so.
   const stops = () => !['beside', 'here'].includes(el.dataset.view!)
@@ -365,15 +416,17 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     sendButton.dataset.tip = name + '  ↵'
     sendButton.hidden = !!asked && !writing || busy() && !words
     laterButton.hidden = !!asked && !writing || !working() || !words
+    host()?.writing?.(field.value)
     tags()
     void keep()
   }
 
   const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unkept: 'Marlotte couldn’t write that down on this Mac, so nothing changed.', unwritten: 'It didn’t run. Marlotte couldn’t write that down on this Mac.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', changed: 'This request changed before your answer, so nothing was answered. Look at it again.', missing: 'Show the rest first.', cancelled: '', 'no-folder': 'It didn’t run: the folder it works in isn’t there.', gone: 'It didn’t run: the folder it showed isn’t there any more. It now shows where it would run.', moved: 'It didn’t run: that isn’t the folder it works in any more. It now shows which one is.', 'prompt-gone': 'Not sent: the command had stopped asking.', unrecorded: 'It didn’t run: Marlotte’s Engine isn’t answering, so it couldn’t be recorded. Try again in a moment.' }
-  async function act(request: { action: string; [more: string]: unknown }) {
+  async function act(request: { action: string; [more: string]: unknown }, sent?: (id?: string) => void) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     const was = feedback.textContent
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
+    if (out && out.ok) sent?.(out.id)
     // What was said meanwhile stays.
     if (!out || !out.ok || feedback.textContent === was) feedback.textContent = out && out.ok ? '' : out && out.why ? out.why : out && out.refused !== undefined ? refusals[out.refused] ?? '' : 'That didn’t go through. Try again.'
     return !!out && !!out.ok
@@ -421,12 +474,14 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     // All of it was taken out while the Page was saved.
     if (!says(press)) { going = undefined; pressed = []; return }
     pressing = true
-    const ok = await act({ action: 'send', text: ownMessage(text, given), ...(later ? { later } : {}), pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}), ...(press.held ? { held: press.held } : {}) })
+    let mine: string | undefined
+    const ok = await act({ action: 'send', text: ownMessage(text, given), ...(later ? { later } : {}), pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}), ...(press.held ? { held: press.held } : {}) }, id => { mine = id })
     pressing = false
     going = undefined
     // It is in the conversation now. What was added meanwhile is the next one's, and words he wrote over it stay whole.
     const off = press.there ? text.length : 0
     if (ok) {
+      if (beside?.kind === 'New Voyage') host()?.began?.(mine, beside.name)
       if (behind) feedback.textContent = `Sent, but your latest changes to this Page aren’t saved. ${page.title} reads the last saved version.`
       sentFrom(field, off)
       images = images.filter(p => !sent.includes(p))
@@ -886,6 +941,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   el.addEventListener('input', ev => {
     if (ev.target === field) edited(field.value.length)
     ev.stopPropagation()
+    wrote()
     if (ev.target === reply()) return note()
     if (ev.target !== field) return
     controls()
@@ -927,6 +983,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (option) return pickOne(option)
     if (drop) return takeOut(pieces[+drop])
     if (peek) { peeked = peeked === pieces[+peek] ? undefined : pieces[+peek]; paintPieces(); return pieceRow.querySelector<HTMLElement>(`[data-own-peek="${peek}"]`)?.focus() }
+    if (target.closest('[data-work-stop]')) return void act({ action: 'stop' })
     const fold = target.closest<HTMLElement>('[data-own-fold]')?.dataset.ownFold ?? (target.closest('[data-own-read-all]') ? row!.dataset.id : undefined)
     if (fold) return unfold(fold)
     const b = target.closest<HTMLButtonElement>('button[data-own-act]:enabled')
@@ -964,14 +1021,34 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (['again', 'drop', 'undo', 'repeat'].includes(action) && id) return void once(row!, { action, id })
     void act({ action }).then(() => { if (['project', 'retry'].includes(action)) field.focus() })
   })
-  port.changed(() => { if (shown()) void refresh() })
+  // Put away, it is still read while a new Voyage waits in it to be recorded.
+  let missed = false
+  port.changed(() => { if (shown() || host()?.awaited?.()) void refresh(); else missed = true })
   const show = async () => { await refresh(); follow(); void port.act({ action: 'open', role: name }).catch(() => {}) }
   const key = (a: OwnOpen) => `${a.kind} ${a.key ?? a.id}`
   const within = () => !!open && ['beside', 'block'].includes(el.dataset.view!)
   // Beside a page, or in a Voyage's block, that is what it is about, whatever was asked about before he opened it,
   // but not what he picked himself.
   const tagged = (): OwnOpen | undefined => !within() || about?.passage || about?.gone || about && given === key(open!) ? about : key(open!) !== removed ? open : undefined
-  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true, command(field.value)) : '') }
+  // What the owner has written that First mate hasn't got, or was stopped before it did. It is asked about before a plan
+  // is approved, whatever the words are about.
+  function unsaid(slug: string): { what: Unsent; go(): unknown } | undefined {
+    if (field.value.trim() || images.length || pieces.length) return { what: 'typed', go: () => { field.focus(); void send(now()) } }
+    const { page: at, items: all } = known() ?? { page, items: page?.order.flatMap(id => items.get(id) ?? []) ?? [] }, owes = owedTo(at, all, slug)
+    if (!owes) return
+    if ('waits' in owes) return { what: owes.on ? 'on' : 'waiting', go: () => { field.focus(); (rows.get(owes.waits) ?? el.querySelector(`[data-own-later] [data-id="${CSS.escape(owes.waits)}"]`))?.scrollIntoView({ block: 'nearest' }) } }
+    return { what: { send: owes.send.length, ...(owes.undone ? { undone: true as const } : {}) }, async go() {
+      field.focus()
+      const you = owes.send.flatMap(id => { const i = all.find(i => i.id === id); return i?.kind === 'you' ? i : [] }), undone = you.filter(i => i.unanswered)
+      for (const i of undone) if (!await act({ action: 'repeat', id: i.id })) return
+      // Those never read go along with one asked again, and otherwise with the last of them.
+      const unread = you.filter(i => i.unsent).at(-1)
+      if (unread && !undone.length) await act({ action: 'again', id: unread.id })
+      for (const i of you) if (i.stuck || i.later) await act({ action: 'again', id: i.id })
+    } }
+  }
+  const hint = () => { if (page) field.placeholder = working() ? 'Add to what it’s doing' : tagged()?.kind === 'New Voyage' && !host()?.awaited?.() ? 'What do you want to get done?' : `Message ${page.title}` }
+  function tags() { const a = tagged(); put(tag, a ? ownAboutHTML(a, true, command(field.value)) : ''); hint() }
   // A command is Claude Code's own and takes nothing else with it. Anything else that starts with "/" is his words.
   function command(text: string) { const [its = '', name] = /^\/(\S+)/.exec(text) ?? []; return page?.commands.some(c => c.name === name) ? its : '' }
   function say(next?: OwnOpen, from = '') { about = next; given = from; tags(); void keep() }
@@ -985,7 +1062,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       then = next
       el.dataset.view = view
       tags()
-      if (page) { put(get('[data-own-now]'), ownNowHTML(page, page.order.flatMap(id => items.get(id) ?? []), stops())); const i = askedItem(); if (i) drawAsked(i, page.order.filter(id => ownAsks(items.get(id))).length - 1) }
+      cards.redraw()
+      if (page) { nowLine(page, page.order.flatMap(id => items.get(id) ?? [])); const i = askedItem(); if (i) drawAsked(i, page.order.filter(id => ownAsks(items.get(id))).length - 1) }
       if (el.parentElement === host) return fit()
       looked()
       // Moved with the keyboard in it, it keeps it.
@@ -999,6 +1077,15 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     },
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(), toRun: async (id: string) => { await read(); plays.to(id) },
+    // What is being done for what stands beside it has changed.
+    worked() {
+      if (!page || !within()) return
+      nowLine(page, page.order.flatMap(id => items.get(id) ?? []))
+      const words = head.querySelector('[role=status]'), now = page.state === 'idle' && host()?.work?.() ? 'Sending' : ownStateWords(page)
+      if (words && words.textContent !== now) words.textContent = now
+      follow()
+    },
+    unsaid,
     // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''
@@ -1006,11 +1093,14 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       // What he picked in it may have changed with it.
       tags()
       void keep()
+      cards.redraw()
+      // Put aside for the page, it wasn't read. It is again as it comes back.
+      if (missed && shown()) { missed = false; void refresh() }
     },
-    // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
+    // Ready to write in, about something if it is given.
     start({ text, about }: { text?: string; about?: OwnOpen } = {}) {
       if (about) say(about, within() ? key(open!) : '')
-      if (text && !field.value.includes(text)) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) }
+      opening(text)
       controls()
       field.focus()
       field.setSelectionRange(field.value.length, field.value.length)

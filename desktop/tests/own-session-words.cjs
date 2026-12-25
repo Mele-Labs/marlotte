@@ -3,7 +3,7 @@
 // it are in own-session.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), { randomUUID } = require('node:crypto')
-const world = require('./fakes/own-world.cjs'), { real, home, project, signIn, session, waits, killed, part, lines } = world
+const world = require('./fakes/own-world.cjs'), { real, home, project, signIn, session, waits, killed, part, lines, went } = world
 
 test('what the crew said in a message the app put together never becomes the owner’s when it goes again', { timeout: 90_000, skip: real && 'reads what the stand-in was given' }, async () => {
   const { cite } = require('../marks.cjs'), log = path.join(home, 'handed'), out = path.join(home, 'signed-out'), keys = ['ve_1:ve_4']
@@ -26,7 +26,7 @@ test('what the crew said in a message the app put together never becomes the own
       if (name !== 'again-live') { await me.close(); if (name === 'again-anew') { fs.rmSync(path.join(home, '.claude'), { recursive: true }); fs.mkdirSync(path.join(home, '.claude')); signIn() }
         me = await session(name); await me.read() }
       if (name === 'again-anew') await me.say('And now?')
-      else assert.deepEqual(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id }), { ok: true })
+      else assert.deepEqual(went(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id })), { ok: true })
       await me.idle()
       theirs()
       // The owner reads it with the crew's words apart from theirs, each time it was sent.
@@ -69,7 +69,7 @@ test('what the crew said in a message the app put together never becomes the own
 test('pasted text with a line or paragraph separator goes whole', { timeout: 30_000 }, async () => {
   const me = await session('separators')
   await me.act('project')
-  assert.deepEqual(await me.say('One\u2028two\u2029three'), { ok: true })
+  assert.deepEqual(went(await me.say('One\u2028two\u2029three')), { ok: true })
   await me.idle()
   if (!real) assert.equal(me.last(), 'You said **One\u2028two\u2029three**')
   await me.close()

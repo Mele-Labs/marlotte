@@ -5,7 +5,6 @@ Use a private disposable directory. Never supply an existing Ship.
 """
 from pathlib import Path
 import json
-import runpy
 import subprocess
 import sys
 
@@ -61,7 +60,32 @@ def enroll(role, alias, provider, scope="ship", epoch=0, status="available"):
                 scope=scope, epoch=epoch, idempotency_key="set-" + role + "-" + str(epoch) + "-" + (alias or "none"))
 
 
-same_voyage = runpy.run_path(str(Path(__file__).with_name("check-operator-desktop")))["same_voyage"]
+def same_voyage(before, after, observer):
+    # The crew lives longer than the Voyage. A check-in can advance a role
+    # between two reads of the same sealed Voyage.
+    if not observer:
+        return before == after
+    old, new = dict(before), dict(after)
+    first = old.pop("crew", None)
+    latest = new.pop("crew", None)
+    if old != new or not first or not latest or latest != observer():
+        return False
+    indexed = {(r["scope"], r["role"]): r for r in latest}
+    if len(indexed) != len(latest):
+        return False
+    for member in first:
+        current = indexed.get((member["scope"], member["role"]))
+        if not current or current["epoch"] < member["epoch"]:
+            return False
+        if current["epoch"] == member["epoch"]:
+            if any(current[k] != member[k] for k in ("provider", "session")):
+                return False
+            if current["status"] != member["status"] and not (
+                    current["status"] == "unknown" and member["status"] in ("available", "busy")):
+                return False
+    return True
+
+
 member = dict(scope="ship", role="engineer", provider="codex", session="one", status="busy", epoch=1)
 before = dict(goal="sealed", crew=[member])
 updated = [dict(member, epoch=2)]

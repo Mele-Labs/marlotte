@@ -119,7 +119,7 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
       const fold = open && JSON.parse(before || '[]')[1] !== pageName(open) && rows.get(pageName(open))?.closest<HTMLElement>('[data-rail-mission][aria-expanded=false]')
       if (fold) expand(fold, true)
     }
-    if (open || pane.hidden) all.removeAttribute('aria-current')
+    if (open || pane.hidden || pane.dataset.under) all.removeAttribute('aria-current')
     else all.setAttribute('aria-current', 'page')
     rove(tree)
   }
@@ -159,4 +159,14 @@ export function pageMenu(root: HTMLElement, does: { items(r: Pick<ListRow, 'draf
     const at = row.getBoundingClientRect()
     show(row, at.left, at.bottom, { keys: true, top: at.top })
   }, true)
+}
+
+// What is asked of a Page in a list is done once it is open, and only on the one asked for: it may not have opened, if they went elsewhere.
+export function onPage(root: HTMLElement, own: Pages) {
+  const there = (r: { draft?: string; page?: string }) => { const at = own.at(); return !!at && (r.page ? at.page === r.page : at.id === r.draft) }
+  return {
+    rename: (r: { draft?: string; page?: string }) => void Promise.resolve(openRow(own, r)).then(() => there(r) && root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select()),
+    // The draft opens, and its own Discard draft asks first.
+    discard: (id: string) => void Promise.resolve(own.openDraft(id)).then(() => there({ draft: id }) && root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click()),
+  }
 }

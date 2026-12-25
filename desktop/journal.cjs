@@ -19,7 +19,7 @@ const { planPage } = require('./ship-search.cjs')
 const { inForce } = require('./quiz.cjs')
 const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
-const { workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
+const { shared, workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
 const acceptance = require('./acceptance.cjs')
 const hold = require('./plan-hold.cjs')
 
@@ -294,14 +294,14 @@ function fold(voyage, brief, journal, check) {
       .sort((a, b) => a.seq - b.seq).at(-1)
     return failure && { ranBy: people.named(failure.body.run_by, failure), other: failure.body.assignment !== x.id, ...source(failure) }
   }
-  const steps = planned.map(s => {
+  const steps = shared(planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
-    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
+    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, ...(s.needs?.length ? { needs: [...s.needs] } : {}), status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
       // Nothing is called accepted from a journal read in part.
       ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
       assignment: assignment(deciding(s.id), s) }
-  })
+  }))
   // Assignments that decide no step above: the step was retired, changed or assigned again, or
   // the brief left it out. Each keeps its record, and none counts toward a step. `step` is the
   // plan's step it was for, whose page has its handback as history: nobody accepts or sends that back any more.
@@ -605,24 +605,6 @@ async function open(pkg, handle, broadcast, options = {}) {
       /^\/private\/tmp\/d21-crew-[\w-]+\/home$/.test(cfg.home) && cfg.repo === join(cfg.home,'..','repo'))
     require('./crew-state.cjs').verify({...cfg.pilot,home:cfg.home,repo:cfg.repo})
   }
-  // Trusted main only, explicit opt-in: local messaging with roles already
-  // bound outside this app. Only the status stage, only its pinned Voyage.
-  // This storage is never an enrollment: no assignment, Sitting or pilot.
-  let external
-  if (options.externalDialogue !== undefined) {
-    const given = options.externalDialogue
-    need(given !== null && typeof given === 'object' && !Array.isArray(given))
-    external = Object.freeze({...given})
-    need(cfg.statusShip && cfg.voyage && cfg.repo && !enrollment && !source && !cfg.state && !cfg.visuals &&
-      external.home === cfg.home && external.ship === cfg.statusShip && external.repo === cfg.repo &&
-      typeof external.crewStorageId === 'string' && external.crewStorageId)
-    require('./crew-state.cjs').verify(external)
-  }
-  const externalStorage = (ship,crewStorageId,voyage) => {
-    if (!external || ship !== external.ship || crewStorageId !== external.crewStorageId ||
-        voyage !== cfg.voyage || cfg.home !== external.home) return false
-    try { require('./crew-state.cjs').verify(external); return true } catch { return false }
-  }
   const proof = cfg.pilot && options.evidence?.(cfg)
   const check = checker(cfg.repo)
   check.opener = require('./evidence-files.cjs').open(cfg.repo, options.openPath)
@@ -663,10 +645,9 @@ async function open(pkg, handle, broadcast, options = {}) {
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
-  if (sitting) Object.assign(check, { pressed: sitting.pressed, saw: sitting.saw })
   // The journals a quiz can be in, other than the one on screen: each as it was at its row's `mark`.
   const others = new Map()
-  const quiz = Sitting && require('./quiz.cjs').open({ sitting, changed: () => { if (!closed) broadcast('voyage-changed') },
+  const quiz = Sitting && require('./quiz.cjs').open({ sitting, stands: (slug, steps) => handover ? handover.steps(slug, steps) : steps, changed: () => { if (!closed) broadcast('voyage-changed') },
     gone: (slug, since) => ['ready', 'empty'].includes(view?.state) && !view.lost && view.read > since && !rows.some(v => v.slug === slug),
     voyages: () => view?.state === 'ready' ? [...new Set([view.voyage, ...rows].filter(v => v.status === 'open').map(v => v.slug))] : [],
     now: slug => {
@@ -676,9 +657,11 @@ async function open(pkg, handle, broadcast, options = {}) {
       return row && { all, view: { state: 'ready', voyage: row, steps: [], earlier: [], lost: view.lost, decisions: (all ?? []).filter(x => x.kind === 'decision' && x.body.status === 'requested' && !all.some(y => y.supersedes === x.id))
         .map(x => ({ entry: x.id, question: x.body.question, options: x.body.options ?? [], waiting: x.body.waiting_on })) } }
     } })
+  if (sitting) Object.assign(check, { pressed: sitting.pressed, saw: sitting.saw })
   const rulings = Sitting && require('./rulings.cjs').open({ pressed: sitting.pressed, saw: sitting.saw, told: entry => sitting.told(entry), blank: sitting.blank, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { need(!closed); const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
+  const handover = rulings && require('./handover.cjs').open({ ...sitting.lets, every: rulings.every, closed: rulings.closed, unread: rulings.unread, row: rulings.row, read: rulings.read, pressed: sitting.pressed, saw: sitting.saw, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), mayMerge: () => view?.state === 'ready' && !view.lost, changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
   // Reads those that are new here or changed, one at a time and never in the way of the one on screen. The ones
   // the conversation names go first, open or not. One that couldn't be read waits for the next recheck.
   let looking = false
@@ -708,6 +691,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   const going = v => v.started || !(v.slug === view.voyage.slug ? view.steps : inForce(others.get(v.slug)?.all ?? [])?.body.steps ?? []).some(begun) ? v : { ...v, started: true }
   const quizzed = v => {
     const q = quiz.brief(v.slug)
+    if (quiz.changing(v.slug)) v = { ...v, changing: true }
     if (!q) return v
     const { waiting, has, none, ...shown } = q, { oldest, ...row } = v
     return { ...row, waiting: Math.max(0, (v.waiting ?? 0) - waiting) + (none ? 0 : 1), ...(oldest && !has(oldest.question) ? { oldest } : {}), ...(none ? {} : { quiz: shown }) }
@@ -957,7 +941,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
     sitting?.keep()
     // Once the Engine answers, held and unknown answers go again, each looked up first.
-    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow(); rulings.follow(); void rulings.sweep(rows) }
+    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow(); rulings.follow(); void rulings.sweep(rows)?.then(handover.follow); handover.follow() }
     if (quiz && changed) quiz.moved()
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') { void peek(); void readOthers() }
@@ -1095,7 +1079,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       return false
     } finally { pin?.release() }
   })
-  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(quizzed), ...rulings.beside(sitting.view(view)), quiz: quiz.view(view.voyage.slug) } : view
+  const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: rulings.listed(view.voyages)?.map(going).map(v => v.started === false && handover.begun(v.slug) ? { ...v, started: true } : v).map(quizzed), ...rulings.beside(sitting.view(view)), steps: handover.steps(view.voyage.slug, view.steps), dropped: handover.dropped(view.voyage.slug), quiz: quiz.view(view.voyage.slug) } : view
   let handed // the Voyage the page was last given
   handle('operator-read', sender => {
     handed = view?.voyage?.slug
@@ -1134,6 +1118,9 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   handle('journal-choose', async (_, slug) => { need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug)); return show(slug) })
   handle('journal-stay', async () => !!view?.voyages?.some(v => v.slug === handed) && show(handed))
+  // The one First mate has just recorded for the owner takes the place of the page it was started on, so no
+  // press names it. No other Voyage opens this way.
+  handle('journal-follow-new', async (_, slug) => { need(typeof slug === 'string' && quiz?.made(slug) && view?.voyages?.some(v => v.slug === slug)); return show(slug) })
   // Every Voyage's records, for Search. It takes nothing from the page, and asks only
   // what observe() asks.
   const search = require('./ship-search.cjs').open({ mark, offline: error => error instanceof Unreachable || error instanceof Outdated,
@@ -1167,33 +1154,32 @@ async function open(pkg, handle, broadcast, options = {}) {
     handle('voyage-drafts-read', () => drafts.read())
     handle('voyage-drafts-keep', (_, kept) => drafts.keep(kept))
   }
-  if (sitting) handle('sitting-act', (sender, request) => {
-    need(view?.state === 'ready')
-    try { sitting.act(request, view) } catch (error) {
-      // Said to the owner, who can shorten it. Nothing was written down.
+  // What the owner is told of an answer that nothing was written down of.
+  const answered = act => {
+    try { act(); return true } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
       if (error instanceof Sitting.Moved) return 'changed'
       throw error
     }
-    return true
+  }
+  if (sitting) handle('sitting-act', (sender, request) => {
+    need(view?.state === 'ready')
+    return answered(() => sitting.act(request, view))
   })
   if (quiz) handle('quiz-act', async (sender, request) => {
     // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
-    need(view?.state === 'ready' && request && typeof request.voyage === 'string' && quiz.answers(request.voyage))
+    need(view?.state === 'ready' && request && typeof request.voyage === 'string')
+    // Accepted work still goes in, is left out or is said to be there once its Voyage is closed.
+    need(['bring', 'leave', 'there'].includes(request.action) || quiz.answers(request.voyage))
+    if (handover.takes(request.action)) return handover.act(request.action, request.question)
     if (request.action === 'ask') return quiz.startQuiz(request.voyage, sender)
     if (request.action === 'plan') return quiz.startPlan(request.voyage, sender)
     if (request.action === 'tell') return quiz.send(request.voyage, sender)
     if (request.action === 'ruling') return rulings.send(request.question, sender)
     if (request.action === 'ruling-back') return rulings.leave(request.question)
     if (request.action === 'records-seen') return rulings.seenGone()
-    try { quiz.act(request, request.voyage) } catch (error) {
-      if (error instanceof Sitting.TooLong) return 'too-long'
-      if (error instanceof Sitting.Unsaved) return 'not-saved'
-      if (error instanceof Sitting.Moved) return 'changed'
-      throw error
-    }
-    return true
+    return answered(() => quiz.act(request, request.voyage))
   })
   await refresh()
   return {
@@ -1247,17 +1233,6 @@ async function open(pkg, handle, broadcast, options = {}) {
         return rows[index].choice
       } finally { choosing=undefined }
     },
-    // A messaging-only thread belongs to a particular Engine, Ship and
-    // Voyage. A current work key alone cannot select a thread or confer access.
-    dialogueKey: workKey,
-    async pinDialogue({ship,home,crewStorageId,voyage,workKey:key}) {
-      // Storage last: the external alternative rereads its directories on every call.
-      const current = () => typeof ship === 'string' && !!ship && !!crewStorageId && cfg.home === home &&
-        view?.voyage?.slug === voyage && typeof key === 'string' && matchesWork(key) &&
-        (cfg.crew ? cfg.crew.ship === ship && cfg.crew.crewStorageId === crewStorageId
-          : externalStorage(ship,crewStorageId,voyage))
-      if (current() && await refresh(true) && current()) return current
-    },
     async pinMessage(key) {
       const current = () => typeof key === 'string' && matchesWork(key)
       if (current() && await refresh(true) && current()) return current
@@ -1273,12 +1248,12 @@ async function open(pkg, handle, broadcast, options = {}) {
     sitting,
     // First mate's conversation joins it with connect(). See quiz.cjs.
     quiz: quiz && { ...quiz, connect(conversation) { quiz.connect(conversation); void readOthers() } },
-    rulings,
+    rulings, handover,
     // Where the crew works, so the files kept with a result (work.cjs) can be read.
     joinWork(projects) { check.work = require('./work.cjs').reader(projects); void refresh(true) },
     // Pending journal work finished, the journal still open: a quit can be cancelled.
-    idle: () => sitting?.idle(),
-    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
+    idle: () => sitting?.idle(), merging: () => !!handover?.merging(), // no update while accepted work is being put into the project
+    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await Promise.all([sitting?.idle(), handover?.close()]) },
   }
 }
 

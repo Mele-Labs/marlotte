@@ -29,7 +29,7 @@ function parts(text) {
 }
 
 // What the owner attached or had open is part of what they said, so it is written under the words. So are the
-// `keys` of what the message carries (own-session.cjs), which leaves the Engine's own record of what reached them.
+// name of who wrote it when that is the app and not the owner, and the `keys` of what the message carries (own-session.cjs), which leaves the Engine's own record of what reached them.
 // On one line, whatever is in it.
 const line = (word, value) => `[${word}: ${JSON.stringify(value).replace(/[\u2028\u2029]/g, c => c === '\u2028' ? '\\u2028' : '\\u2029')}]`
 // What the owner picked in a Page: its words as they saw them, and the blocks they are in.
@@ -39,7 +39,7 @@ const passage = p => typeof p?.text === 'string' && !!p.text.trim() && p.text.le
 // what it printed. `ran.of` is the Engine's id for the message it was in.
 const ran = run => `[Ran: ${JSON.stringify(run)}]`, ended = end => `[Ended: ${JSON.stringify(end)}]`
 // Read back without a pattern that can start over: this is every message saved, whatever a command printed.
-const more = line => ['Attached', 'Open', 'Carries', 'Typed'].some(word => line.startsWith(`[${word}: [`)) && line.endsWith(']]')
+const more = line => ['From', 'Attached', 'Open', 'Carries', 'Typed'].some(word => line.startsWith(`[${word}: [`)) && line.endsWith(']]')
 // The words, and the lines under them, after an empty one. Undefined when there are none.
 function split(body) {
   const lines = body.split('\n')
@@ -50,9 +50,9 @@ function split(body) {
 }
 // Words that look like one of Marlotte's own lines themselves are the owner's, so the last line says where theirs
 // end: `Typed`, their length. It is the last one written, so nothing they type can stand in for it.
-function said(text, { pictures, about, keys }) {
+function said(text, { pictures, about, keys, from }) {
   const words = text.trim()
-  const under = [...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id, ...(about.passage ? [about.passage] : [])])] : []), ...(keys?.length ? [line('Carries', keys)] : []),
+  const under = [...(from ? [line('From', [from])] : []), ...(pictures?.length ? [line('Attached', pictures)] : []), ...(about ? [line('Open', [about.kind, about.name, about.id, ...(about.passage ? [about.passage] : [])])] : []), ...(keys?.length ? [line('Carries', keys)] : []),
     ...(split(words) || words.startsWith('[Ran: {') ? [line('Typed', [words.length])] : [])]
   return [words, under.join('\n')].filter(Boolean).join('\n\n')
 }
@@ -84,7 +84,8 @@ function heard(body) {
     for (const l of under) {
       if (l.startsWith('[Typed')) return { text: body }
       const value = JSON.parse(l.slice(l.indexOf(' ') + 1, -1))
-      if (l.startsWith('[Attached')) out.pictures = value.map(String)
+      if (l.startsWith('[From')) out.from = String(value[0])
+      else if (l.startsWith('[Attached')) out.pictures = value.map(String)
       else if (l.startsWith('[Carries')) out.keys = value.map(String)
       else out.about = { kind: String(value[0]), name: String(value[1]), id: String(value[2]), ...(passage(value[3]) ? { passage: value[3] } : {}) }
     }
@@ -98,8 +99,8 @@ const done = ({ code, ms, stopped, closed, left, dropped, unrun, output }) => ({
 // ended kept nothing; unknown may have been kept, and only the same words under the same key may follow.
 function engine({ cli, home, native, submit }) {
   const token = claim => join(home, 'bindings', claim + '.token')
-  const run = (claim, op, input, key) => new Promise(resolve => {
-    const child = execFile(cli, ['--json', 'call', op, '--op-version', '1', '--binding', token(claim), ...(key ? ['--idempotency-key', key] : []), '--input', '-'],
+  const run = (claim, op, input, key, v = 1) => new Promise(resolve => {
+    const child = execFile(cli, ['--json', 'call', op, '--op-version', String(v), '--binding', token(claim), ...(key ? ['--idempotency-key', key] : []), '--input', '-'],
       { env: { MARLOTTE_FLEET_HOME: home, PATH: '/usr/bin:/bin' }, timeout: 10_000, maxBuffer: 8 * 1024 * 1024 }, (error, out) => {
         if (error?.code === 2) return resolve({ state: 'offline' })
         let reply
@@ -160,6 +161,11 @@ function engine({ cli, home, native, submit }) {
       const out = await run(claim, 'threads.post', { thread, kind: 'message', body, ...(first ? { reply_to: first } : {}) }, key)
       return out.state === 'ok' ? { state: 'posted', thread, message: out.result.message, seq: out.result.seq } : out
     }),
+    // Records that a step is a crew member's to do, under this claim's role. The same key records it once.
+    assign: async (claim, { voyage, step, role, key }) => {
+      const once = () => run(claim, 'voyage.record', { voyage, kind: 'assignment', level: 'recorded', body: { step, holder: { role } } }, key, 2), out = await once()
+      return (out.state === 'unknown' ? await once() : out).state
+    },
     // The session has been given everything up to this message.
     seen: (claim, thread, through) => run(claim, 'threads.mark_read', { thread, through }, 'seen-' + through),
   }

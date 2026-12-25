@@ -61,7 +61,7 @@ async function session(name, picks = project, tools) {
   // One Engine for each name, there again after the app is closed.
   const crew = crews.get(name) ?? crewOf()
   crews.set(name, crew)
-  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, goes(async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args))])), roles: crew.roles, again: 50, tools, comments: async () => comments.get(name)?.(), pick: async () => typeof picks === 'function' ? picks() : picks })
+  const saved = [], gate = { dir, left: 0 }, s = open({ dir, program, key }, { window: () => crew.window, changed() { me.changes++ }, pagesChanged: page => saved.push(page), engine: Object.fromEntries(Object.keys(crew.engine).map(name => [name, goes(async (...args) => gate.dead ? { state: 'offline' } : crew.engine[name](...args))])), roles: crew.roles, again: 50, tools, comments: async () => comments.get(name)?.(), pick: async () => typeof picks === 'function' ? picks() : picks })
   all.push(s)
   const me = {
     s, dir, crew, saved, changes: 0, page: () => s.page('first-mate'), say: (text, more) => me.act('send', { text, ...more }), stuck: () => me.order().filter(i => i.stuck).map(i => [i.text, i.stuck]),
@@ -96,6 +96,8 @@ const part = (text, name) => new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</
 const parts = (text, name) => [...text.matchAll(new RegExp(`<(${name}-[0-9a-f]{16})>\\n([^]*?)\\n</\\1>`, 'g'))].map(m => m[2]).join('\n\n')
 const inside = said => [parts(said, 'before'), (part(said, 'owner') ?? said.split('[The owner now says:]\n').at(-1)).split('\n\n').at(-1)].flatMap(x => x.match(/M\d+x/g) ?? [])
 const lines = file => fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))
+// A message that is taken says which one it is.
+const went = ({ id, ...said }) => { assert.match(id, /^[0-9a-f-]{36}$/); return said }
 const { uuidOf } = require('../../own-messages.cjs')
 const runsOf = me => me.order().filter(i => i.kind === 'run')
 // The messages in what Claude Code was handed: what went along, and the message itself. Not what it was told to leave.
@@ -167,4 +169,4 @@ function cut(me, text) {
   return last >= 0 && last < rows.length - 1
 }
 const hooks = { set onSaved(fn) { onSaved = fn }, set beforeSaved(fn) { beforeSaved = fn }, get beforeSaved() { return beforeSaved } }
-module.exports = { hooks, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut, get provider() { return provider } }
+module.exports = { hooks, went, real, WAY, base, home, key, project, git, program, login, signIn, records, open, always, crewOf, wait, all, session, waits, bookOf, saved, became, killed, part, parts, comments, lines, inside, exact, standsOnce, runsOf, acted, times, askTwice, noAnswer, unlost, cut, get provider() { return provider } }

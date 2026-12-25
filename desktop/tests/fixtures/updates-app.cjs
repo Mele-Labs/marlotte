@@ -16,7 +16,7 @@ function make({ base = '/base', front, status = {}, launch = { launch: 'normal' 
     phase,
     front, away: () => !!now.away, installed: { data: ['--data', base], program: '/updater', launch, halt: async () => { did.push('halt') }, resume: async () => { did.push('resume'); if (now.stuck) throw Error('it did not answer') },
       async updater([verb, ...args]) { did.push([verb, ...args.slice(2)].join(' ')); if (refuse === verb) throw Object.assign(Error('refused'), { line: { kind: 'engineBusy', error: 'refused' } }); return verb === 'status' ? structuredClone(all) : verb === 'count' ? count : {} } },
-    held: async () => { await now.look?.(); return { crew: [...now.crew], ...(now.runs && { runs: now.runs }), words: now.words } }, quit: async () => {
+    held: async () => { await now.look?.(); return { crew: [...now.crew], ...(now.runs && { runs: now.runs }), ...(now.merging && { merging: true }), words: now.words } }, quit: async () => {
       did.push('quit')
       if (now.quits) return now.quits()
       phase.closes('update')

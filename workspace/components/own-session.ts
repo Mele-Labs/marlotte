@@ -4,10 +4,10 @@
 import { escape as e, icon, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
 import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
-import { messageBody } from './presentation'
+import { halfMade, messageBody } from './presentation'
 import { codeHTML, type OwnRun } from './command'
 import { aboutHTML, said, type OwnAbout, type OwnPart } from './own-said'
-export type { OwnAbout, OwnOpen, OwnPassage } from './own-said'
+export { UNNAMED, type OwnAbout, type OwnOpen, type OwnPassage } from './own-said'
 import { ownWords, plainWords } from './markdown'
 import type { Approval, PlanStep } from './plan-approval'
 import type { Quiz, Unsaid } from './quiz'
@@ -18,7 +18,9 @@ export type OwnQuestion = { question: string; header?: string; multiSelect?: boo
 type Ask = { state: 'waiting' | 'allowed' | 'always' | 'denied' | 'withdrawn' | 'hooked'; request?: string; changed?: string[]; missing?: number; why?: string; path?: string; real?: string; out?: true; always?: string; keeps?: Array<{ words: string; code?: string; rule?: string; kept: 'folder' | 'project' | 'mac' | 'session' }>; said?: string }
 type Input = Record<string, unknown>
 export type OwnItem = { id: string; at: string; rev: number } & (
-  | { kind: 'you'; text: string; parts?: OwnPart[]; unsplit?: boolean; answers?: string; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
+  // `press` is the owner's own press it came from, and `repeats` the message it asks again.
+  // `from` is who wrote it, when that is Marlotte and not the owner.
+  | { kind: 'you'; text: string; from?: string; parts?: OwnPart[]; unsplit?: boolean; press?: string; repeats?: string; answers?: string; of?: string[]; about?: OwnAbout; sending?: boolean; queued?: boolean; unsent?: boolean; refused?: boolean; stuck?: 'not-sent' | 'unsure'; later?: boolean | 'held'; unanswered?: 'no' | 'stopped' | 'asked' | 'removed'; undo?: boolean; doubt?: boolean; told?: boolean; unsure?: boolean; ran?: number; half?: string[]; images?: string[]; pictures?: string[]; missing?: string[] }
   | { kind: 'role'; text: string; writing?: boolean; unrecorded?: true | 'refused'; kept?: string; commands?: string[] }
   | { kind: 'note'; text: string }
   | { kind: 'event'; event: string; text?: string; begun?: boolean }
@@ -28,7 +30,9 @@ export type OwnTool = { id: string; at: string; rev: number; kind: 'tool'; use: 
   // `begun` is only started and left running, until its end is told in `came`, where `ended` is one
   // that doesn’t say how. `exit` is a code the session gave.
   begun?: true; came?: 'completed' | 'failed' | 'stopped' | 'ended'; exit?: number
-  output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard }
+  output?: string; patch?: string; about?: string; ask?: Ask; answers?: Record<string, string>; card?: OwnCard
+  // Of a Voyage started: the messages First mate was on then.
+  turn?: string[] }
 type Step = PlanStep & { status?: string }
 // The Voyage one call was about, as it stands now. `reading` is one the app hasn't seen listed yet, `gone` one that was
 // looked for since and isn't there. `unread` says its journal isn't here yet, and `lost` that the Engine is away.
@@ -44,6 +48,10 @@ export type OwnPage = {
   project?: string; name_of_project?: string; folder?: string; works?: string; git?: boolean; direct: boolean; copy: boolean; session: boolean; reading: boolean; unheard: boolean; trouble?: { why: string; said?: string }
   mode?: string; modes: string[]; model: string; models: OwnModel[]; effort?: string; real?: string; version?: string; commands: Array<{ name: string; about?: string; hint?: string }>
   order: string[]; items: OwnItem[]; read?: string[] // the comments on Pages it has had, by their own ids
+  // The turn it is on: when it began, when the session last said anything, the messages it is on, and what its
+  // stream says it is making before that is whole. `ended` is the last one that ended while the app was open.
+  began?: string; heard?: string; on?: string[]; making?: { thinking?: true; tool?: string; steps?: string[] }
+  ended?: { on: string[]; how: 'done' | 'cut' | 'failed' | 'closed'; at: string; began?: string }
 }
 // What stands apart from the words in the box until it is sent: a file, something in Marlotte, or long pasted text.
 export type OwnPiece = { kind: 'file' | 'link' | 'text'; text: string; name: string }
@@ -57,7 +65,7 @@ export type OwnPort = {
   draft: { read(role: string): Promise<{ text: string; about?: OwnAbout; pieces?: OwnPiece[]; pictures: OwnPicture[]; missing?: string[]; unread?: boolean }>; keep(role: string, draft: OwnDraft): Promise<boolean>
     // Where it was kept, or false.
     picture(src: string): Promise<string | false> }
-  act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; refused?: string; why?: string } | false>
+  act(request: { action: string; role: string; [more: string]: unknown }): Promise<{ ok?: boolean; id?: string; refused?: string; why?: string } | false>
   // In the press of Send itself: what `send` gives back as `held`, once, when it goes out later than the press.
   hold?(role: string): number | undefined
   changed(fn: () => void): () => void
@@ -103,6 +111,7 @@ const ours: Record<string, [Icon, (x: Input, name: string | undefined, i: OwnToo
   voyage_plan: ['overview', (_, n) => about(['Writing the plan', 'Wrote the plan'], ' for', n)],
   voyage_step: ['overview', (x, n, i) => i.card?.step ? (moved[str(x.state)] ?? (s => ['Marking as not started:', 'Marked as not started:', s] as Line))(i.card.step) : about(['Updating a step', 'Updated a step'], ' in', n)],
   voyage_report: ['done', (_, n) => about(['Reporting a result', 'Reported a result'], ' in', n)],
+  work_ready: ['overview', () => ['Checking accepted work', 'Checked accepted work']],
   voyage_handoff: ['overview', (_, n) => about(['Writing what comes next', 'Wrote what comes next'], ' in', n)],
   quiz_ask: ['sitting', (_, n) => about(['Asking you some questions', 'Asked you some questions'], ' about', n)],
   quiz_answers: ['sitting', (_, n) => about(['Reading your answers', 'Read your answers'], ' about', n)],
@@ -118,7 +127,7 @@ const ours: Record<string, [Icon, (x: Input, name: string | undefined, i: OwnToo
 }
 const mine = (i: OwnTool) => /^mcp__marlotte__(.+)$/.exec(i.name)?.[1]
 // What a session looks up for itself, which says nothing to the owner once it worked.
-const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet'])
+export const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet'])
 // What a program it left running printed. Reading that works even when the program failed, so the session gives its
 // exit code too (`exit`). The program's own words are no verdict.
 const printed = new Set(['TaskOutput', 'BashOutput'])
@@ -388,10 +397,13 @@ function next(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnIt
   if (i.begun) return all.slice(n + 1).some(x => x.kind === 'you') ? '' : `tell ${e(title)} to carry on`
   return mine?.kind !== 'you' || mine.sending ? '' : mine.refused ? all.slice(0, n).filter(x => x.kind === 'you' && x.unsent).length > 1 ? 'send these again' : 'send this again' : mine.unsent ? 'send your next message' : ''
 }
-// What was being changed when it was cut off, by title where it has one.
-const halfMade = (titles: readonly string[]) => {
-  const named = [...new Set(titles.filter(Boolean))].map(t => `“${e(t)}”`)
-  return `${titles.length > 1 ? 'Changes' : 'A change'}${named.length ? ` to ${named.join(' and ')}` : ''} may be half made`
+export function failureWords(text: string): string | undefined {
+  const code = /\b(?:API Error|status(?: code)?|HTTP)[:\s]*(\d{3})\b/i.exec(text)?.[1]
+  if (code === '529' || /overloaded/i.test(text)) return 'Claude is busy. Try again in a while.'
+  if (code === '429' || /rate_limit/i.test(text)) return 'Claude has had too many messages for now. Try again in a while.'
+  if (code?.startsWith('5')) return 'Claude had a problem of its own. Try again in a while.'
+  if (/\b(?:ECONN\w+|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|EPIPE)\b|connection error|f.tch failed|failed to connect|socket hang up|network error|unable to connect|timed? ?out/i.test(text)) return 'The connection to Claude was lost. Check your internet, then try again.'
+  if (code || /[{}]/.test(text)) return 'Claude couldn’t answer.'
 }
 function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly OwnItem[]): string {
   const t = e(title)
@@ -410,6 +422,8 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
     unread: `Marlotte couldn’t read its record of what ${t} was given, so it can’t tell about some messages. The old record is kept on this Mac.`,
     unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new conversation.`,
   }
+  const plain = i.event === 'failed' && i.text ? failureWords(i.text) : undefined
+  if (plain) return `${words.failed} ${plain}<details data-own-why><summary>Details</summary><span data-own-said>${e(i.text!)}</span></details>`
   return (words[i.event] ?? '') + (i.text ? `<span data-own-said>${e(i.text)}</span>` : '')
 }
 
@@ -443,16 +457,19 @@ function upNext(i: OwnItem & { kind: 'you' }, page: OwnPage, all: readonly OwnIt
 // One the owner took back.
 const taken = (i: OwnItem & { kind: 'you' }, title: string) => i.undo ? `<small>Removed. ${i.doubt ? `If ${e(title)} has it, your next message says to leave it` : 'It won’t go with your next message'}.</small><div data-own-stuck>${act('undo', 'Undo')}</div>` : `<small>Removed.${i.told ? ` ${e(title)} was told to leave it.` : ''}</small>`
 
+const trouble = (i: OwnItem & { kind: 'you' }) => !!(i.unsent || i.unsure || i.stuck || i.later || i.unanswered || i.missing)
 // One line of the conversation. `opened` says whether the owner opened it, `inner` is what an agent
 // it started did, and `all` is the conversation it stands in.
-export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = [], named: (i: OwnTool) => string | undefined = () => undefined): string {
+export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: OwnItem[] = [], isOpen: (id: string) => boolean = () => false, all: readonly OwnItem[] = [], named: (i: OwnTool) => string | undefined = () => undefined, answered: (of: readonly string[]) => boolean = () => false): string {
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
-    case 'you': return li('you', `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`
+    // With the answers in a quiz's card, they are said again only when something is wrong with the message.
+    case 'you': return li(i.from ? 'from' : 'you', i.of && !trouble(i) && answered(i.of) ? '' : (i.from ? `<details${opened ? ' open' : ''}><summary>${icon('voyage')}<span>${e(i.text.split('\n', 1)[0])}</span>${icon('chev')}</summary><div>${opened ? `<pre tabindex="0">${e(i.text)}</pre>` : ''}</div></details>`
+      : `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`)
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
-      + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? '<small>No answer. Asked again.</small>' : i.unanswered ? `<small>${i.half ? `${halfMade(i.half)}, and this got no answer. Ask again, and ${e(page.title)} looks at what’s there first.` : `No answer.${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', 'Ask again')}</div>` : ''))
+      + (i.unanswered === 'removed' ? taken(i, page.title) : i.unanswered === 'asked' ? `<small>${i.from ? `${e(page.title)} stopped here. Carried on below.` : 'Asked again.'}</small>` : i.unanswered ? `<small>${i.unanswered === 'stopped' ? `Not done, you stopped it.${i.half ? ` ${halfMade(i.half)}.` : i.ran ? ' Some of it may be done.' : ''}` : i.half ? `${halfMade(i.half)}, and ${i.from ? `${e(page.title)} stopped here. Carry on` : 'this got no answer. Ask again'}, and ${e(page.title)} looks at what’s there first.` : `${i.from ? `${e(page.title)} stopped here.` : 'No answer.'}${i.ran ? ` ${e(page.title)} may already have done some of it: ${i.ran === 1 ? 'the action' : `the ${i.ran} actions`} below.` : ''}`}</small><div data-own-stuck>${act('repeat', i.from ? 'Carry on' : 'Ask again')}</div>` : ''))
     case 'role': return li('role', `<div class="rich-body"${i.writing ? ' aria-busy="true"' : ''}>${replyHTML(i, page)}</div>${i.unrecorded ? `<small>${i.unrecorded === 'refused' ? 'Not recorded: Marlotte’s Engine refused it. It’s kept on this Mac, and offered again with your next message.' : 'Not recorded yet. Marlotte keeps trying.'}</small>` : ''}`)
     case 'run': return '' // drawn in its command's own block
     case 'note': return li('note', `<pre tabindex="0">${e(i.text)}</pre>`)
@@ -504,9 +521,10 @@ function ownLamp(p: OwnPage, items: readonly OwnItem[]): Lamp {
 }
 // Beside a Page it is a part of that page, and can be closed. Its state is only read out:
 // the message box says what it does and asks. What the owner has to know, that it isn't running, is shown.
-export function ownHeadHTML(p: OwnPage, beside = false, items: readonly OwnItem[] = p.items): string {
+// `now` is what is on its way to it, before its session says anything.
+export function ownHeadHTML(p: OwnPage, beside = false, items: readonly OwnItem[] = p.items, now = ''): string {
   const h = beside ? 'h2' : 'h1', still = p.state === 'working' || p.state === 'waiting' ? ' disabled' : '', waits = p.state === 'waiting' && !p.stopping
-  return `${face({ name: p.name, title: p.title, status: p.state, running: p.state === 'working', thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}>${p.sample && !p.trouble && !waits ? '' : crewLamp(ownLamp(p, items), p.name, p.state === 'working' ? 'on' : p.state === 'idle' && items.at(-1)?.kind === 'role' ? 'done' : undefined)}<p data-state="${p.state}" role="status"${p.trouble && p.state === 'off' || p.sample || waits ? '' : ' class="visually-hidden"'}>${ownStateWords(p)}</p></div>`
+  return `${face({ name: p.name, title: p.title, status: p.state, running: p.state === 'working', thread: [] }, 'page')}<div><${h} tabindex="-1">${e(p.title)}</${h}>${p.sample && !p.trouble && !waits ? '' : crewLamp(ownLamp(p, items), p.name, p.state === 'working' ? 'on' : p.state === 'idle' && items.at(-1)?.kind === 'role' ? 'done' : undefined)}<p data-state="${p.state}" role="status"${p.trouble && p.state === 'off' || p.sample || waits ? '' : ' class="visually-hidden"'}>${now || ownStateWords(p)}</p></div>`
     + (beside ? p.session ? act('new', icon('plus'), false, ` aria-label="New conversation" title="New conversation"${still}`) : '' : !p.project && !p.session ? '' : act('more', icon('more'), false, ' aria-haspopup="menu" aria-label="More" title="More"'))
     + (beside ? `<button type="button" data-own-act="leave" aria-label="Close" title="Close (⌘J)">${icon('close')}</button>` : '')
 }
@@ -583,11 +601,10 @@ export function ownBarHTML(p: OwnPage): string {
     + pick('mode', mode.name, '⌥P', icon(mode.icon) + (p.mode === 'bypassPermissions' ? `<span>${e(mode.name)}</span>` : ''))
 }
 // What it is doing, on top of the box, and the way to stop it. While it asks, the question says it and has Stop.
-export function ownNowHTML(p: OwnPage, items: readonly OwnItem[], esc = true): string {
+// `line` is what it is doing and for how long (components/waits.ts).
+export function ownNowHTML(p: OwnPage, items: readonly OwnItem[], line: string, esc = true): string {
   if (!['starting', 'working'].includes(p.state) && !(p.state === 'waiting' && !items.some(ownAsks))) return ''
-  const doing = items.filter((i): i is OwnTool => i.kind === 'tool' && !!i.running).at(-1), line = doing && toolLine(doing, p)
-  const words = p.stopping ? 'Stopping' : p.state === 'starting' ? `Starting ${p.title}` : line ? [line.verb, line.subject].filter(Boolean).join(' ') : items.some(i => i.kind === 'role' && i.writing) ? 'Writing' : 'Thinking'
-  return `${crewLamp(ownLamp(p, items), p.name, 'on')}<span>${e(words)}</span>${stopHTML(esc)}`
+  return line + stopHTML(esc)
 }
 // Messages that aren't in the conversation yet. The first ones wait until it's done and then go by themselves. The
 // others were held back by Stop, a failure, a restart or a new conversation, and only the owner sends them.
@@ -635,7 +652,7 @@ export function ownListHTML(roles: readonly CrewRole[]): string {
 }
 
 // The page before anything is read: where each part goes.
-export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div>' + loading() + '<ol data-own-thread role="log" aria-label="Conversation"></ol><section data-own-notice hidden></section></div>'
+export const ownBoxHTML = (name: string) => '<div data-own-scroll><div data-own-head></div>' + loading() + '<ol data-own-thread role="log" aria-label="Conversation"></ol><div data-own-work></div><section data-own-notice hidden></section></div>'
   + `<form data-own-box><ul data-own-offers role="listbox" id="own-offers-${e(name)}" aria-label="Suggestions" hidden></ul><div data-own-folder></div><div data-own-frame tabindex="-1"><div data-own-now></div><div data-own-later></div>`
   + `<section data-own-ask tabindex="-1" hidden></section><div data-own-about></div><div data-own-pieces></div>`
   + `<textarea rows="1" data-crew-composer="${e(name)}" aria-controls="own-offers-${e(name)}" aria-autocomplete="list"></textarea>`

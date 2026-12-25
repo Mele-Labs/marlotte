@@ -64,7 +64,7 @@ export type Host = {
     open(page: string, paragraph?: string): void
   }
   // Puts the one conversation with a crew member in `el`, or says why it can't.
-  conversation(role: string, el: HTMLElement): 'here' | 'beside' | 'loading' | 'none' | 'unreachable'
+  conversation(role: string, el: HTMLElement): 'here' | 'beside' | 'apart' | 'loading' | 'none' | 'unreachable'
 }
 // Names a second view's elements after its block, so nothing in the page is named twice. The end of each name stays
 // as it was, for what is named from it.

@@ -6,9 +6,7 @@ compile_error!("a test addon has no release build");
 use marlotte_approvals::Approvals;
 use marlotte_crew_bridge::{install_desktop, NativeCrew};
 use marlotte_engine_client::EngineClient;
-#[cfg(not(feature = "packaged-fixture"))]
-use std::{env, fs};
-use std::{path::PathBuf, sync::Arc};
+use std::{env, fs, path::PathBuf, sync::Arc};
 
 const SHIP: &str = "fixture";
 
@@ -17,7 +15,6 @@ fn fault<T>(_: T) -> napi::Error {
 }
 
 /// Only a directory the test made in /private/tmp, checked before anything in it is read.
-#[cfg(not(feature = "packaged-fixture"))]
 fn base(replay: bool) -> napi::Result<PathBuf> {
     let base = PathBuf::from(env::var_os("STRUCTURE_SMOKE_BASE").ok_or_else(|| fault(()))?);
     let name = base
@@ -36,50 +33,8 @@ fn base(replay: bool) -> napi::Result<PathBuf> {
     }
 }
 
-// Unlike the standalone harness, a packaged fixture has no runtime path,
-// mode, credential file or install fallback. The test creates the enrollment.
-#[cfg(feature = "packaged-fixture")]
-fn open() -> napi::Result<NativeCrew> {
-    use std::os::unix::fs::PermissionsExt;
-    let base = PathBuf::from(env!("MARLOTTE_PACKAGED_FIXTURE"));
-    if base.parent() != Some(std::path::Path::new("/private/tmp"))
-        || !base
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("d21-crew-")
-        || base.canonicalize().map_err(fault)? != base
-        || base.metadata().map_err(fault)?.permissions().mode() & 0o777 != 0o700
-    {
-        return Err(fault(()));
-    }
-    let host = base.join("fixture.crew-hosts/marlotte");
-    let repo = base.join("repo");
-    let trees = base.join("fixture.crew-worktrees/marlotte");
-    let client = EngineClient::at(base.join(SHIP)).with_owner_token("temporary-fixture-owner");
-    let app = Approvals::open(client, "marlotte".into(), &host).map_err(fault)?;
-    NativeCrew::open(Arc::new(app), &host, &repo, &trees)
-}
-
-#[cfg(not(feature = "packaged-fixture"))]
 fn open() -> napi::Result<NativeCrew> {
     let mode = env::var("STRUCTURE_SMOKE_OPEN");
-    // Debug only. The disposable Engine has a fixed synthetic owner.
-    // Never read the credential file for this exercise.
-    if matches!(mode.as_deref(), Ok("dialogue" | "resume-dialogue")) {
-        let base = base(true)?;
-        let client =
-            EngineClient::at(base.join("fixture")).with_owner_token("temporary-fixture-owner");
-        let host = base.join("fixture.crew-hosts/marlotte");
-        let repo = base.join("repo");
-        let trees = base.join("fixture.crew-worktrees/marlotte");
-        let app = if mode.as_deref() == Ok("dialogue") {
-            Approvals::install_desktop(client, "marlotte".into(), &repo)
-        } else {
-            Approvals::open(client, "marlotte".into(), &host).map(Arc::new)
-        };
-        return NativeCrew::open(app.map_err(fault)?, &host, &repo, &trees);
-    }
     let replay = matches!(mode.as_deref(), Ok("replay" | "recover-replay"));
     let base = base(replay)?;
     let client = EngineClient::at(base.join("fixture"));

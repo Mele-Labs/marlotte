@@ -23,3 +23,10 @@ export function goings(stay: () => void) {
     },
   }
 }
+
+// The place he goes to last wins: a Page still opening doesn't, once he pressed another or went anywhere else.
+// He goes there when he presses it, so a Voyage still opening from before doesn't come up either.
+export function lastPressed(gone: () => () => boolean) {
+  let presses = 0
+  return { elsewhere() { presses++ }, pressed() { const mine = ++presses, still = gone(); return () => mine === presses && still() } }
+}

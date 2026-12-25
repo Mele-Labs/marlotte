@@ -53,10 +53,10 @@ app.once('browser-window-created', (_, win) => {
     evaluate,
     // Something that arrives between the look and the press can move the control away. A person would aim again, so the page
     // drops a press that began elsewhere, and it is aimed anew. One that began on the control is never repeated: what the app
-    // makes of it counts. After three misses it is pressed as it is, for a control that something covers.
+    // makes of it counts. After three misses it is pressed as it is, for a control that something covers. Where a hidden place has the same, it is the one on show.
     async click(selector) {
       for (let left = 3; left >= 0; left--) {
-        const at = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}), what = ${WHAT}; e.scrollIntoView({ block: 'nearest' })
+        const at = await evaluate(`(() => { const all = [...document.querySelectorAll(${JSON.stringify(selector)})], e = all.find(e => e.getClientRects().length) ?? all[0], what = ${WHAT}; e.scrollIntoView({ block: 'nearest' })
           const r = e.getBoundingClientRect(), over = new AbortController(), aim = {}
           window.__aim?.over.abort(); window.__aim = { aim, over }
           const hear = ev => {

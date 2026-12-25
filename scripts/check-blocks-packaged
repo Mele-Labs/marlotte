@@ -6,12 +6,15 @@
 # D3_INPUTS is the verified offline seed (scripts/d3-c2/README.md), or the `packaging` folder that
 # scripts/try-marlotte made from one, which is copied and never changed. It needs macOS, Node, tsc,
 # python3 and the crates in the Cargo cache. It uses no network and starts no provider. It waits for
-# scripts/heavy by itself. Everything is made in one new /private/tmp folder and one beside it, and removed with them.
+# scripts/heavy by itself. Everything is made in one new /private/tmp folder, and removed with it.
 #
 # It covers what is arranged by keyboard and menu across a quit; a quit right after a change; a
 # second window's host arranging at the same time, with both answers; an Engine stopped while arranging;
-# a quit with something unsaved; a Page block whose Page changes and is archived; and one unsent
-# message shown in a block and in Home.
+# a quit with something unsaved; a Page block whose Page changes and is archived; one unsent
+# message shown in a block and in Home; and that message still there after a quit, then sent, answered
+# and kept, once, with the app and the Engine both closed in between. Before every launch macOS checks
+# that the app is still the one that was sealed here, by its hash. First mate is
+# desktop/tests/fakes/own-claude.cjs.
 #
 # What a pass does not show: two windows of one app, which this build does not open (the other is
 # trusted main’s own module and bridge in a process of its own), dragging (workspace/tools/blocks-press.cjs),
@@ -23,23 +26,33 @@ cd "$(dirname "$0")/.."
 shots=${1:-}
 [ -z "$shots" ] || { mkdir "$shots"; shots=$(cd "$shots" && pwd); }
 base=$(mktemp -d /private/tmp/d21-crew-blocks-XXXXXX)
-parts="$base-parts"
-trap 'rm -rf "$base" "$parts"' EXIT
+trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
-# Copied out while the lock is held: the next build in this checkout seals the bridge to a folder of its own.
-scripts/heavy scripts/assemble-desktop build "$base" fixture "$PWD/target/pages-desktop" "$parts"
-scripts/assemble-desktop lay "$base" "$parts/desktop-enrollment"
+D3_INPUTS=$(cd "$D3_INPUTS" && pwd); export D3_INPUTS
+out="$base/built" lane="$PWD/scripts/lane"
+scripts/shared-build "$base" fixture "$PWD/target/pages-desktop" "$out"
+# From here on all is from the copies made there. This worktree may move on.
+cd "$out"
+# Its enrollment is made once: not found before that, and refused after it, as is one with words added.
+enrollment="$out/desktop-enrollment"
+refused() { ! "$enrollment" "$@" >/dev/null 2>&1 || { echo "desktop-enrollment $* should have been refused" >&2; exit 1; }; }
+refused --verify; refused --enroll elsewhere
+scripts/assemble-desktop lay "$base" "$enrollment"
+refused --check; refused --enroll; refused --enroll elsewhere
+"$enrollment" --verify >/dev/null
 export PACK_TOOLS="$base/tools"
 STOCK_ZIP=$(python3 -B -c 'import sys,os;sys.path.insert(0,"scripts/d3-c2");from inputs import STOCK,DIGEST;print(os.path.join(os.environ["D3_INPUTS"],DIGEST,STOCK))')
 export STOCK_ZIP
 if [ -d "$D3_INPUTS/tools" ]; then cp -Rc "$D3_INPUTS/tools" "$PACK_TOOLS"; else
     python3 -B -c 'import sys;sys.path.insert(0,"scripts/d3-c2");import inputs;from pathlib import Path;inputs.materialize(Path(sys.argv[1]),Path(sys.argv[2]))' "$D3_INPUTS" "$PACK_TOOLS"
 fi
+printf '#!%s\nrequire(%s)\n' "$(node -p process.execPath)" "'$PWD/desktop/tests/fakes/own-claude.cjs'" > "$base/own-claude"
+chmod 700 "$base/own-claude"
 bridge="$base/crew_bridge.node"
-cp "$parts/libmarlotte_crew_addon.dylib" "$bridge"
+cp "$out/libmarlotte_crew_addon.dylib" "$bridge"
 chmod 700 "$bridge"
-CREW_CLAUDE="$base/launch/claude" CREW_OWN=claude CREW_SHIP=fixture CREW_BRIDGE="$bridge" CREW_BRIDGE_SHA256=$(shasum -a 256 "$bridge" | cut -d' ' -f1) \
-    node desktop/package.mjs "$base" real test journal "$parts/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
-node desktop/tests/fixtures/hidden-bundle.mjs "$base"
+CREW_CLAUDE="$base/launch/claude" CREW_OWN="$base/own-claude" CREW_SHIP=fixture CREW_BRIDGE="$bridge" CREW_BRIDGE_SHA256=$(shasum -a 256 "$bridge" | cut -d' ' -f1) \
+    node desktop/package.mjs "$base" real test journal "$out/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
+sealed=$(node desktop/tests/fixtures/hidden-bundle.mjs "$base")
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$parts/marlotte" "$parts/marlotte-fleetd" "$base" $shots
+"$lane" walk env -i PATH="$PATH" node desktop/tests/blocks-packaged.cjs "$base/hidden/Marlotte Development.app" "$bridge" "$out/marlotte" "$out/marlotte-fleetd" "$base" "$sealed" $shots

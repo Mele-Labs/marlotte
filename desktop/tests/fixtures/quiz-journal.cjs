@@ -3,6 +3,7 @@
 // keeps entries by idempotency key and refuses a second supersede, as the Engine does.
 // `mode` makes it fail: 'down' never connects, 'lost' records and then says nothing,
 // 'silent' says nothing and records nothing.
+const { planPage } = require('../../ship-search.cjs')
 const fs = require('node:fs'), { join } = require('node:path'), { createHash } = require('node:crypto')
 
 const { write } = require('../../decision-text.cjs'), { left } = require('./known.cjs')
@@ -51,9 +52,9 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
   // What voyage_plan records, under the same binding (tests/marlotte-tools.cjs runs the tool itself). `over` moves the
   // waiting question to this plan. Gives the question's entry.
   let last, open
-  const plan = (voyage, titles, { ask = true, over } = {}) => {
+  const plan = (voyage, titles, { ask = true, over, page } = {}) => {
     const add = x => { const n = entries().length + 1, e = { id: 've_' + n, seq: n, key: 'plan-' + n, voyage, level: 'recorded', caller: 'agent:first-mate@marlotte', ...x }; put([...entries(), e]); return e }
-    last = add({ kind: 'plan', ...(last ? { supersedes: last.id } : {}), body: { revision: (last?.body.revision ?? 0) + 1, steps: titles.map((x, i) => ({ id: 's' + (i + 1), ...(typeof x === 'string' ? { title: x } : x), status: 'waiting' })) } })
+    last = add({ kind: 'plan', ...(last ? { supersedes: last.id } : {}), ...(page ? { refs: [{ kind: 'url', id: 'marlotte:page/' + page }] } : {}), body: { revision: (last?.body.revision ?? 0) + 1, steps: titles.map((x, i) => ({ id: 's' + (i + 1), ...(typeof x === 'string' ? { title: x } : x), status: 'waiting' })) } })
     if (ask) open = add({ kind: 'decision', ...(over && open ? { supersedes: open.id } : {}), refs: [{ kind: 'url', id: last.id }], body: { question: 'Approve this plan?', options: ['Approve', 'Ask for changes'], status: 'requested', waiting_on: 'owner' } })
     return open?.id
   }
@@ -65,7 +66,7 @@ say(true, { result: { id: entry.id, seq: entry.seq } })
     const refresh = async () => {
       const read = voyage => {
       const all = entries().filter(x => !more.length || x.voyage === voyage.slug), live = all.filter(x => !all.some(y => y.supersedes === x.id))
-      return { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: live.find(x => x.kind === 'plan')?.body.steps ?? [], ...(live.some(x => x.kind === 'plan') ? { revision: live.find(x => x.kind === 'plan').body.revision } : {}), earlier: [],
+      return { all, view: { state: 'ready', voyage: { status: 'open', ...voyage, through: all.length }, steps: live.find(x => x.kind === 'plan')?.body.steps ?? [], ...(live.some(x => x.kind === 'plan') ? { revision: live.find(x => x.kind === 'plan').body.revision, page: planPage(live.find(x => x.kind === 'plan')) } : {}), earlier: [],
         decisions: live.filter(x => x.body.status === 'requested').map(x => ({ entry: x.id, seq: x.seq, by: 'first-mate', question: x.body.question, options: x.body.options ?? [], recommendation: x.body.recommendation, waiting: x.body.waiting_on })),
         decided: live.filter(x => x.body.status === 'resolved').reverse().map(x => ({ entry: x.id, question: x.body.question, resolution: x.body.resolution })) } }
       }

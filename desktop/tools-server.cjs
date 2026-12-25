@@ -15,6 +15,7 @@ const presses = require('./presses.cjs')
 const acceptance = require('./acceptance.cjs')
 const { refTo } = require('./work.cjs')
 const { planPage } = require('./ship-search.cjs')
+const goal = require('./goal.cjs'), { CREW, unmanned } = goal
 
 const { cli: CLI, home: HOME, binding: BINDING, presses: PRESSES } = workerData ?? {}
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -62,7 +63,8 @@ async function change(op, input, lost) {
 const record = async entry => (await change('voyage.record', { level: 'recorded', ...entry }, 'Read the Voyage')).id
 // The Ship is the role's own, as the Engine names it.
 let own
-const ship = async () => own ??= (await run('threads.list', {})).receipt.caller.id.split('@')[1]
+const me = async () => own ??= (await run('threads.list', {})).receipt.caller.id.split('@')
+const ship = async () => (await me())[1]
 
 async function list() { return (await run('voyage.list', {})).result.voyages }
 // A Voyage as its journal stands: what nothing has replaced.
@@ -121,8 +123,10 @@ async function unapproved(v, step) {
   return new Said(what + 'They are asked in the app, and only Approve there counts. Their answer comes to you as a message. Say in one sentence what you want to do and that it waits for them, in plain words with no tool names and none of this message. End your turn if nothing else can go on.')
 }
 async function plan(v, steps, { page, reasons } = {}) {
-  const old = v.plan, was = hold.carry(old?.refs, steps, reasons), before = new Map(old?.body.steps.map(s => [s.id, s])), ok = approval.approves(v.all ?? [], pressed)
-  const early = steps.find(s => approval.starts(before.get(s.id), s) && !ok(s))
+  const old = v.plan, was = hold.carry(old?.refs, steps, reasons), before = new Map(old?.body.steps.map(s => [s.id, s])), ok = approval.approves(v.all ?? [], pressed), wait = approval.paused(v.all ?? [], pressed)
+  // Nothing new starts while they want it changed. One this crew member was given before that is under way.
+  const theirs = s => (v.all ?? []).some(x => x.kind === 'assignment' && x.body.step === s.id && x.body.holder.role === v.me && !v.all.some(y => y.kind === 'handback' && y.body.assignment === x.id))
+  const early = steps.find(s => approval.starts(before.get(s.id), s) && (wait && !theirs(s) || !ok(s)))
   if (early) throw await unapproved(v, early)
   const refs = page ? [...was.filter(r => !planPage({ refs: [r] })), { kind: 'url', id: 'marlotte:page/' + page }] : was
   let entry, asked_
@@ -171,6 +175,8 @@ function outline(steps, was = [], past = []) {
   if (unsaid && gone.length) throw new Said(`Is “${unsaid.title}” one of the steps already in the plan? These would be dropped: ${gone.map(s => `${s.id} “${s.title}”`).join(', ')}. If it is one of them, give it that id. If it is new, give it an id that no step has had, such as ${next()}. Nothing was recorded.`)
   const lost = made.flatMap(s => s.needs ?? []).find(id => !all.has(id))
   if (lost) throw new Said(`No step has the id ${lost}, which another step needs. Nothing was recorded.`)
+  const nobody = unmanned(made, kept, approval.same, slug)
+  if (nobody) throw new Said(nobody)
   return made
 }
 
@@ -201,7 +207,7 @@ const L = (items, description) => ({ type: 'array', items, description })
 const O = (properties, required = [], description) => ({ type: 'object', ...(description ? { description } : {}), properties, required, additionalProperties: false })
 const VOYAGE = S('The Voyage’s id, from voyages.')
 const STEP = O({ id: S('Keep the id of a step that is already in the plan. For a new one leave it out, or give one that no step has had when you drop another step.'), title: S('Short and plain.'), outcome: S('What the owner will be able to see or try when it is done, in a sentence. Every step needs one.'),
-  role: S('Who does it, such as first-mate or engineer. They see this before they approve.'), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }) }, ['title'])
+  role: S(`Who does it: ${Object.keys(CREW).join(' or ')}. They see this before they approve.`), needs: L(S('A step’s id.'), 'Steps that must finish first.'), state: S('A new step waits.', { enum: STATES }), why: S('For a step that is on hold in this version: why it still waits, now that the plan is as it is.') }, ['title'])
 
 const PAGE = S('The Page’s id, from pages.')
 const BLOCK = 'One paragraph. Start it with ## for a heading, - for a bullet, 1. for a number, - [ ] for a to-do or > for a quote. **bold**, *italic*, ~~struck~~, `code` and [links](https://…) work in it.'
@@ -272,6 +278,7 @@ const tools = [
     steps: L(STEP, 'The plan, if you have one: a few short steps.') }, ['title', 'brief']),
     description: 'Start a Voyage when the owner gives you a goal that takes more than a quick reply. The brief and plan then live there, where the owner can see and change them, and not in the chat.',
     async call({ title, brief, mission: m, steps }) {
+      if (steps?.length) hold.writes((await me())[0], Said)
       const made = steps?.length ? outline(steps) : undefined, taken = new Set((await list()).map(v => v.voyage)), name = slug(title, 48) || 'voyage'
       const scope = m && slug(m, 48)
       if (m && !scope) throw new Said('Give the Mission a name with letters or digits. Nothing was recorded.')
@@ -291,46 +298,70 @@ const tools = [
     } },
   { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped. Leave steps out only to link the Page.'), minItems: 1 },
     page: S('The id of the Page with the reasoning behind this plan. The plan and the Page then link to each other. It stays until you name another.') }, ['voyage']),
-    description: 'Write or change a Voyage’s plan. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
+    description: 'Write or change a Voyage’s plan, which only First mate does. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
     async call({ voyage, steps, page }) {
       const v = await read(voyage)
+      hold.writes(v.me, Said)
       if (!steps && !page) throw new Said('Give steps, page or both. Nothing was recorded.')
       if (!steps && !v.plan) throw new Said('This Voyage has no plan yet, so it needs steps. Nothing was recorded.')
       if (page) await shownPage(page)
       const now = steps ? outline(steps, v.plan?.body.steps, v.all.filter(x => x.kind === 'plan')) : v.plan.body.steps, before = new Map(v.plan?.body.steps.map(s => [s.id, s]))
       const early = now.find(s => approval.begun(s) && s.status !== before.get(s.id)?.status), stopped = now.filter(s => reworded(before.get(s.id), s)).map(s => s.title)
       if (early) throw new Said(`Use voyage_step to start “${early.title}”, once the owner has approved the plan. Nothing was recorded.`)
-      return { ...await plan(v, now, { page }), page: page ?? planPage(v.plan), ...(stopped.length ? { stopped, stop: 'These had started. Their words changed, so they wait for the owner again. Stop any work on them.' } : {}) }
+      // A new version answers for its holds itself, so a reason it has settled doesn't stay beside it.
+      const reasons = steps && Object.fromEntries(now.filter(s => s.status === 'held').map(s => [s.id, steps.find(x => x.id === s.id)?.why?.trim()])), mute = now.find(s => reasons && s.id in reasons && !reasons[s.id])
+      if (mute) throw new Said(`“${mute.title}” is still on hold in this version. Give why it waits now, or set its state to waiting. Nothing was recorded.`)
+      return { ...await plan(v, now, { page, reasons }), page: page ?? planPage(v.plan), ...(stopped.length ? { stopped, stop: 'These had started. Their words changed, so they wait for the owner again. Stop any work on them.' } : {}) }
     } },
   { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }), why: S('For held: why it waits and what would let it go on, in a sentence the owner reads on the step.') }, ['voyage', 'step', 'state']),
-    description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on.',
+    description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on. Anyone but First mate marks only their own steps, and puts one on hold to ask First mate, who alone lets it go on.',
     async call({ voyage, step, state, why }) {
       const v = await read(voyage), steps = v.plan?.body.steps ?? []
       const now = steps.find(s => s.id === step)
       if (!now) throw new Said(`The plan has no step ${step}. Its steps: ${steps.map(s => s.id + ' ' + s.title).join('; ') || 'none'}.`)
-      const held = state === 'held'
+      // Marlotte gives each step to the crew member it names (handover.cjs), and they say how it goes.
+      if (v.me === 'first-mate' && ['queued', 'running'].includes(state) && now.role && slug(now.role, 64) !== v.me)
+        throw new Said(`Marlotte gives “${now.title}” to ${now.role} by itself, once the owner has approved it and what it needs is done. A plan they approved before Marlotte did that waits for them to press Start on the step. Don’t start it. Set it waiting if it’s on hold and can go on. Nothing was recorded.`)
+      const no = hold.refuses(v, now, state), held = state === 'held'; if (no) throw new Said(no)
       if (held && !why?.trim()) throw new Said('Say why it is on hold. The owner reads it on the step. Nothing was recorded.')
       if (held && encodeURIComponent(why.trim()).length > 800) throw new Said('Say why in one short sentence. Nothing was recorded.')
       if (now.status === state && (!held || hold.why(v.plan, step) === why.trim())) return { voyage, step, state }
       const { steps: _, ...said } = await plan(v, steps.map(s => s === now ? { ...s, status: state } : s), held ? { reasons: { [step]: why } } : {})
       return { ...said, step, state, ...(held ? { why: why.trim() } : {}) }
     } },
-  { name: 'voyage_report', input: O({ voyage: VOYAGE, step: S('The step’s id.'), result: S('What happened, in plain language the owner can judge.'), checked: L(S('One thing you checked, and what you saw.'), 'Only what you really checked.'), commits: L(S('A commit.'), 'Commits that hold the work.') }, ['voyage', 'step', 'result']),
+  { name: 'voyage_report', input: O({ voyage: VOYAGE, step: S('The step’s id.'), result: S('What they can now see or do, in two or three short sentences of plain language. The rest goes in more.'), more: L(S('One thing, in a sentence or two.'), 'What else they need to judge it, a few short parts: what you left out, what you decided, what to look at.'), checked: L(S('One thing you checked, and what you saw.'), 'Only what you really checked.'), commits: L(S('A commit.'), 'Commits that hold the work.') }, ['voyage', 'step', 'result']),
     description: 'Record the result of a step you worked on. It goes to the owner to accept or send back. The files you changed in your copy since your last result are shown with it, and pictures among them are shown as pictures. Report failures too.',
-    async call({ voyage, step, result, checked, commits }) {
+    async call({ voyage, step, result: short, more = [], checked, commits }) {
+      if (short.length > 600) throw new Said('That is too long to read at a glance. Give the result in two or three short sentences, and the rest as short parts in more. Nothing was recorded.')
+      // The first paragraph is what they read first, and each other thing is one of its own.
+      const result = [short, ...more].map(t => t.trim()).filter(Boolean).join('\n\n')
       const v = await read(voyage)
       const now = v.plan?.body.steps.find(s => s.id === step)
       if (!now) throw new Said(`The plan has no step ${step}. Nothing was recorded.`)
       if (!approval.begun(now) && !approval.approves(v.all, pressed)(now)) throw await unapproved(v, now)
       const judgments = acceptance.open(v.all)
       const last = judgments.deciding(step), open = last && !judgments.of(last.id) ? last : undefined
-      if (open && open.body.holder.role !== v.me) throw new Said(`This step is with ${open.body.holder.role}, who reports it. Nothing was recorded.`)
-      const assignment = open?.id ?? await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
+      const by = open?.body.holder.role, other = hold.reports(v, step, by)
+      if (other && by) throw new Said(`This step is with ${other}, who reports it. Nothing was recorded.`)
+      let assignment = by === v.me ? open.id : undefined
+      if (!assignment) try {
+        if (other) throw new Said('', 'prohibited')
+        assignment = await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
+      } catch (error) {
+        // Only First mate gives out work, so what anyone else did of their own accord is First mate's to take in.
+        if (error.reason !== 'prohibited') throw error
+        const { told } = await app({ op: 'untold', role: v.me, voyage, step, result }).catch(() => ({}))
+        throw new Said(`Nobody gave you “${now.title}”${other ? `, which is with ${other}` : ''}, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
+      }
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
-      const { work } = await app({ op: 'work', role: v.me }, 60_000).catch(() => ({}))
+      const { work, missing } = await app({ op: 'work', role: v.me, commits }, 60_000).catch(() => ({}))
+      if (missing) throw new Said(`Not in your copy’s history: ${missing.join(', ')}. Name only commits that are on your branch there, or leave them out. No result was recorded.`)
       await record({ voyage, kind: 'handback', ...(work ? { refs: [refTo(work)] } : {}), body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })
       return { voyage, step, recorded: true, waiting_on: 'owner' }
     } },
+  { name: 'work_ready', reads: true, input: O({ voyage: VOYAGE, step: S('The step’s id.') }, ['voyage', 'step']),
+    description: 'Whether an accepted result is in the project, and what it waits for if it isn’t. Marlotte puts accepted work in by itself, so this only looks.',
+    async call({ voyage, step }) { return app({ op: 'bring', voyage, step }, 60_000) } },
   { name: 'voyage_handoff', input: O({ voyage: VOYAGE, next: S('What should happen next.'), underway: L(S('One thing.'), 'What is unfinished.'), questions: L(S('One question.'), 'What is still unanswered.') }, ['voyage', 'next']),
     description: 'Leave a short note on where a Voyage stands for whoever continues it, which may be you with no memory of this. Do it before you stop with work unfinished. 1 KB at most.',
     async call({ voyage, next, underway, questions }) {
@@ -453,12 +484,6 @@ const tools = [
     } },
 ]
 
-const INSTRUCTIONS = 'You work in Marlotte with the owner. A Ship holds Missions, which hold Voyages. A Voyage is one goal with its brief, plan, decisions and results. ' +
-  'The owner sees Voyages in the app beside this chat, so keep plans, progress and results there and keep the chat short. ' +
-  'For a new goal: look at voyages, create or read the Voyage, ask a quiz only if the answers would change the plan, write the plan, then keep each step’s state true as you work. ' +
-  'To show them something, link to it as the tools say: you can’t open it for them. ' +
-  'Pages hold what the owner will read again. Reports are the notes and issues they left in the app: read them when they say they left some, and reply to each one you deal with.'
-
 // The Engine checks what is recorded. This catches a call that isn't in the tool's shape before anything is read.
 function shaped(value, schema, at = '') {
   const is = { string: v => typeof v === 'string' && v.isWellFormed(), boolean: v => typeof v === 'boolean', integer: Number.isInteger, array: Array.isArray, object: v => v !== null && typeof v === 'object' && !Array.isArray(v) }
@@ -502,8 +527,9 @@ async function call({ name, arguments: input = {} }) {
   }
 }
 const methods = {
-  initialize: p => ({ protocolVersion: PROTOCOLS.includes(p?.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
-    serverInfo: { name: 'marlotte', version: '1' }, instructions: INSTRUCTIONS }),
+  // Without the Engine's word on who this is, nobody is told to write the plan.
+  initialize: async p => ({ protocolVersion: PROTOCOLS.includes(p?.protocolVersion) ? p.protocolVersion : PROTOCOLS[0], capabilities: { tools: {} },
+    serverInfo: { name: 'marlotte', version: '1' }, instructions: goal.tools((await me().catch(() => []))[0]) }),
   ping: () => ({}),
   // Asked afresh, as the Engine may have been replaced by a newer one.
   'tools/list': async () => (listed = undefined, { tools: (await offered()).map(({ name, description, input, reads }) => ({ name, description, inputSchema: input, annotations: { readOnlyHint: !!reads, destructiveHint: false, openWorldHint: false } })) }),
@@ -517,7 +543,7 @@ async function answer(m) {
   try { return say({ result: await methods[m.method](m.params) }) } catch (error) { return say({ error: { code: error.rpc ?? -32603, message: error.message } }) }
 }
 parentPort?.on('message', async ({ n, message, said, close, ...more }) => {
-  if (said !== undefined) return answers.get(said)?.(more)
+  if (said !== undefined) return answers.get(said)?.({ message, ...more })
   // Each answer is given before the end, so what was done is known.
   if (close) { await Promise.all(giving); process.exit(0) }
   const one = answer(message).then(reply => { parentPort.postMessage({ n, reply }); giving.delete(one) })

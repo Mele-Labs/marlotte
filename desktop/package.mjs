@@ -34,9 +34,6 @@ assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (tri
 const { STOCK_ZIP, PACK_TOOLS } = process.env
 // Local, sealed read-only test application with its own macOS identity.
 const namedStatus = journaling && trial==='journal' && process.argv[10]==='--named-status'
-const messaging = journaling && trial==='journal' && process.argv[10]==='--messaging'
-if (messaging) assert(STOCK_ZIP && PACK_TOOLS && slot==='real' && process.argv.length===13 &&
-  ['engineer','first-mate'].includes(process.argv[12]))
 if (namedStatus) assert(STOCK_ZIP && PACK_TOOLS && slot==='real' && process.argv.length===12)
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const read = fs.readFileSync
@@ -66,7 +63,7 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'closing', 'edit-menu', 'page-link', 'profile', 'attention', 'location', 'startup', 'conversation', 'reports', 'deck'])
+for (const id of ['main', 'closing', 'edit-menu', 'page-link', 'profile', 'attention', 'step-needs', 'location', 'startup', 'conversation', 'reports', 'deck'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 emit('private-files.cjs', read(desktop + '/private-files.cjs'))
 emit('acceptance.cjs', read(desktop + '/acceptance.cjs')) // deck needs it in every build
@@ -82,7 +79,7 @@ const kind = profile === 'dev' && (!trial || installed) ? 'development' : profil
 // What a build with crew needs, and what every build with a journal needs.
 function crewFiles() {
   for (const id of ['page', 'page-join', 'page-text']) emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-  for (const name of ['crew-host', 'own-session', 'own-stopped', 'own-calls', 'own-hooks', 'own-engine', 'own-role', 'own-transcript', 'own-messages', 'own-box', 'command-run', 'own-runs', 'recall', 'comments', 'trial-moved', 'tools-main', 'tools-server', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'report-store', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol', 'layouts-main']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+  for (const name of ['crew-host', 'own-session', 'own-stopped', 'own-calls', 'crew-line', 'own-hooks', 'own-engine', 'own-role', 'own-transcript', 'own-messages', 'own-box', 'command-run', 'own-runs', 'recall', 'comments', 'trial-moved', 'tools-main', 'tools-server', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'report-store', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol', 'layouts-main']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
 }
 function journalFiles() {
   emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
@@ -96,6 +93,10 @@ function journalFiles() {
   emit('marks.cjs', read(desktop + '/marks.cjs'))
   emit('quiz.cjs', read(desktop + '/quiz.cjs'))
   emit('rulings.cjs', read(desktop + '/rulings.cjs'))
+  emit('handover.cjs', read(desktop + '/handover.cjs'))
+  emit('merge.cjs', read(desktop + '/merge.cjs'))
+  emit('landing.cjs', read(desktop + '/landing.cjs'))
+  emit('planned.cjs', read(desktop + '/planned.cjs'))
   emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
   emit('result-media.cjs', read(desktop + '/result-media.cjs'))
   emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))
@@ -179,7 +180,7 @@ if (journaling) {
   // The reviewed native bridge and its digest come together, for an enrolled Ship only,
   // and only into a sealed app. A source stage never carries pins.
   assert(!CREW_BRIDGE === !CREW_BRIDGE_SHA256)
-  assert(!CREW_BRIDGE || ((CREW_CLAUDE || messaging) && STOCK_ZIP && PACK_TOOLS))
+  assert(!CREW_BRIDGE || (CREW_CLAUDE && STOCK_ZIP && PACK_TOOLS))
   if (reviewFixture) {
     // Source-only rehearsal. No launcher, native bridge, Sitting or credential.
     assert(!CREW_CLAUDE && !CREW_BRIDGE && !CREW_BRIDGE_SHA256)
@@ -191,19 +192,6 @@ if (journaling) {
     for (const name of ['crew-startup','native-package-check','pilot-menu','pilot-evidence','pilot-suites','pilot-suite-history','pilot-turn','pilot-review','pilot-select','pilot-check','pilot-example','pilot-change',
       'pilot-workspace','crew-state','crew-supervisor'])
       emit(name + '.cjs',read(desktop + '/' + name + '.cjs'))
-  } else if (messaging) {
-    assert(!CREW_CLAUDE && !CREW_PATH && !CREW_SHIP && CREW_BRIDGE && voyage && repo)
-    const {checkBridge,BRIDGE}=createRequire(import.meta.url)('./native-package-check.cjs')
-    assert(path.basename(CREW_BRIDGE)===BRIDGE &&
-      checkBridge({root:path.dirname(CREW_BRIDGE),digest:CREW_BRIDGE_SHA256}).ok)
-    const ship=process.argv[11]
-    buildPlan.journal.statusShip=ship
-    const storage=createRequire(import.meta.url)('./crew-state.cjs').stage({home,repo,ship})
-    bridge={file:CREW_BRIDGE,digest:CREW_BRIDGE_SHA256,name:BRIDGE,checkBridge,storage}
-    for(const file of ['crew-state','crew-startup','native-package-check','crew-enrollment-status',
-      'packaged-dialogue','native-owner-dialogue','voyage-dialogue-host','voyage-dialogue',
-      'dialogue-outbox','thread-delivery'])
-      emit(file+'.cjs',read(desktop+'/'+file+'.cjs'))
   } else if (namedStatus || process.argv[10] === '--crew-status') {
     assert(!CREW_CLAUDE && !CREW_BRIDGE && (namedStatus || (!STOCK_ZIP && !PACK_TOOLS)) && process.argv.length === 12)
     buildPlan.journal.statusShip = process.argv[11]
@@ -299,7 +287,6 @@ emit(
     name: installed ? 'marlotte' : 'marlotte-development',
     productName: installed ? 'Marlotte' : name,
     installed,
-    ...(messaging ? {dialogueBundle:1} : {}),
     ...(namedStatus ? {statusBundle:1} : {}),
     version: installed?.version ?? '0.1.0',
     codex, assignment, development,
@@ -389,7 +376,7 @@ if (bridge) {
   // signing would change the pinned digest. The app's own seal covers the file.
   const { journal } = JSON.parse(read(stage + '/package.json')).buildPlan
   emit('crew-pins.cjs', `module.exports = ${JSON.stringify({ bridgeDigest: bridge.digest,
-    journalDigest: sha(JSON.stringify(journal)), ...(messaging ? {role:process.argv[12],storage:bridge.storage} : {launcherDigest:sha(read(journal.crew.claude))}) })}\n`)
+    journalDigest: sha(JSON.stringify(journal)), launcherDigest: sha(read(journal.crew.claude)) })}\n`)
   // The source tree is never a launchable copy of an enrolled package.
   try {
     await archive()

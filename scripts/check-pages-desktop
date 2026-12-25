@@ -2,7 +2,7 @@
 # Runs Pages in the real desktop, main, preload and renderer in a hidden window, through the real
 # crew bridge to a disposable Engine.
 #
-#     scripts/heavy scripts/check-pages-desktop /path/to/Electron.app /path/to/older/checkout [new folder for pictures]
+#     scripts/check-pages-desktop /path/to/Electron.app /path/to/older/checkout [new folder for pictures]
 #
 # Electron.app is a stock copy of the version the desktop ships. It is copied, never changed.
 # The older checkout is one from before Pages, such as a worktree at 3f08726. Its Engine starts
@@ -14,7 +14,7 @@
 # the Mac's spelling, a save whose answer never arrives, Pages that save by themselves after a pause, on leaving and on
 # quitting but never for a script in the page, and drafts whose Page is gone: one saved as a new Page,
 # one kept and then discarded.
-# It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
+# It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network. It takes the turns it needs by itself.
 #
 # What a pass does not show: a packaged and signed app or the pins that main itself checks there, the
 # release build of the bridge, a provider or a real launcher, a second window (the other copy is
@@ -33,18 +33,20 @@ trap 'exit 1' HUP INT TERM
 mkdir -m 700 "$base/other"
 
 unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
-out="$root/target/pages-desktop"
-RUSTFLAGS="--cfg crew_messaging" cargo build --quiet --offline --locked --target-dir "$root/target/pages-older" --manifest-path "$older/crates/marlotte-engined/Cargo.toml"
-"$root/scripts/assemble-desktop" build "$base" fixture "$out"
-"$root/scripts/assemble-desktop" lay "$base" "$out/addon/debug/examples/desktop-enrollment"
+out="$base/built" before="$root/target/pages-older" lane="$root/scripts/lane"
+RUSTFLAGS="--cfg crew_messaging" "$lane" build cargo build --quiet --offline --locked --target-dir "$before" --manifest-path "$older/crates/marlotte-engined/Cargo.toml"
+"$root/scripts/shared-build" "$base" fixture "$root/target/pages-desktop" "$out"
+# From here on all is from the copies made there, but for the older Engine. This worktree may move on.
+root=$out; cd "$root"
+"$root/scripts/assemble-desktop" lay "$base" "$out/desktop-enrollment"
 
 cp -Rc "$electron" "$base/Electron.app"
 bridge="$base/Electron.app/Contents/Resources/crew_bridge.node"
-cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
+cp "$out/libmarlotte_crew_addon.dylib" "$bridge"
 chmod 600 "$bridge"
-CREW_CLAUDE="$base/launch/claude" CREW_SHIP=fixture node "$root/desktop/package.mjs" "$base" app test journal "$out/debug/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
+CREW_CLAUDE="$base/launch/claude" CREW_SHIP=fixture node "$root/desktop/package.mjs" "$base" app test journal "$out/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
 stage="$base/app/src"
 cp "$root/desktop/tests/fixtures/pages-desktop-main.cjs" "$stage/build-test.cjs"
 node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i PATH="$PATH" node "$root/desktop/tests/pages-desktop.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$root/target/pages-older/debug/marlotte-fleetd" "$base" $shots
+"$lane" walk env -i PATH="$PATH" node "$root/desktop/tests/pages-desktop.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$bridge" "$out/marlotte" "$out/marlotte-fleetd" "$before/debug/marlotte-fleetd" "$base" $shots

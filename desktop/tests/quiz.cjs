@@ -8,11 +8,8 @@ const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { TOOL } = require('../quiz.cjs')
 const { TooLong, Moved } = require('../sitting.cjs')
-const { quiz, journal, worlds, conversation: talk } = require('./fixtures/quiz-journal.cjs')
-
-const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'quiz-')))
-after(() => fs.rmSync(base, { recursive: true, force: true }))
-const V = 'reminders', world = worlds(base, V), { TITLED } = world
+const { quiz, journal, conversation: talk } = require('./fixtures/quiz-journal.cjs')
+const { world, base, V, TITLED } = require('./fixtures/quiz-world.cjs')
 
 test('the quiz is First mate’s requested decisions, in the order it asked', async () => {
   const w = await world()
@@ -128,12 +125,25 @@ test('a plan is asked for the same way, once, and only of the Voyage on show', a
   assert.deepEqual(t.thread.map(i => [i.about.id, i.text]), [[V, 'Please propose a plan for “Reminders”.']])
   assert.equal(host.given(t.thread[0]), undefined, 'their own words are never put another way')
 })
+test('only a Voyage First mate has recorded here opens by itself', async () => {
+  const w = await world({ asked: false }), { host } = w.app, make = more => ({ kind: 'tool', name: 'mcp__marlotte__voyage_create', input: { title: 'New' }, output: '{"voyage":"new-one"}', ...more })
+  assert.equal(host.made('new-one'), false, 'with no conversation, none')
+  const t = talk(host)
+  for (const [i, why] of [[make({ running: true, output: undefined }), 'still being recorded'], [make({ error: true }), 'refused'], [make({ name: 'mcp__marlotte__voyage_read', input: { voyage: 'new-one' } }), 'only read'],
+    [{ kind: 'role', text: '{"voyage":"new-one"}' }, 'only named']]) {
+    t.thread = [i]
+    assert.equal(host.made('new-one'), false, why)
+  }
+  t.thread = [make()]
+  assert.equal(host.made('new-one'), true)
+  assert.equal(host.made(V), false, 'no other Voyage')
+})
 test('a message that only carries answers is known by what was answered', async () => {
   const w = await world(), { host } = w.app, t = talk(host)
   await w.answer(0, 0); await w.answer(1, 0); host.act({ action: 'skip', question: w.quiz().questions[2].entry }, V); await w.app.idle()
-  assert.deepEqual(t.thread.map(host.given), ['You answered 2 questions and skipped 1'])
+  assert.deepEqual(t.thread.map(host.given), [{ answers: 'You answered 2 questions and skipped 1', of: ['ve_1', 've_2', 've_3'] }])
   await w.answer(0, 1); await w.app.idle()
-  assert.equal(host.given(t.thread.at(-1)), 'You changed an answer')
+  assert.deepEqual(host.given(t.thread.at(-1)), { answers: 'You changed an answer' }, 'which no card has')
   assert.equal(host.given({ kind: 'you', text: 'Hello', about: { id: V } }), undefined)
 })
 const OTHER = 'really-cool', ELSE = { slug: OTHER, title: 'Something cool', status: 'open' }
@@ -458,9 +468,9 @@ test('what he answered is counted once, however often its key comes back', async
   const w = await world(), t = talk(w.app.host)
   await w.answer(0, 0); await w.answer(1, 0); w.skip(2); await w.app.idle()
   const you = t.thread.findLast(i => i.kind === 'you'), said = w.app.host.given(you)
-  assert.match(said, /2 questions and skipped 1|3 questions/)
+  assert.match(said.answers, /2 questions and skipped 1|3 questions/)
   you.keys = [...you.keys, ...you.keys]
-  assert.equal(w.app.host.given(you), said)
+  assert.deepEqual(w.app.host.given(you), said)
 })
 test('what he asked to change is told apart from an approval when the plan was replaced first', async () => {
   for (const [r, unheard] of [[{ action: 'change', words: 'Do the students first' }, true], [{ action: 'approve' }, undefined]]) {
@@ -532,9 +542,11 @@ test('after he asks for changes he can still approve that plan as it is', async 
   w.app.host.act({ action: 'change', question: a().open, words: 'Why email?' }, V); await w.app.idle(); await w.app.idle()
   // It is First mate's turn, so nothing needs him, but he can.
   assert.deepEqual([a().answer.choice, a().open, w.app.host.brief(V), !!a().anyway], ['Ask for changes', undefined, undefined, true])
+  assert.equal(w.app.host.changing(V), true, 'and First mate has yet to change it')
   assert.throws(() => w.app.host.act({ action: 'change', question: a().anyway, words: 'x' }, V))
   w.app.host.act({ action: 'approve', question: a().anyway }, V); await w.app.idle(); await w.app.idle()
   assert.deepEqual([w.given().length, a().answer.choice, a().told, a().anyway], [2, 'Approve', 'sent', undefined])
+  assert.equal(w.app.host.changing(V), false)
   assert.deepEqual(t.heard(), ['I’d like changes to the plan for “Reminders”.\n\nWhy email?', 'I approve the plan for “Reminders”.'])
 })
 test('while his approval waits for the Engine, nothing says that First mate has it', async () => {
@@ -807,12 +819,13 @@ test('First mate hears an approval, a change asked for and an ordinary answer on
 // Another crew member puts a question of its own in the place of one the owner was asked.
 const swap = (w, id, body) => w.put([...w.entries(), { id: 've_swap', seq: w.entries().length + 1, key: 'swap', voyage: V, kind: 'decision', caller: 'agent:engineer@marlotte', recorded_at: new Date().toISOString(), supersedes: id, body: { status: 'requested', waiting_on: 'owner', ...body } }])
 test('his answer to a question put in the place of First mate’s is no answer to that one', async () => {
-  const w = await world({ asked: false })
+  const w = await world({ asked: false }), { rulingsOf } = require('../rulings.cjs')
   w.ask(V, [quiz[0]]); await w.app.idle()
   swap(w, 've_1', { question: 'Delete the old backups?', options: ['Yes', 'No'] }); await w.app.idle()
   w.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Yes' }, w.app.view()); await w.app.idle(); await w.app.idle()
   assert.equal(w.quiz()?.questions, undefined)
   assert.equal(w.entries().at(-1).supersedes, 've_swap')
+  assert.deepEqual(rulingsOf(w.entries(), w.app.sitting.pressed).map(r => [r.name, r.words]), [['Delete the old backups?', 'Yes']], 'First mate hears it under the question he answered')
 })
 test('his “Approve” to something put in the place of the plan’s question approves no plan', async () => {
   const w = await world({ asked: false }), { approvalOf, approves } = require('../plan-approval.cjs')
@@ -846,4 +859,80 @@ test('an approval is told once when the plan’s question took the place of an o
   swap(x, x.entries().at(-1).id, { question: 'What should the button say?', options: ['Approve', 'Accept'] }); await x.app.idle()
   x.app.sitting.act({ action: 'answer', target: 've_swap', answer: 'Approve' }, x.app.view()); await x.app.idle(); await x.app.idle()
   assert.deepEqual(others(x), [['What should the button say?', 'Approve']])
+})
+
+test('at every state of a quiz, each answer the owner gave can be read on the Voyage and in the conversation', async () => {
+  const out = join(base, 'read')
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/own-cards.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+  const { questionsHTML } = require(join(out, 'components/journal.js')), { quizHTML } = require(join(out, 'components/quiz.js'))
+  const { ownItemHTML } = require(join(out, 'components/own-session.js')), { cardParts, ownCardHTML, answeredIn } = require(join(out, 'components/own-cards.js'))
+  const of = { slug: V, title: 'Reminders' }, asks = (id, questions, more) => ({ id, ...call('quiz_ask', { voyage: V, questions }), output: '{}', ...more })
+  // Words of the owner's own for each question, found nowhere else.
+  const word = i => ['Alder', 'Birch', 'Cedar', 'Dogwood'][i]
+  const read = (w, t, given, what) => {
+    const view = w.app.view(), z = view.quiz, n = z?.questions?.length ?? 0
+    // The question it opens at, each one he can go back to, each one he can change, and the end.
+    const places = [{}, ...Array.from({ length: n }, (_, at) => ({ at })), ...Array.from({ length: n }, (_, at) => ({ at, from: at })).filter(p => z.answers[p.at])]
+    for (const place of places) {
+      const html = questionsHTML(view, [], quizHTML(z, place, of))
+      for (const said of given) assert.equal(html.includes(said), true, `${said} on Questions, ${what}, at ${JSON.stringify(place)}`)
+      if (place.from === undefined) for (const said of given) assert.equal(html.split(said).length, 2, `${said} once, ${what}, at ${JSON.stringify(place)}`)
+    }
+    const all = t.thread.map((i, k) => { const card = w.app.host.card(i); return { ...i, id: i.id ?? 'm' + k, ...w.app.host.given(i), ...(card ? { card } : {}) } })
+    const parts = cardParts(all), page = { name: 'first-mate', title: 'First mate', state: 'idle', order: all.map(i => i.id), items: all }
+    for (const quiz of places) {
+      const thread = all.map(i => parts.has(i.id) ? ownCardHTML(i, parts.get(i.id), { at: i.id, quiz: i.card.quiz?.answers[quiz.at] !== undefined || i.card.quiz?.questions[quiz.at] && quiz.from === undefined ? quiz : {} }) : ownItemHTML(i, page, false, [], undefined, all, undefined, answeredIn(all, parts))).join('')
+      for (const said of given) assert.equal(thread.includes(said), true, `${said} in the conversation, ${what}, at ${JSON.stringify(quiz)}`)
+    }
+  }
+  // Each question answered, skipped or left, in every combination.
+  for (let n = 0; n < 27; n++) {
+    const does = [n % 3, Math.floor(n / 3) % 3, Math.floor(n / 9)], w = await world(), t = talk(w.app.host), given = [], what = does.map(d => ['answered', 'skipped', 'open'][d]).join(', ')
+    t.thread.push(asks('q1', quiz))
+    for (const [i, d] of does.entries()) if (d === 0) { await w.answer(i, 0, word(i)); given.push(word(i)) } else if (d === 1) w.skip(i)
+    await w.app.idle()
+    read(w, t, given, what)
+    // What the message says stays while the call that asked has no card.
+    const [first] = t.thread.splice(0, 1, asks('q1', quiz, { error: true, output: 'Lost' }))
+    const alone = t.thread.map((i, k) => ({ ...i, id: i.id ?? 'm' + k, ...w.app.host.given(i) })), sent = alone.filter(i => i.kind === 'you').map(i => ownItemHTML(i, { title: 'First mate', state: 'idle' }, true, [], undefined, alone, undefined, answeredIn(alone, cardParts(alone)))).join('')
+    if (!does.includes(2)) for (const said of given) assert.equal(sent.includes(said), true, `${said} in his message, ${what}`)
+    t.thread[0] = first
+    // The app closed and opened again: a skip is only this app's.
+    await w.restart()
+    const kept = talk(w.app.host, { kept: t.kept }); kept.thread = t.thread
+    read(w, kept, given, what + ', opened again')
+    // A second one refused, still being asked, and then asked.
+    const more = [{ question: 'What should it say?', choices: [{ choice: 'The time' }, { choice: 'The place' }] }]
+    for (const [how, call] of [['a refused one', { error: true, output: 'no' }], ['one still running', { running: true, output: undefined }]]) {
+      kept.thread.push(asks('q2', more, call)); read(w, kept, given, what + ', after ' + how); kept.thread.pop()
+    }
+    w.ask(V, more); kept.thread.push(asks('q2', more)); await w.app.idle()
+    read(w, kept, given, what + ', after a later one')
+  }
+  // Changed, the old words can still be read where he said them.
+  const w = await world(), t = talk(w.app.host)
+  t.thread.push(asks('q1', quiz))
+  await w.answer(0, 0, 'Alder'); await w.answer(1, 0); await w.answer(2, 0); await w.answer(0, 1, 'Elm'); await w.app.idle()
+  const all = t.thread.map((i, k) => ({ ...i, id: i.id ?? 'm' + k, ...w.app.host.given(i) })), last = all.at(-1)
+  assert.equal(last.answers, 'You changed an answer')
+  const drawn = ownItemHTML(last, { title: 'First mate', state: 'idle' }, true, [], undefined, all, undefined, () => true)
+  assert.match(drawn, /Alder/); assert.match(drawn, /Elm/)
+})
+
+test('an answer the owner didn’t press names who gave it, also when all on the page is from that one crew member', async () => {
+  const out = join(base, 'named')
+  require('node:child_process').execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+  const { journalHTML, questionsHTML } = require(join(out, 'components/journal.js')), at = '2026-12-24T18:22:00Z'
+  const theirs = { entry: 've_2', question: 'May the crew push to GitHub?', resolution: 'Yes, whenever it’s ready.', said: 'owner in the desktop', level: 'recorded', by: 'engineer', agent: true, at }
+  const line = html => [...html.matchAll(/<article data-ruling>[\s\S]*?<p data-source>([\s\S]*?)<\/p>/g)].map(m => m[1].replace(/<[^>]+>/g, ''))
+  // Open, and as it is opened from Past Voyages.
+  for (const status of ['open', 'done', 'abandoned']) for (const [name, draw] of [['Overview', journalHTML], ['Questions', questionsHTML]]) {
+    const view = d => ({ state: 'ready', read: at, revision: 1, partial: false, omitted: 0, sitting: {}, steps: [], decisions: [], decided: [d], voyage: { slug: V, title: 'Reminders', status, recorded: at }, voyages: [] })
+    const [said, ...more] = line(draw(view(theirs)))
+    assert.equal(more.length, 0)
+    assert.match(said, /Reported by Engineer/, `${name}, ${status}`)
+    assert.match(line(draw(view({ ...theirs, agent: false, by: 'owner', outside: true })))[0], /not pressed here/, `${name}, ${status}`)
+    const [mine] = line(draw(view({ ...theirs, agent: false, by: 'owner' })))
+    assert.match(mine, /^You, /); assert.doesNotMatch(mine, /Reported by/)
+  }
 })

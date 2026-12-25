@@ -94,23 +94,9 @@ scripts/heavy cargo test     # Verified
 
 A walk of the app isn't heavy, because it mostly waits. `scripts/lane build` takes the heavy turn for the build alone, and `scripts/lane walk` runs the walk beside other work. While memory isn't short, one walk may always run, and another starts when two cores are free. [check-conversation](../scripts/check-conversation) shows how: in the build's turn it copies what it built, the app's source and the tests, and it walks those copies. Start such a check by itself, without `scripts/heavy` in front. The checks that run what is in `target/` itself still need `scripts/heavy` in front, for the whole of their run.
 
+`scripts/shared-build <base> <ship> <target folder> <new folder>` gives a check its Engine, CLI and crew bridge, with a copy of the app and its tests from the same moment. Use it in place of `scripts/assemble-desktop build`, and without `scripts/heavy` in front. Worktrees with the same committed Rust share one build, so only the first of them takes the heavy turn. It keeps the three used last in `marlotte-builds` in the shared Git folder, which can be deleted. What is built for a person to use never comes from there.
+
 `scripts/room` measures what is free when it is asked. The limit is 70% of the processor when nobody has touched the Mac for ten minutes and 35% otherwise. No walk starts with less than a quarter of memory free. What already runs is never stopped.
-
-#### Local crew feedback times
-
-On the development Mac, run [check-crew-speed](../scripts/check-crew-speed) with one of these arguments. Choose the smallest relevant check while editing. Run the applicable wider suites before handback. These local checks supplement the release requirements. Each returns nonzero for test failures or a missed time budget.
-
-| Argument | Covers | Local budget |
-| --- | --- | --- |
-| `focus` | Workspace types and hosted session tests together | 1 second |
-| `desktop` | Host, conversation, preload, exchanges, saved reviews, release and hosted session tests | 15 seconds |
-| `voyage` | Renderer staging and Mission interactions in offline Chromium | 15 seconds |
-| `engine` | Crew Engine library tests with a warm Cargo target | 15 seconds |
-| `cold` | Debug Engine daemon build in a fresh temporary target with cached dependencies | 60 seconds |
-
-Use `--compare` with focus or desktop to compare the full test names against an unpartitioned run, outside timing. The partitions run in separate processes with separate fixture roots. The browser uses two independent contexts at a time and keeps screenshot capture serial. The Voyage checks need the Playwright version and Chromium cache specified in [mission-press.cjs](../workspace/tools/mission-press.cjs).
-
-The two Rust checks take the shared heavy lock and use two jobs and two test threads. They time Cargo after lock acquisition. Use `--engine-tree PATH` only for a separate trusted Engine checkout and record both revisions. An initial test compile can exceed the warm budget. Keep its timing and report the next run separately. Never delete a working target to obtain a cold measurement. The cold check cleans its own temporary output. Check a slow run for competing work before changing concurrency.
 
 The ignored test reaches GitHub. Some `marlotte-delivery` tests read this Mac's own state and skip when it is absent, so a local result can differ from CI's.
 
@@ -389,7 +375,7 @@ A change to guidance only (Markdown, `docs/`, the check scripts, `scripts/heavy`
 Local `main` is the branch in this Mac's repository. Every worktree shares it, so a landed change is available to every agent at once, with no push.
 
 1. Merge local `main` into your branch and resolve conflicts there. Keep both sides' landed work.
-2. Run the local checks for what changed, on the merged result. Record a failure that `main` already has; never hide it.
+2. Run the local checks for what changed, on the merged result, with `scripts/check-reports-native` every time. [When each check runs](#when-each-check-runs) names the others. Record a failure that `main` already has; never hide it.
 3. Commit, then run `scripts/check-limits --at HEAD --base main`. Land only when it exits 0.
 4. Run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
 5. First mate tells the running agents, who merge `main` at their next safe point.
@@ -404,6 +390,23 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 To offer what landed as an update to the installed Marlotte on this Mac, run `scripts/offer-build --data <dir> --identity <name>`. It is a step of its own and nothing runs it for you. It builds only the tip of local `main`, in a clone of its own, after every check in `scripts/build-checks` has passed there, and does nothing when the app did not change. The checks that passed are signed into the app, which takes no build whose offer says otherwise. It installs nothing. A check added to `ci.yml` goes into `scripts/build-checks` too, and `desktop/tests/offer-build.cjs` fails until it does.
 
 Don't check `main` out in a worktree, because Git would then refuse step 4. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
+
+### When each check runs
+
+Nothing starts these by itself, and CI runs none of them. Whoever lands runs those whose condition holds. Whoever makes a release also runs those that say so.
+
+| Check | Run it |
+|---|---|
+| `scripts/check-reports-native` | At every landing, beside the presses. It takes the heavy turn only if the Rust or its settings changed since its last build in that worktree |
+| `scripts/check-older-engine` | When `crates/` changed, with a worktree of `main`. Before a release also with one at schema 10 |
+| `scripts/check-pages-native` | When the Engine, the bridge or `desktop/pages-main.cjs` changed |
+| `scripts/check-opener-native` | When the addon, the enrollment or `desktop/crew-startup.cjs` changed, and before a release |
+| `scripts/check-dialogue-addon` | When the addon or the bridge changed |
+| `scripts/check-crew-offline` | When the offline crew list changed |
+| `scripts/check-pages-desktop` | When Pages, the bridge or an upgrade changed, and before a release |
+| `scripts/check-blocks-packaged` | Before a release. It is the only one that opens the signed app |
+
+Read the top of a script before its first run. It says what it needs.
 
 ## Several worktrees and agents at once
 

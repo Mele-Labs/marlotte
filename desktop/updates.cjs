@@ -74,8 +74,8 @@ const putBack = ({ updater, data }, agreed, say, relaunch) => async () => {
   relaunch()
 }
 
-// The crew at work, or a command the owner played that still runs.
-const going = now => now.crew.length + (now.runs?.length ?? 0) > 0
+// The crew at work, a command the owner played that still runs, or accepted work going into the owner's project.
+const going = now => now.crew.length + (now.runs?.length ?? 0) > 0 || !!now.merging
 /** Waits until nothing is going, and says what is each time that changes. `gone` ends it early. */
 async function finished({ held, gone, says, pause }) {
   for (let was; ;) {

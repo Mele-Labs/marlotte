@@ -188,6 +188,8 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
 // A role is reached the way a person reaches it: its row in the rail, or below
 // 1024 pt, where the rail is put away, the sidebar toggle first and then the row,
 // which closes the drawer again. No click is dispatched to a hidden row.
+// A new button looks unready for its first moment (browser/settles.ts), and is what it is after that.
+const settled = page => page.waitForFunction(() => !document.querySelector('[data-settling]'))
 const visit = async (page, name = 'architecture') => {
   const row = page.locator(`nav li[data-crew-rail=${name}]`)
   if (!(await row.isVisible())) {
@@ -801,7 +803,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
       await visit(page)
       await page.waitForSelector('[data-crew-card=waiting]')
-      const deny = page.locator('[data-crew-behavior=deny]'), allow = page.locator('[data-crew-behavior=allow]')
+      const deny = page.locator('[data-crew-behavior=deny]'), allow = page.locator('[data-crew-behavior=allow]'); await settled(page)
       check(`${theme} ${why}: Deny is on and Allow once is off`, !(await deny.isDisabled()) && (await allow.isDisabled()), null)
       check(`${theme} ${why}: the card says why`, /so Allow once is off\.$/.test(await page.locator('[data-card-unclear]').innerText()), await page.locator('[data-card-unclear]').innerText())
       const look = () => page.evaluate(() => [...document.querySelectorAll('[data-card-actions] button')].map(b => {
@@ -861,7 +863,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...long, card('waiting', extra)] })) })
       await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
       await visit(page)
-      await page.waitForTimeout(50)
+      await page.waitForTimeout(50); await settled(page)
       const b = await bounds(page)
       const got = await page.evaluate(() => {
         const card = document.querySelector('[data-crew-card=waiting]'), r = el => el.getBoundingClientRect(), pres = [...card.querySelectorAll('pre')]
@@ -897,7 +899,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       const { page, context } = await open(browser, { width, height, wait: false, crew })
       await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
       await visit(page)
-      await page.waitForTimeout(100)
+      await page.waitForTimeout(100); await settled(page)
       const allow = page.locator('[data-crew-behavior=allow]'), deny = page.locator('[data-crew-behavior=deny]')
       const look = () => page.evaluate(() => {
         const pre = document.querySelector('[data-crew-card=waiting] pre'), r = document.createRange()
@@ -922,12 +924,12 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
         await page.waitForTimeout(50)
         check('nor does part of the way', await allow.isDisabled(), await look())
         await page.evaluate(() => { document.querySelector('main').scrollTop = 1e6 })
-        await page.waitForTimeout(50)
+        await page.waitForTimeout(50); await settled(page)
         at = await look()
         check('at its end Allow once turns on', at.end <= at.floor && !(await allow.isDisabled()), at)
         check('and the composer asks for the answer', await hint() === 'Answer the request above first', await hint())
         await page.evaluate(() => { document.querySelector('main').scrollTop = 0 })
-        await page.waitForTimeout(50)
+        await page.waitForTimeout(50); await settled(page)
         check('and stays on', !(await allow.isDisabled()), null)
       }
       await context.close()

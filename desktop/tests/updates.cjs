@@ -37,16 +37,16 @@ test('it waits for the crew and for unsaved words, says for whom, and never clos
   assert.equal(children[0].wrote, 'go\n')
 })
 
-test('a command the owner played is waited for like the crew', async () => {
+for (const [what, has] of [['a command the owner played', { runs: [{ role: 'first-mate', id: 'run-1', command: 'npm test' }] }], ['accepted work that goes into the project', { merging: true }]]) test(what + ' is waited for like the crew', async () => {
   const { own, did, now, children } = make()
-  now.runs = [{ role: 'first-mate', id: 'run-1', command: 'npm test' }]
+  Object.assign(now, has)
   void own.act('update', BUILDS[0].tag)
   await tick()
   await ready(children[0])
-  assert.deepEqual((await own.read()).held, { crew: [], runs: now.runs, words: false })
+  assert.deepEqual((await own.read()).held, { crew: [], ...has, words: false })
   await tick(1100)
   assert.ok(!did.includes('quit'))
-  now.runs = []
+  Object.assign(now, { runs: [], merging: false })
   await tick(1100)
   assert.equal(children[0].wrote, 'go\n')
 })
