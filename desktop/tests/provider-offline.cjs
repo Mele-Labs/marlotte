@@ -56,7 +56,7 @@ test('sandbox denies an adjacent file, writes, loopback bind, outbound connectio
     assert.equal(fs.existsSync(join(work,'write')),false)
   })
 test('pinned CLI returns only signed-out through the account transport twice',
-  {skip:process.env.MARLOTTE_EMPTY_PROFILE_TEST!=='1'&&'needs the pinned Claude CLI; set MARLOTTE_EMPTY_PROFILE_TEST=1 to run it',timeout:18000}, async t=>{
+  {skip:process.env.MARLOTTE_EMPTY_PROFILE_TEST!=='1'&&'not run: needs the pinned Claude CLI; set MARLOTTE_EMPTY_PROFILE_TEST=1 to run it',timeout:18000}, async t=>{
     const {base,dir,work,home,config,args,env}=lab(t)
     const exe=fs.realpathSync.native(join(homedir(),'.local/share/claude/versions/2.1.351'))
     const bundle=dirname(dirname(dirname(exe)))
