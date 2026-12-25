@@ -193,7 +193,8 @@ test('a stopped Engine is reported and not started', async () => {
   await stop()
   const said = take()
   assert.equal(said.take, true)
-  assert.match(said.ready, /^Error: /)
+  // No answer at all, which the app asks about again for a while (`answered` in desktop/crew-startup.cjs). Never a yes.
+  assert.equal(said.ready, false)
   const listening = await new Promise(resolve => {
     const to = net.connect(at('fixture', 'fleet.sock'), () => resolve(true)).on('error', () => resolve(false))
     to.unref()
