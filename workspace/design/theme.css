@@ -4600,9 +4600,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development > [data-work-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); }
 /* With First mate beside it, a Voyage's page leaves the talking to the conversation. */
 .development[data-beside-on] .journey :is([data-quiz-line], [data-voyage-ask], [data-work-at]:empty) { display: none; }
-/* But for a quiz while there is no plan: the box says nothing of one. It stands next to the plan's own button, or under it. */
+/* But for a quiz while there is no plan: the box says nothing of one. It stands next to the plan's own button, or under it. The rest are named by element: a bare :not() has the whole page styled again at every change. */
 .development[data-beside-on] .journey section[data-now]:has(> [data-quiz-line]):has([data-ask-plan]) { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--talk-space-24); }
-.development[data-beside-on] .journey section[data-now]:has([data-ask-plan]) > :not([data-work-else], [data-quiz-line]) { flex: 1 0 100%; }
+.development[data-beside-on] .journey section[data-now]:has([data-ask-plan]) > :is(h2, p, div):not([data-work-else], [data-quiz-line]) { flex: 1 0 100%; }
 .development[data-beside-on] .journey section[data-now]:has(> [data-quiz-line]) [data-ask-plan] { min-height: var(--desk-row); }
 .development[data-beside-on] .journey section[data-now]:has([data-ask-plan]) > [data-quiz-line] { display: grid; justify-items: start; gap: var(--talk-space-12); margin: 0; padding: 0; border: 0; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
