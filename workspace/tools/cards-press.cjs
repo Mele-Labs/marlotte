@@ -414,7 +414,7 @@ async function fades(s, name, file) {
     for (const every of [100, 250]) for (const how of ['set', 'bar']) await part(`scroll up ${how} ${every}`, async () => {
       const bars = how === 'bar' && await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'], ignoreDefaultArgs: ['--hide-scrollbars'] })
       const s = await start(bars || browser), { page } = s, name = `scroll up, ${how}, text every ${every} ms`, scroller = page.locator('[data-own-scroll]')
-      const at = () => scroller.evaluate(x => ({ top: x.scrollTop, end: x.scrollHeight - x.clientHeight, tall: x.scrollHeight })), LINE = 'A line of some length that First mate wrote. '
+      const at = () => scroller.evaluate(x => ({ top: x.scrollTop, end: x.scrollHeight - x.clientHeight })), LINE = 'A line of some length that First mate wrote. '
       let timer
       try {
         for (let i = 0; i < 14; i++) s.add({ kind: 'role', text: LINE.repeat(6) })
@@ -435,7 +435,7 @@ async function fades(s, name, file) {
         const from = await at(); await page.waitForTimeout(1200); const to = await at()
         check(`${name}: it stays where they went, while more is written`, from.top < before.top - 50 && Math.abs(to.top - from.top) < 2 && to.end > from.end, [before, from, to])
         await scroller.evaluate(x => { x.scrollTop = x.scrollHeight }); await page.waitForTimeout(1000)
-        const back = await at(); check(`${name}: back at the end, it follows again`, back.tall > to.tall && back.end - back.top < 60, [to, back])
+        const back = await at(); check(`${name}: back at the end, it follows again`, back.end > to.end && back.end - back.top < 60, [to, back])
         // What gets shorter leaves the page at its end, and that is not them.
         clearInterval(timer); last.text = LINE; await page.evaluate(() => window.__own()); await page.waitForTimeout(300)
         last.text = LINE.repeat(40); await page.evaluate(() => window.__own()); await page.waitForTimeout(300)

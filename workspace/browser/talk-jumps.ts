@@ -1,6 +1,7 @@
 // The two ways to move through a long conversation: back to what the owner said before, and on to the end. Neither lies on
 // the words. The first stands in the strip at the top that says who this is, or where there is none, beside the other. The
-// second has a row of its own over the message box, which also says when something there waits for them.
+// second has a row of its own over the message box, which also says when something there waits for them. With only the end to
+// go to, that row lies over the foot of what scrolls, so it moves nothing as it comes and goes with their scrolling.
 import { backHTML, belowHTML, type Below } from '../components/own-cards'
 import { calm } from './ship-card'
 
@@ -23,7 +24,8 @@ export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }:
   aloud.className = 'visually-hidden'
   aloud.setAttribute('role', 'status')
   below.hidden = back.hidden = true
-  scroller.after(below, aloud)
+  scroller.after(below)
+  el.append(aloud)
   let going = 0, words = ''
 
   const stop = () => { cancelAnimationFrame(going); going = 0 }
@@ -72,6 +74,7 @@ export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }:
       back.hidden = !(end || away && !!going) || !before()
       const strip = head.checkVisibility() ? head : below
       if (back.parentElement !== strip) strip === head ? head.insertBefore(back, head.querySelector(':scope > button')) : below.prepend(back)
+      below.toggleAttribute('data-over', !waits)
       below.hidden = !html && (back.hidden || strip === head)
       if (!keyed) return
       // No more above: the keyboard goes on to the message itself.

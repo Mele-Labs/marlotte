@@ -22,8 +22,7 @@ type Spot = { x: number; y: number; top: number; shape: string; foot: boolean; a
 // How far everything around a button is scrolled, and how large all of that is. A line that comes, goes or grows changes the size.
 function around(b: Element) {
   let top = 0, shape = ''
-  // The row under a conversation comes and goes as they scroll, and takes its room from the foot: nothing in it moves.
-  for (let x = b.parentElement; x; x = x.parentElement) { const under = x.nextElementSibling as HTMLElement | null; top += x.scrollTop; shape += `${x.clientHeight + (under?.matches('[data-own-below]') ? under.offsetHeight : 0)}/${x.scrollHeight} ` }
+  for (let x = b.parentElement; x; x = x.parentElement) { top += x.scrollTop; shape += `${x.clientHeight}/${x.scrollHeight} ` }
   return { top, shape }
 }
 // Whether its row is held at the foot of what scrolls, where it stays until its own place is reached.

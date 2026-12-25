@@ -9,6 +9,10 @@
 @media (min-width: 48em) { .development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]) { min-height: var(--desk-row); } }
 /* Always in view in the strip, so the keyboard coming to it scrolls nothing. */
 .development [data-own-head] button { scroll-margin-top: calc(-1 * (var(--crew-face-sheet) + 3 * var(--talk-space-16))); }
+/* It takes no room, and what scrolls ends at its edge. */
+.development [data-own-below][data-over] { --row: calc(var(--desk-target) + 2 * var(--talk-space-6)); box-sizing: border-box; height: var(--row); margin: calc(-1 * var(--row)) calc(-1 * var(--talk-space-16)) 0; background: var(--canvas); }
+@media (min-width: 48em) { .development [data-own-below][data-over] { --row: calc(var(--desk-row) + 2 * var(--talk-space-6)); } }
+.development [data-own-scroll]:has(+ [data-own-below][data-over]:not([hidden])) { scroll-padding-bottom: calc(var(--desk-target) + 2 * var(--talk-space-16)); }
 /* No line is cut in half over it. */
 .development [data-own-below]::before { content: ''; position: absolute; inset: auto 0 100%; height: var(--talk-space-16); background: linear-gradient(transparent, var(--canvas)); pointer-events: none; }
 /* Beside something, or on a phone, the strip has room for the arrow alone. */
