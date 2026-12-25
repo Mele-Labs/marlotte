@@ -108,7 +108,7 @@ function journalFiles() {
   emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))
   emit('work.cjs', read(desktop + '/work.cjs'))
   emit('work-git.cjs', read(desktop + '/work-git.cjs'))
-  emit('work-share.cjs', 'work-aside.cjs', read(desktop + '/work-share.cjs'))
+  emit('work-share.cjs', read(desktop + '/work-share.cjs'))
   emit('work-aside.cjs', read(desktop + '/work-aside.cjs'))
 }
 let buildPlan, bridge
