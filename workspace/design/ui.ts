@@ -92,6 +92,10 @@ export type Icon = keyof typeof P
 export function icon(name: Icon) {
   return `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name]}</svg>`
 }
+// The crew's words outside a Page: what stands between backticks is drawn as code, and nothing else of Markdown is read.
+// A backtick with no partner stays as it was written. `unmarked` is for where only plain text can go.
+export const worded = (text: string) => escape(text).replace(/`([^`\n]+)`/g, '<code data-coded>$1</code>')
+export const unmarked = (text: string) => text.replace(/`([^`\n]+)`/g, '$1')
 export function escape(s: string) {
   return s
     .replaceAll('&', '&amp;')

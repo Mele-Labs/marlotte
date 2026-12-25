@@ -2443,12 +2443,12 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-journal] [data-sitting-state][data-final] strong { color: var(--failure); }
 .development :is([data-journal], [data-own-card]) [data-said-label] { margin-top: var(--talk-space-12); color: var(--ink-2); font-size: .91em; }
 .development :is([data-journal], [data-own-card]) [data-said] { color: var(--ink-2); overflow-wrap: anywhere; }
-/* A long answer shows four lines; the rest is one press away. */
+/* A long answer shows four lines; the rest is one press away. Show all says so, with no ellipsis after a full stop. */
 .development :is([data-journal], [data-own-card]) details[data-said] { grid-column: auto; }
 .development :is([data-journal], [data-own-card]) details[data-said] summary { display: block; padding-block: 0; color: var(--ink-2); list-style: none; }
 .development :is([data-journal], [data-own-card]) details[data-said] summary::-webkit-details-marker { display: none; }
 .development :is([data-journal], [data-own-card]) details[data-said] summary:hover { text-decoration: none; }
-.development :is([data-journal], [data-own-card]) details[data-said]:not([open]) summary > span:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.development :is([data-journal], [data-own-card]) details[data-said]:not([open]) summary > span:first-child { display: block; max-height: 4lh; overflow: hidden; }
 .development :is([data-journal], [data-own-card]) details[data-said] :is([data-more], [data-less]) { display: block; margin-top: var(--talk-space-4); color: var(--primary); }
 .development :is([data-journal], [data-own-card]) details[data-said] summary:hover :is([data-more], [data-less]) { text-decoration: underline; text-underline-offset: .2em; }
 .development :is([data-journal], [data-own-card]) details[data-said][open] [data-more],
@@ -3608,7 +3608,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* Beside the text: the handles of one block, the menu, and where a drag will land. They take no room, so the text never moves for them. */
 /* What is styled in the words, and the bar that styles them. */
 .development [data-words] strong { font-weight:680; }
-.development [data-words] code { font-family:var(--mono); font-size:.88em; font-weight:inherit; padding:.12em .34em; border-radius:var(--r-sm); background:color-mix(in srgb,var(--ink) 9%,transparent); -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+.development :is([data-words] code, code[data-coded]) { font-family:var(--mono); font-size:.88em; font-weight:inherit; padding:.12em .34em; border-radius:var(--r-sm); background:color-mix(in srgb,var(--ink) 9%,transparent); -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+/* The crew's own code outside a Page (`worded`), never under the smallest type and never taller than its line. */
+.development code[data-coded] { font-size:max(.88em,var(--desk-min-type)); line-height:inherit; } .development .journey h2:has(> code[data-coded]) { display:block; }
 .development [data-words] [role=link] { color:var(--primary); text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--primary) 45%,transparent); text-underline-offset:.2em; cursor:pointer; }
 .development [data-words] s, .development [data-words] s [role=link] { text-decoration:line-through; }
 .development ::highlight(page-link) { background:color-mix(in srgb,var(--primary) 32%,transparent); }

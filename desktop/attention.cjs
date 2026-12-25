@@ -16,6 +16,7 @@
 //              A result has one id whichever Voyage is open.
 //   unchecked  Voyages that couldn't be read to look for finished work, by name. `checking` while that takes long
 // and settled(id), how one that is gone ended, when that is known.
+const { unmarked } = require('./marks.cjs')
 const { stepNeeds } = require('./step-needs.cjs')
 const owner = id => id === 'owner' || String(id).startsWith('person:')
 const line = s => String(s ?? '').split('\n', 1)[0].trim()
@@ -148,7 +149,7 @@ const total = all => all.reduce((n, x) => n + (x.count ?? 1), 0)
 // What a notification says of one, by the README. Only a question First mate asks is said in its own words. Anything
 // else has a title that may hold the crew's words, which can be a password too, so it has Marlotte's own here.
 const ASKS = new Map([['command', 'asks to run a command'], ['change', 'asks to change a file'], ['plan', 'has a plan for you to approve']])
-const said = n => n.kind === 'permission' ? `${n.stuck[0] ?? 'Your crew'} ${ASKS.get(n.asks) ?? 'asks to use a tool'}` : n.kind === 'review' ? 'A step is ready to review' : n.kind === 'unsent' ? 'Something wasn’t sent' : n.kind === 'step' ? n.said : n.title
+const said = n => n.kind === 'permission' ? `${n.stuck[0] ?? 'Your crew'} ${ASKS.get(n.asks) ?? 'asks to use a tool'}` : n.kind === 'review' ? 'A step is ready to review' : n.kind === 'unsent' ? 'Something wasn’t sent' : n.kind === 'step' ? n.said : unmarked(n.title)
 // What a notification says. On a locked Mac it names the Voyages and never the question.
 function words(list, locked, all) {
   const [n, ...rest] = list, many = rest.length, held = n.stuck.length && !['stopped', 'step'].includes(n.kind)

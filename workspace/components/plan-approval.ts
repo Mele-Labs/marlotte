@@ -1,6 +1,6 @@
 // The owner's word on a Voyage's plan, in the plan itself: Approve, or what to change in their own words.
 // Drawn from what the host holds (desktop/quiz.cjs and plan-approval.cjs); every word is escaped.
-import { escape as e, icon } from '../design/ui'
+import { escape as e, icon, worded } from '../design/ui'
 import { person } from './person'
 
 export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[]; status?: string; hand?: { role: string; state: string } }
@@ -48,23 +48,23 @@ export function needsHTML(s: PlanStep & { status?: string }, all: readonly (Plan
 export const askedWords = (a: { by?: string }, more = '') => a.by ? `Changes${more} were asked for ${a.by === 'someone' ? 'under your name, not pressed here' : `by ${e(a.by)}`}.` : `You asked for changes${more}.`
 const does = (role?: string) => role ? `${e(person(role))} does it.` : 'First mate decides who does it.'
 function changes(from: PlanStep[], to: PlanStep[]): string[] {
-  const was = new Map(from.map(s => [s.id, s])), row = (what: string, s: PlanStep, more = '') => `<li><strong>${what}</strong> ${e(s.title)}${more}</li>`
+  const was = new Map(from.map(s => [s.id, s])), row = (what: string, s: PlanStep, more = '') => `<li><strong>${what}</strong> ${worded(s.title)}${more}</li>`
   // What the one waits for and the other doesn't. One that waits for less starts sooner than they approved.
-  const waits = (what: string, s: PlanStep, than: PlanStep, all: PlanStep[]) => (s.needs ?? []).filter(id => !than.needs?.includes(id)).flatMap(id => all.find(x => x.id === id) ?? []).map(x => `<small>${what} “${e(x.title)}”</small>`).join('')
+  const waits = (what: string, s: PlanStep, than: PlanStep, all: PlanStep[]) => (s.needs ?? []).filter(id => !than.needs?.includes(id)).flatMap(id => all.find(x => x.id === id) ?? []).map(x => `<small>${what} “${worded(x.title)}”</small>`).join('')
   const out = to.flatMap(s => {
     const old = was.get(s.id), needs = s.requires ?? s.needs ?? []
     // One that no longer waits for another starts sooner than they approved.
     const freed = (old?.needs ?? []).filter(id => !needs.includes(id)).map(id => to.find(t => t.id === id) ?? was.get(id)).filter(t => !!t)
     return !old ? [row('New', s)] : work(old) === work(s) && !freed.length ? []
-      : [row('Changed', s, (old.title !== s.title ? `<small>Was: ${e(old.title)}</small>` : '') +
+      : [row('Changed', s, (old.title !== s.title ? `<small>Was: ${worded(old.title)}</small>` : '') +
         ((old.role ?? '') !== (s.role ?? '') ? `<small>${does(s.role)}</small>` : '') +
-        ((old.outcome ?? '') !== (s.outcome ?? '') ? `<small>Done when: ${e(s.outcome ?? 'not said')}</small><small>Was: ${e(old.outcome ?? 'not said')}</small>` : '') + waits('Now waits for', s, old, to) + waits('No longer waits for', old, s, [...to, ...from]))]
+        ((old.outcome ?? '') !== (s.outcome ?? '') ? `<small>Done when: ${worded(s.outcome ?? 'not said')}</small><small>Was: ${worded(old.outcome ?? 'not said')}</small>` : '') + waits('Now waits for', s, old, to) + waits('No longer waits for', old, s, [...to, ...from]))]
   }).concat(from.filter(s => !to.some(t => t.id === s.id)).map(s => row('Dropped', s)))
   return out.length ? out : ['<li>The order of the steps</li>']
 }
 
 // What an approval is of, said with every press of it: how many steps and where they start, or what changed.
-const quoted = (s: { title: string }) => `“${e(s.title)}”`
+const quoted = (s: { title: string }) => `“${worded(s.title)}”`
 const count = (steps: PlanStep[]) => `${steps.length} step${steps.length === 1 ? '' : 's'}`
 export const planGist = (steps: PlanStep[]) => steps.length === 1 ? `1 step, ${quoted(steps[0])}` : `${count(steps)}, starting with ${quoted(steps[0])}`
 const changedHTML = (from: PlanStep[], steps: PlanStep[], revised?: boolean) => `<p class="journey-note">${revised ? 'You approved an earlier version. This is what’s different:' : 'What changed:'}</p><ul data-approve-changes>${changes(from, steps).join('')}</ul>`
@@ -116,9 +116,9 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
   const from = a.from ?? place.from, changed = !!a.revised && !!from
   // Everything there is to know before the press, then the press. Both stay at the foot of the page (theme.css).
   const more = `${from ? changedHTML(from, steps, a.revised) : ''}${missed ? note(missed) : ''}
-      ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(e).join(', ')}.</p>` : a.revised ? `<p class="journey-note">None of this has started.${from && steps.some(s => ['running', 'queued'].includes(s.status ?? '') && from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
-      ${a.undecided ? `<p data-approve-undecided>Still open: ${a.undecided.map(q => `“${e(q)}”`).join(', ')} The plan was made without your answer${a.undecided.length > 1 ? 's' : ''}.</p>` : ''}
-      ${a.skipped ? `<p data-approve-undecided>${a.skipped.map(q => `You skipped “${e(q.question)}”${q.recommended ? ` First mate recommended “${e(q.recommended)}”.` : ''}`).join(' ')}</p>` : ''}
+      ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(worded).join(', ')}.</p>` : a.revised ? `<p class="journey-note">None of this has started.${from && steps.some(s => ['running', 'queued'].includes(s.status ?? '') && from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
+      ${a.undecided ? `<p data-approve-undecided>Still open: ${a.undecided.map(q => `“${worded(q)}”`).join(', ')} The plan was made without your answer${a.undecided.length > 1 ? 's' : ''}.</p>` : ''}
+      ${a.skipped ? `<p data-approve-undecided>${a.skipped.map(q => `You skipped “${worded(q.question)}”${q.recommended ? ` First mate recommended “${worded(q.recommended)}”.` : ''}`).join(' ')}</p>` : ''}
       ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}${written}`.trim()
   return box(`${more ? `<div data-approve-more tabindex="0">${more}</div>` : ''}<div data-approve-says><p id="${at}approve-title" tabindex="-1"><strong>${changed ? 'Approve these changes?' : 'Approve this plan?'}</strong></p>
       ${startsHTML(a, steps, changed)}</div>

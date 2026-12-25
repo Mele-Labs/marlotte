@@ -2,7 +2,7 @@
 // Drawn from what the host holds (desktop/handover.cjs); every word is escaped.
 import type { Apart, Ask, Stands } from '../application/ask'
 import { person } from './person'
-import { escape as e } from '../design/ui'
+import { escape as e, unmarked, worded } from '../design/ui'
 
 // Where a step stands with the crew member who does it, when this app gives it to them (desktop/handover.cjs). `after` is
 // the step they have now, `in` and `at` its Voyage's title and id when that is another one, and `stuck` says it waits for the owner.
@@ -48,10 +48,10 @@ export function apartWords({ why, on, to, of, branch, command, bring }: Apart): 
 // What else the owner can do about accepted work: the command that merges it, and leaving it out. In a list the command's
 // Copy is the row's own button when no press of the app's would do.
 const copies = (a?: Apart) => a?.command && !a.bring ? a.command : undefined
-const leaveHTML = (a: Apart, title = '') => a.leave ? `<button type="button" data-quiz-press="leave" data-quiz-on="${e(a.leave)}"${title ? ` aria-label="Leave ${e(title)} out of the project"` : ''}>Leave it out</button>` : ''
-const commandHTML = (a: Apart, title = '') => a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(title)}"` : ''}>Copy</button>`}</p>` : ''
+const leaveHTML = (a: Apart, title = '') => a.leave ? `<button type="button" data-quiz-press="leave" data-quiz-on="${e(a.leave)}"${title ? ` aria-label="Leave ${e(unmarked(title))} out of the project"` : ''}>Leave it out</button>` : ''
+const commandHTML = (a: Apart, title = '') => a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(unmarked(title))}"` : ''}>Copy</button>`}</p>` : ''
 // Opens their message to First mate with this in it. Nothing is sent until they send it.
-const discussHTML = (a: Apart, title = '') => a.discuss ? `<button type="button" data-ask-mate data-discuss-step="${e(a.discuss)}"${title ? ` aria-label="Discuss with First mate: ${e(title)}"` : ''}>Discuss with First mate</button>` : ''
+const discussHTML = (a: Apart, title = '') => a.discuss ? `<button type="button" data-ask-mate data-discuss-step="${e(a.discuss)}"${title ? ` aria-label="Discuss with First mate: ${e(unmarked(title))}"` : ''}>Discuss with First mate</button>` : ''
 // The row's own button, `first`, stands with the others where all of them answer one question.
 export const together = (a?: Apart) => !!a?.leave && !!(a.there || a.discuss)
 // `note` stands under the command, which follows the words that name it, and above the buttons.
@@ -85,13 +85,13 @@ function handWords(h: Hand): string {
   return ''
 }
 export const handHTML = (s: Pick<Step, 'hand'>) => !s.hand ? '' : [handWords(s.hand), s.hand.behind ? `${person(s.hand.role)} started without your uncommitted changes.` : '']
-  .filter(Boolean).map(x => `<p data-hand="${s.hand!.state}">${e(x)}</p>`).join('')
+  .filter(Boolean).map(x => `<p data-hand="${s.hand!.state}">${worded(x)}</p>`).join('')
 // What moves a step on from its own row. Start is for a plan approved before the crew started by itself, and lets the
 // steps after it start too. `on` is what Try again is about, and a step that waits for another leads to that one.
 export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: string): string {
   const h = s.hand
   const moves = (buttons: string) => `<div data-moves>${buttons}</div>`
-  const press = (does: string, about: string, word: string, label: string) => `<button type="button" data-quiz-press="${does}" data-quiz-on="${e(about)}"${word === 'Try again' ? ' data-again' : ''} aria-label="${e(label)}">${e(word)}</button>`
+  const press = (does: string, about: string, word: string, label: string) => `<button type="button" data-quiz-press="${does}" data-quiz-on="${e(about)}"${word === 'Try again' ? ' data-again' : ''} aria-label="${e(unmarked(label))}">${e(word)}</button>`
   if (h?.start) return moves(h.state === 'halted' ? press('start', h.start, 'Carry on', 'Carry on with ' + s.title) : press('start', h.start, 'Start', 'Start ' + s.title)) + (last || h.state !== 'ready' ? '' : '<p data-hand="ready">The steps after it start when it’s their turn.</p>')
   if (h?.bring || h?.leave || h?.command || h?.discuss) return commandHTML(h, s.title) + (h.bring || h.leave || h.discuss ? moves((h.there ? press('there', h.there, 'It’s there', `It’s there: ${s.title}`) : '') + (h.bring ? press('bring', h.bring, bringWord(h), bringWord(h) + ': ' + s.title) : '') + discussHTML(h, s.title) + leaveHTML(h, s.title)) : '')
   if (on) return moves(press('retry', on, 'Try again', 'Try again to start ' + s.title))
@@ -99,6 +99,11 @@ export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: st
 }
 // What a result was made without, for the owner to read before they accept it.
 export const lacksWords = (s: Pick<Step, 'lacks'>) => !s.lacks ? '' : `This was made without ${s.lacks.of.length ? `your accepted work on ${new Intl.ListFormat('en').format(s.lacks.of.map(t => `“${t}”`))}` : 'the newest work in the project'}.${s.lacks.told ? ' First mate has been told.' : ''}`
+// What they say they checked themselves, which nobody else has. It is their word alone, so it is never drawn as a check that passed.
+export const ownWord = (a: { checks: unknown[]; handback?: { claims: string[] } }, who: string) => {
+  const n = a.checks.length ? 0 : a.handback?.claims.length ?? 0
+  return n ? `${e(who)} reported ${n === 1 ? '1 check' : n + ' checks'}` : ''
+}
 // `name` is what the app calls it (desktop/step-needs.cjs). What is asked in a conversation has none.
 export const askedFor = (a: Ask) => a.name ?? person(a.role) + (a.kind === 'question' ? ' has a question for you' : ' needs your permission')
 // Each once, however many times it asked.

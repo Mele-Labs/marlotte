@@ -34,7 +34,7 @@ import { attention, type AttentionPort, type Need } from '../application/attenti
 import { attachNotices, talkOf } from './notices'
 import { missionItem, voyageItem } from './rail-rows'
 import { attachSaid } from './said'
-import { planToApprove, shortIn, type Ready, asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, actsOn, needsHim, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
+import { planToApprove, shortIn, unmarked, type Ready, asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, actsOn, needsHim, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { keptHTML, quizHTML, quizUnsettled, quizWaits } from '../components/quiz'
 import { attachQuiz, sameWords, sentOff, wroteOn } from './quiz'
 import { guardAnswers, spentIn } from './settles'
@@ -173,7 +173,7 @@ function searchable(plan: HTMLElement, view: Extract<JournalView, { state: 'read
   const rows = Array.from(plan.querySelectorAll<HTMLElement>('article[data-step]'), (el, i) => {
     const s = view.steps[i]
     const status = el.querySelector('.phase')?.textContent?.trim() ?? ''
-    const words = [s.title, s.outcome, s.role, s.assignment?.holder.role, el.querySelector('[data-assignment]')?.textContent, status]
+    const words = [unmarked(s.title), unmarked(s.outcome ?? ''), s.role, s.assignment?.holder.role, el.querySelector('[data-assignment]')?.textContent, status]
     return { el, status, number: String(i + 1), text: words.join(' ').toLowerCase() }
   })
   // Before a plan is approved its steps have no status, so there is none to choose.
@@ -2508,7 +2508,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (pressed?.dataset.sit) return sitOn(pressed.dataset.sit === 'close')
       if (pressed?.dataset.voyageWaiting !== undefined) {
         const waits = needsHim(lastView), all = lastView?.state === 'ready' && !!lastView.sitting && waits.some(inSitting)
-        return menuUnder(root, pressed, actsOn(lastView) ? 'Needs you' : 'Waiting', [...(all ? [['Go through them', () => void go({ view: 'sitting' })] as [string, () => void]] : []), ...waits.map(w => [w.name, () => void showWaiting(w)] as [string, () => void])])
+        return menuUnder(root, pressed, actsOn(lastView) ? 'Needs you' : 'Waiting', [...(all ? [['Go through them', () => void go({ view: 'sitting' })] as [string, () => void]] : []), ...waits.map(w => [unmarked(w.name), () => void showWaiting(w)] as [string, () => void])])
       }
       if ((event.target as Element).closest('button[data-ask-plan]:not([data-quiz-press])') && lastView?.state === 'ready')
         return void crew?.start(firstMate, { about: { kind: 'Voyage', id: lastView.voyage.slug, name: lastView.voyage.title }, text: 'Please propose a plan for this Voyage.' })
@@ -3292,7 +3292,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // Voyage or lost access, the step no longer shown, or the pane left.
       if (returning && (pane.hidden || place.view !== 'step' || crewReviewReturn(view) !== returning.key)) returning = undefined
       const step = place.view === 'step' && view?.state === 'ready' ? view.steps.find(s => s.id === place.step) : undefined
-      viewTitle = place.view === 'mission' ? (grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle || missionName(place.mission)) : place.view === 'new' ? 'New Voyage' : step?.title ?? (place.view === 'sitting' ? 'Sitting' : place.view === 'step' ? 'Overview' : tabNames[place.view])
+      viewTitle = place.view === 'mission' ? (grouped(view?.voyages ?? []).missions.get(place.mission)?.[0]?.missionTitle || missionName(place.mission)) : place.view === 'new' ? 'New Voyage' : (step && unmarked(step.title)) ?? (place.view === 'sitting' ? 'Sitting' : place.view === 'step' ? 'Overview' : tabNames[place.view])
       paintTabs(there)
       const mission = place.view !== 'mission' ? shownMission(view) : undefined
       const label = view?.state === 'ready' ? view.voyages?.find(x=>x.slug===view.voyage.slug)?.missionTitle : undefined

@@ -1,6 +1,6 @@
 // What First mate made or asked with Marlotte's own tools, where it happened in the conversation: the Voyage's
 // card, the quiz to answer, the plan to approve and the Page. Main says how each stands now (desktop/quiz.cjs).
-import { escape as e, icon } from '../design/ui'
+import { escape as e, icon, worded } from '../design/ui'
 import { cutOff, type OwnCard, type OwnItem, type OwnTool } from './own-session'
 import { person } from './person'
 import { approvalHTML, needsHTML, onNow, planAsks, planSettled, type ApprovalPlace } from './plan-approval'
@@ -60,21 +60,21 @@ const named = (c: OwnCard, i: OwnTool) => c.title ?? (str(i.input.title) || unde
 // under the steps it approves.
 function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] = [], on?: 'beside' | 'said'): string {
   const { steps, page, approval } = c.plan!, n = steps.length
-  const list = `<ol>${steps.map(s => `<li><span>${e(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${e(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
+  const list = `<ol>${steps.map(s => `<li><span>${worded(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${worded(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
   const link = page ? `<button type="button" data-own-link data-in-app="marlotte:page/${e(page)}">Read the plan’s Page</button>` : ''
   const head = `Plan for ${e(c.title!)}`, count = `${n} step${n === 1 ? '' : 's'}`
   const whole = on === 'said' && !place?.seen && !approval?.kept && !approval?.missed && !approval?.refused && !place?.said
   if (on && planAsks(approval) && !place?.changing && (!place?.unsaid || place.seen) && !c.lost && !whole) {
     return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong><small>${place?.seen ? 'This plan changed' : `${count}, for you to approve`}</small></p><button type="button" data-quiz-open="${e(c.voyage)}" data-quiz-plan-first>Read the plan</button></section>`
   }
-  const body = planSettled(approval) ? `<details data-own-fold><summary><strong>${head}</strong><small>${e(!c.lost && onNow(steps) || `Approved · ${count}`)}</small>${icon('chev')}</summary><div>${list}${link}</div></details>`
+  const body = planSettled(approval) ? `<details data-own-fold><summary><strong>${head}</strong><small>${worded(!c.lost && onNow(steps) || `Approved · ${count}`)}</small>${icon('chev')}</summary><div>${list}${link}</div></details>`
     : `<p><strong>${head}</strong></p>${list}${link}`
   return `<section data-own-plan aria-label="${head}">${body}${c.lost ? away(c) : approvalHTML(approval, steps, c.voyage, place, at)}${keptHTML(kept.filter(k => !k.question))}</section>`
 }
 function quiz(c: OwnCard, at: string, place: QuizPlace, kept: KeptWords[] = []): string {
   // With words of theirs on it, a question is named there and not twice.
   const other = (q?: string[]) => { const rest = q?.filter(x => !kept.some(k => k.question === x)); return rest?.length ? rest : undefined }, back = other(c.back), left = other(c.left)
-  const said = (q: string[], one: string, many: string) => note(`${q.length === 1 ? one : many} ${q.map(x => `“${e(x)}”`).join(' ')}`)
+  const said = (q: string[], one: string, many: string) => note(`${q.length === 1 ? one : many} ${q.map(x => `“${worded(x)}”`).join(' ')}`)
   return `<section data-own-quiz aria-label="Quiz for ${e(c.title!)}">${back ? said(back, 'First mate took back this question:', 'First mate took back these questions:') : ''}
     ${keptHTML(kept.filter(k => k.question), c.quiz, c.fixed)}
     ${c.quiz ? quizHTML(c.quiz, { ...place, begun: kept.filter(k => k.question) }, { slug: c.voyage, title: c.title! }, !!c.lost, { at, fixed: c.fixed }) : ''}

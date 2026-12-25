@@ -4,7 +4,7 @@
 // project is First mate's to settle in its own copy, never in the project. What it settled is a new result, for the owner to accept.
 // What they accepted is followed until it is in or they leave it out, also when its Voyage closes or the plan drops its step.
 const fs = require('node:fs')
-const { cite } = require('./marks.cjs')
+const { cite, unmarked } = require('./marks.cjs')
 const { workOf, git, holds, under, stopGit } = require('./work.cjs')
 const { merge, mend, halfway, skipped, branchOf, Held } = require('./merge.cjs')
 const { line, name, who, when, keyOf } = require('./planned.cjs')
@@ -278,7 +278,7 @@ class Landing {
         this.changed()
         const path = await this.crew().path?.(), hook = await skipped(dir)
         if (!still()) continue
-        await merge(dir, sha, { branch: to, words: `Merge “${name(s.step.title)}” from the Voyage “${name(v.title)}”`, path, making: async commit => { const also = await this.also(dir, x, commit); if (!still()) throw new Held('changed'); this.log.making(key, at, commit, also) } })
+        await merge(dir, sha, { branch: to, words: unmarked(`Merge “${name(s.step.title)}” from the Voyage “${name(v.title)}”`), path, making: async commit => { const also = await this.also(dir, x, commit); if (!still()) throw new Held('changed'); this.log.making(key, at, commit, also) } })
         done('in', hook ? { skipped: hook } : {})
       } catch (error) {
         this.coming = undefined

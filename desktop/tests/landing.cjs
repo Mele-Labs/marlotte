@@ -100,7 +100,7 @@ test('a result with no files kept says so to First mate, and one made without hi
   assert.equal(y.hand('s2').lacks.told, true)
 })
 test('accepted work goes in by itself, once, with First mate gone and the crew’s copies untracked there, and not again when the owner takes it out', async () => {
-  const { project, copy, make } = repo('alone'), w = world({ project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  const { project, copy, make } = repo('alone'), w = world({ steps: [{ ...ONE, title: 'Send the `reminder`' }, TWO], project }); w.approve(); await w.go(); await until(() => w.told('engineer').length)
   make('b.txt'); const sha = await keep(copy, project); w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'
   assert.match(git(project, 'status', '--short'), /\.claude\//)
   for (let i = 0; i < 10; i++) { w.h.follow(); await new Promise(go => setTimeout(go, 20)) } assert.ok(!fs.existsSync(join(project, 'b.txt')), 'not before it is accepted')

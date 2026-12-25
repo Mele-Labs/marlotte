@@ -3,7 +3,7 @@ import { macButton } from '../components/attention'
 import { ago, diamond, when } from '../components/journal'
 import { askHere } from '../components/hand'
 import { needNote, needOpens } from '../components/needs'
-import { escape as e, icon } from '../components/module-menu'
+import { escape as e, icon, worded } from '../components/module-menu'
 import { released } from './released'
 
 const SHOWN = 5
@@ -24,8 +24,8 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
   const now = () => attention.now()
 
   const row = (n: Need) => now()!.needs.some(x => x.id === n.id)
-    ? `<li><button type="button" ${needOpens(n)}>${diamond}<span><strong>${e(n.title)}</strong><small>${needNote(n)}</small></span></button></li>`
-    : `<li data-gone><p>${icon('done')}<span><strong>${e(n.title)}</strong><small>${e(now()!.gone[n.id] ?? 'Settled')}</small></span></p></li>`
+    ? `<li><button type="button" ${needOpens(n)}>${diamond}<span><strong>${worded(n.title)}</strong><small>${needNote(n)}</small></span></button></li>`
+    : `<li data-gone><p>${icon('done')}<span><strong>${worded(n.title)}</strong><small>${e(now()!.gone[n.id] ?? 'Settled')}</small></span></p></li>`
 
   function draw() {
     const is = now()
@@ -90,7 +90,7 @@ export function attachNotices(root: HTMLElement, port: AttentionPort, host: { ch
       const role = box.closest<HTMLElement>('[data-own], [data-crew-page]'), name = role?.dataset.own ?? role?.dataset.crewPage
       const title = role?.querySelector('h1')?.textContent?.trim() ?? ''
       const html = attention.current() ? now()!.needs.filter(n => n.key !== 'role:' + name && talkOf(n) !== name && n.stuck.includes(title))
-        .map(n => `<li data-held="${e(n.id)}">${diamond}<div><p>${e(n.title)}</p><p data-home-note>${needNote(n)}</p></div><button type="button" ${needOpens(n)}>Open</button></li>`).join('') : ''
+        .map(n => `<li data-held="${e(n.id)}">${diamond}<div><p>${worded(n.title)}</p><p data-home-note>${needNote(n)}</p></div><button type="button" ${needOpens(n)}>Open</button></li>`).join('') : ''
       let list = box.previousElementSibling?.matches('[data-notices-held]') ? box.previousElementSibling as HTMLElement : undefined
       if (!html) { list?.remove(); continue }
       if (!list) { list = el('<ul data-notices-held></ul>'); box.before(list) }

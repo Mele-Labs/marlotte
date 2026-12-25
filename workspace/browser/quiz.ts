@@ -1,6 +1,7 @@
 // The quiz in the Voyage pane: which question is on show, the owner's press and the keys.
 // The pane draws it with quizHTML and keeps what is typed, as it does for every [data-draft] field.
 import { CHANGED, UNAPPROVED, planAsks, samePlan, type ApprovalPlace, type PlanStep, type Unsent } from '../components/plan-approval'
+import { unmarked, worded } from '../components/module-menu'
 import { arrived, released, slide } from './released'
 import { settled } from './settles'
 import { askedQuiz, firstWaiting, type Asked, type Asking, type Quiz, type QuizAnswer, type QuizPlace, stillStands, type Unsaved } from '../components/quiz'
@@ -57,7 +58,7 @@ const says = (z: Asked | undefined, i: number, place: QuizPlace, going?: Going):
 }
 // `more` is there from the start, or not at all.
 const said = (el: HTMLElement, now: ReturnType<typeof says>) => {
-  if (el.textContent !== now.said) el.textContent = now.said
+  if (el.textContent !== unmarked(now.said)) el.innerHTML = worded(now.said)
   if (!now.more) el.parentElement!.querySelector(':scope > [data-said]')?.remove()
 }
 // `after` is how often they had answered when they opened Ask for changes, so an answer given in the other place closes it.
