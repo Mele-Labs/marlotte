@@ -672,4 +672,10 @@ First mate's reading: it comes after the version the owner will install and does
 - First mate's reading of when it hands over: the owner says so, once they can do their whole day's work with the crew from the Mac and from the phone.
 - The successor starts from what the Ship holds: Missions, Voyages, plans, decisions, follow-ups and Pages. What it would need from the old conversation is a gap to close before the handover.
 
+**Nothing is private to First mate, and what can't surface in the app is a problem to report.** Owner, 25 December: "Remember the goal is that I'm working in the app. Things need to surface to me in the app conversations or voyages and if it can't it's a problem." and "Nothing should be private to you. If I resign you and start a new first mate they shouldn't have to dig for details from your session".
+
+- When the Engine or the app can't do something this work needs, First mate says so at once and it becomes a Voyage or a follow-up.
+- Questions, follow-ups, plans and the state of work are written where a successor and the owner find them: in Marlotte once the new build is installed, and until then in the crew's startup files.
+- The test before a handover: a fresh First mate, given nothing but those, briefs the owner correctly.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
