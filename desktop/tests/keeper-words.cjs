@@ -2,7 +2,7 @@
 // node --test desktop/tests/keeper-words.cjs. What the owner is told of their data as the installed app opens, to the letter,
 // with the buttons, as no test shows one of the Mac's own alerts.
 const { test } = require('node:test'), assert = require('node:assert/strict')
-const { when, dataBack, notMoved, partMoved, alert } = require('../keeper-words.cjs')
+const { when, unread, dataBack, notMoved, partMoved, alert } = require('../keeper-words.cjs')
 const now = new Date(2026, 11, 24, 21, 5), at = new Date(2026, 11, 24, 19, 12, 44), base = '/Users/x/Marlotte Desktop', aside = base + '/Set aside/one', copy = base + '/Copies/copy-000004'
 // The time has a narrow space of its own before PM.
 const plain = text => text.replaceAll('\u202f', ' ')
@@ -12,24 +12,47 @@ test('a time is said as a person says it', () => {
     ['today at 7:12 PM', 'yesterday at 11:59 PM', 'December 22 at 12:05 AM', 'December 24, 2025 at 8:00 AM'])
 })
 
-test('data that was put back: from when, why, what to do, and where each thing is', () => {
-  const none = { inCopy: [], beside: [], apart: [], missing: [], keys: [] }
-  const said = (wrong, files, more) => { const shown = alert(dataBack({ at, now, aside, copy, wrong, files: { ...none, ...files }, ...more })); return { ...shown, detail: plain(shown.detail) } }
-  const from = 'The copy is from today at 7:12 PM. Anything you wrote after that isn’t in it.', on = 'You can go on working. If something you need is missing, ask First mate to look in the data that was set aside.'
-  const damaged = 'Marlotte couldn’t use the data it had, because it was damaged. It’s kept, not deleted.', nothing = { aside: undefined }
-  assert.deepEqual(said('is damaged'), { type: 'info', buttons: ['OK', 'Show in Finder'], defaultId: 0, cancelId: 0, message: 'Marlotte put your data back from its last copy',
-    detail: [from, damaged, on, 'Kept in: ' + aside].join('\n\n') })
-  assert.equal(said('is older than the last copy').detail, [from, 'The data Marlotte had was older than this copy.', on, 'Kept in: ' + aside].join('\n\n'))
-  // Nothing was there, so nothing is kept, and there is nothing to show. What was in no copy is said to be kept nowhere.
-  const gone = said('is gone', { missing: ['a/one.bin', 'two.bin'], keys: ['b/my.key'] }, nothing)
-  assert.deepEqual([gone.detail, gone.buttons], [[from, 'Marlotte couldn’t find its data.', 'These files weren’t in the copy, so they couldn’t be put back: one.bin, two.bin.',
-    'Marlotte never copies files that may hold a password or key, so this one wasn’t put back: my.key. You may need to add it again.'].join('\n\n'), ['OK']])
-  assert.match(said('is gone', { keys: ['my.key', '.env'] }).detail, /or key, so these weren’t put back: my\.key, \.env\. You may need to add them again\./)
-  assert.equal(said('is damaged', { beside: ['a.txt'], apart: ['b.txt'], inCopy: ['c.txt'] }).detail, [from, damaged,
-    'Marlotte left this file as it is, because it may be newer. The copy’s version is with the data that was set aside: a.txt.',
-    'This file couldn’t go back to its place. It’s with the data that was set aside: b.txt.', on, 'Kept in: ' + aside, `This file couldn’t be put back, and is in the copy: c.txt.\nThe copy: ${copy}`].join('\n\n'))
-  const only = said('is gone', { inCopy: ['c.txt', 'd.txt'] }, nothing)
-  assert.deepEqual([only.detail.split('\n\n').at(-1), only.buttons.length], [`These files couldn’t be put back, and are in the copy: c.txt, d.txt.\nThe copy: ${copy}`, 2])
+const none = { inCopy: [], hurt: [], beside: [], apart: [], missing: [], keys: [], careful: false }
+const back = (wrong, files, more) => { const shown = alert(dataBack({ at, now, aside, copy, held: true, wrong, files: { ...none, ...files }, ...more })); return { ...shown, detail: plain(shown.detail) } }
+const from = 'The copy is from today at 7:12 PM. Anything you wrote after that isn’t in it.', damaged = 'The data Marlotte had was damaged. It’s kept, not deleted.'
+
+test('data that was put back, at its shortest and its longest', () => {
+  assert.deepEqual(back('is damaged'), { type: 'info', buttons: ['OK', 'Show in Finder'], defaultId: 0, cancelId: 0, message: 'Marlotte put your data back from its last copy',
+    detail: [from, 'You can go on working.', damaged, 'Set aside in: ' + aside].join('\n\n') })
+  assert.equal(back('is older than the last copy').detail, [from, 'You can go on working.', 'The data Marlotte had was older than this copy.', 'Set aside in: ' + aside].join('\n\n'))
+  // The copy it names may go after all.
+  assert.ok(back('is damaged', { hurt: ['a'] }, { held: false }).detail.endsWith(`\nThe copy: ${copy}\nMarlotte couldn’t protect this copy, so it may be deleted later.`))
+  assert.doesNotMatch(back('is damaged', {}, { held: false }).detail, /protect/)
+  // Nothing was there, so nothing is kept, and there is nothing to show.
+  const gone = back('is gone', { missing: ['a/a.json'] }, { aside: undefined })
+  assert.deepEqual([gone.detail, gone.buttons], [[from, 'You can go on working, but 1 file isn’t back. Ask First mate to look at this.', 'Marlotte couldn’t find its data.', 'Not in the copy: a.json'].join('\n\n'), ['OK']])
+  assert.equal(back('is damaged', { missing: ['x/a.json'], apart: ['x/b.json'], inCopy: ['x/c.json'], hurt: ['x/g.json'], keys: ['x/d.json'], beside: ['x/e.json', 'x/f.json'] }).detail, [from,
+    'You can go on working, but 4 files aren’t back. Ask First mate to look at this. You may also need to add a password or key again.', damaged,
+    'Not in the copy: a.json\nSet aside: b.json\nStill in the copy: c.json\nDamaged, also in the copy: g.json\nMay hold a password or key, so never copied: d.json\nLeft as they were, because they may be newer: e.json, f.json',
+    `Set aside in: ${aside}\nThe copy: ${copy}`].join('\n\n'))
+})
+
+test('whether they can go on is said second, whatever is missing', () => {
+  const second = files => back('is damaged', files).detail.split('\n\n')[1]
+  assert.equal(second({ beside: ['a'] }), 'You can go on working.')
+  assert.equal(second({ keys: ['a'] }), 'You can go on working. You may need to add a password or key again.')
+  for (const where of ['missing', 'apart', 'inCopy', 'hurt']) assert.equal(second({ [where]: ['a', 'b'] }), 'You can go on working, but 2 files aren’t back. Ask First mate to look at this.')
+  assert.equal(second({ apart: ['a'], careful: true }), 'Ask First mate to look at this before you go on.')
+  assert.equal(second({ beside: ['a'], keys: ['b'], careful: true }), 'Ask First mate to look at this before you go on. You may also need to add a password or key again.')
+})
+
+test('three names at most, and how many more', () => {
+  const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  assert.match(back('is gone', { missing: files }).detail, /but 7 files aren’t back\.[^]*\nNot in the copy: a, b, c and 4 more\n/)
+  assert.match(back('is gone', { missing: files.slice(0, 3) }).detail, /\nNot in the copy: a, b, c\n/)
+  assert.match(alert(notMoved({ where: 'here', files })).detail, /\n\nFiles: a, b, c and 4 more$/)
+  assert.match(alert(partMoved({ copy, held: true, hurt: files, lost: [] })).detail, /: a, b, c and 4 more\n/)
+})
+
+test('one whose own note can’t be read: what is known, and nothing more', () => {
+  const what = 'Marlotte can’t read its note about what happened. Ask First mate to look at this before you go on.'
+  assert.deepEqual(alert(unread({ kind: 'back', aside, copy })), { type: 'error', buttons: ['OK', 'Show in Finder'], defaultId: 0, cancelId: 0, message: 'Marlotte put your data back from a copy', detail: `${what}\n\nSet aside in: ${aside}\nThe copy: ${copy}` })
+  assert.deepEqual([alert(unread({ kind: 'move' })).message, alert(unread({})).message, alert(unread({})).detail, alert(unread({})).buttons], ['Marlotte moved your work, or tried to', 'Something happened to Marlotte’s data', what, ['OK']])
 })
 
 test('a move that didn’t go on: where the work is, as far as that is known', () => {
@@ -43,10 +66,10 @@ test('a move that didn’t go on: where the work is, as far as that is known', (
 })
 
 test('a move that left files out: those that are kept, and those that are not', () => {
-  const said = (hurt, lost) => alert(partMoved({ copy, hurt, lost }))
+  const said = (hurt, lost, held = true) => alert(partMoved({ copy, held, hurt, lost })), first = 'Everything else was moved. Ask First mate to look at this.'
   assert.deepEqual(said(['a/one.txt'], []), { type: 'error', buttons: ['OK', 'Show in Finder'], defaultId: 0, cancelId: 0, message: 'Some of what was moved is damaged',
-    detail: `Everything else was moved. These files are damaged or can’t be read, so they weren’t put in place. They’re kept, not deleted.\n\nAsk First mate to look at this.\n\nKept in: ${copy}\nFiles: one.txt` })
-  assert.deepEqual(said([], ['two.txt']), { type: 'error', buttons: ['OK'], defaultId: 0, cancelId: 0, message: 'Some files weren’t moved',
-    detail: 'Everything else was moved.\n\nThis file is no longer in the copy it came from, so it couldn’t be put in place: two.txt.\n\nAsk First mate to look at this.' })
-  assert.match(said(['one.txt'], ['two.txt', 'three.txt']).detail, /They’re kept, not deleted\.\n\nThese files are no longer in the copy they came from, so they couldn’t be put in place: two\.txt, three\.txt\.\n\n[^]*Files: one\.txt$/)
+    detail: `${first}\n\nDamaged or can’t be read, so not moved: one.txt\n\nThe copy: ${copy}` })
+  assert.deepEqual(said([], ['a.json']), { type: 'error', buttons: ['OK'], defaultId: 0, cancelId: 0, message: 'Some files weren’t moved', detail: `${first}\n\nMissing from the copy, so not moved: a.json` })
+  assert.equal(said(['one.txt'], ['two.txt', 'three.txt']).detail, `${first}\n\nDamaged or can’t be read, so not moved: one.txt\nMissing from the copy, so not moved: two.txt, three.txt\n\nThe copy: ${copy}`)
+  assert.match(said(['one.txt'], [], false).detail, /\nMarlotte couldn’t protect this copy, so it may be deleted later\.$/)
 })

@@ -4,8 +4,10 @@
 const path = require('node:path')
 
 const joined = lines => lines.filter(Boolean).join('\n\n')
-const list = files => files.map(file => path.basename(file)).join(', '), names = files => files.length ? 'Files: ' + list(files) : ''
-const some = (files, one, more) => files.length ? `${files.length > 1 ? more : one}: ${list(files)}.` : ''
+// The log has all of them.
+const list = files => files.slice(0, 3).map(file => path.basename(file)).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '')
+const names = files => files.length ? 'Files: ' + list(files) : '', some = (what, files) => files.length ? `${what}: ${list(files)}` : ''
+const lines = all => all.filter(Boolean).join('\n')
 
 /** A time as a person says it: today at 7:12 PM. */
 function when(at, now = new Date()) {
@@ -15,23 +17,33 @@ function when(at, now = new Date()) {
 }
 
 const WRONG = {
-  'is damaged': 'Marlotte couldn’t use the data it had, because it was damaged. It’s kept, not deleted.',
+  'is damaged': 'The data Marlotte had was damaged. It’s kept, not deleted.',
   'is gone': 'Marlotte couldn’t find its data.',
   'is older than the last copy': 'The data Marlotte had was older than this copy.',
 }
-/** The last copy went in. `aside` is where what was there is, if anything was, and `files` those that weren't simply put back,
- *  as keeper-others.cjs sorts them. Each is said to be only where it is. */
-function dataBack({ at, wrong, aside, copy, files: { inCopy, beside, apart, missing, keys }, log, now }) {
-  return { title: 'Marlotte put your data back from its last copy', calm: true, folder: aside ?? (inCopy.length ? copy : undefined), log, message: joined([
-    `The copy is from ${when(at, now)}. Anything you wrote after that isn’t in it.`, WRONG[wrong],
-    some(missing, 'This file wasn’t in the copy, so it couldn’t be put back', 'These files weren’t in the copy, so they couldn’t be put back'),
-    keys.length ? `Marlotte never copies files that may hold a password or key, so ${keys.length > 1 ? 'these weren’t' : 'this one wasn’t'} put back: ${list(keys)}. You may need to add ${keys.length > 1 ? 'them' : 'it'} again.` : '',
-    some(beside, 'Marlotte left this file as it is, because it may be newer. The copy’s version is with the data that was set aside', 'Marlotte left these files as they are, because they may be newer. The copy’s versions are with the data that was set aside'),
-    some(apart, 'This file couldn’t go back to its place. It’s with the data that was set aside', 'These files couldn’t go back to their places. They’re with the data that was set aside'),
-    aside ? 'You can go on working. If something you need is missing, ask First mate to look in the data that was set aside.' : '',
-    aside ? 'Kept in: ' + aside : '',
-    inCopy.length ? `${some(inCopy, 'This file couldn’t be put back, and is in the copy', 'These files couldn’t be put back, and are in the copy')}\nThe copy: ${copy}` : '']) }
+// Said of a copy that couldn't be marked to stay.
+const LOOSE = 'Marlotte couldn’t protect this copy, so it may be deleted later.'
+/** Whether they can go on, said before anything else. They can once the window is there, as its data is whole then. `careful`
+ *  is where Marlotte itself may not be able to use one of the files. */
+function goOn({ inCopy, hurt, apart, missing, keys, careful }) {
+  const short = inCopy.length + hurt.length + apart.length + missing.length
+  if (careful) return 'Ask First mate to look at this before you go on.' + (keys.length ? ' You may also need to add a password or key again.' : '')
+  if (short) return `You can go on working, but ${short === 1 ? '1 file isn’t' : `${short} files aren’t`} back. Ask First mate to look at this.${keys.length ? ' You may also need to add a password or key again.' : ''}`
+  return 'You can go on working.' + (keys.length ? ' You may need to add a password or key again.' : '')
 }
+/** The last copy went in. `aside` is where what was there is, if anything was, and `files` those that weren't simply put back,
+ *  as keeper-others.cjs sorts them. Each is said to be only where it is. `held` is whether that copy stays. */
+function dataBack({ at, wrong, aside, copy, held, files, log, now }) {
+  const { inCopy, hurt, beside, apart, missing, keys } = files, only = inCopy.length || hurt.length, time = when(at, now)
+  return { title: 'Marlotte put your data back from its last copy', calm: true, folder: aside ?? (only ? copy : undefined), log, at, time, message: joined([
+    `The copy is from ${time}. Anything you wrote after that isn’t in it.`, goOn(files), WRONG[wrong],
+    lines([some('Not in the copy', missing), some('Set aside', apart), some('Still in the copy', inCopy), some('Damaged, also in the copy', hurt), some('May hold a password or key, so never copied', keys),
+      some(beside.length > 1 ? 'Left as they were, because they may be newer' : 'Left as it was, because it may be newer', beside)]),
+    lines([aside && 'Set aside in: ' + aside, only && 'The copy: ' + copy, only && !held && LOOSE])]) }
+}
+/** What happened is known only from the name of its record, or not at all. */
+const unread = ({ kind, aside, copy }) => ({ title: { back: 'Marlotte put your data back from a copy', move: 'Marlotte moved your work, or tried to' }[kind] ?? 'Something happened to Marlotte’s data', folder: aside ?? copy, message: joined([
+  'Marlotte can’t read its note about what happened. Ask First mate to look at this before you go on.', lines([aside && 'Set aside in: ' + aside, copy && 'The copy: ' + copy])]) })
 
 const STAYS = {
   trial: ['Your work is still in the trial Marlotte', '', 'Moving it here', 'Keep using the trial for now, and ask First mate to look at this before you move it again.'],
@@ -47,13 +59,12 @@ function notMoved({ where, files, log }) {
     then, names(files ?? [])]) }
 }
 
-/** The move is done but for some files. `copy` still has the `hurt` ones, but not as they were, and no longer the `lost` ones. */
-const partMoved = ({ copy, hurt, lost, log }) => ({ title: hurt.length ? 'Some of what was moved is damaged' : 'Some files weren’t moved', folder: hurt.length ? copy : undefined, log, message: joined([
-  `Everything else was moved.${hurt.length ? ' These files are damaged or can’t be read, so they weren’t put in place. They’re kept, not deleted.' : ''}`,
-  some(lost, 'This file is no longer in the copy it came from, so it couldn’t be put in place', 'These files are no longer in the copy they came from, so they couldn’t be put in place'),
-  'Ask First mate to look at this.', hurt.length ? `Kept in: ${copy}\n${names(hurt)}` : '']) })
+/** The move is done but for some files, as nothing is moved unless all of it could be copied. `copy` still has the `hurt` ones, but not as they were, and no longer the `lost` ones. */
+const partMoved = ({ copy, held, hurt, lost, log }) => ({ title: hurt.length ? 'Some of what was moved is damaged' : 'Some files weren’t moved', folder: hurt.length ? copy : undefined, log, message: joined([
+  'Everything else was moved. Ask First mate to look at this.',
+  lines([some('Damaged or can’t be read, so not moved', hurt), some('Missing from the copy, so not moved', lost)]), hurt.length ? lines(['The copy: ' + copy, !held && LOOSE]) : '']) })
 
 /** As the Mac shows it. OK is what Return and Escape press. */
 const alert = ({ title, message, folder, calm }) => ({ type: calm ? 'info' : 'error', buttons: ['OK', ...(folder ? ['Show in Finder'] : [])], defaultId: 0, cancelId: 0, message: title, detail: message })
 
-module.exports = { when, dataBack, notMoved, partMoved, alert }
+module.exports = { when, unread, dataBack, notMoved, partMoved, alert }

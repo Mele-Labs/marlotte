@@ -176,7 +176,7 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
       updater: args => updater(own.update, args),
       /** The window is up: the build works, and copies begin. */
       async up() {
-        for (const one of kept.notes ?? []) tell(one)
+        for (const one of kept.notes ?? []) tell(one, () => ask('closed', one.id).catch(error => say(`An alert will be shown again: ${error.message}`)))
         await ask('start')
         if (launch.launch === 'pending') await updater(own.update, ['confirm', ...data])
       },

@@ -197,9 +197,9 @@ const more = extras({ copies, write, sync: file => sync(file) })
 const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
 const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
 // In a copy that stays until the owner deletes it: from before something was brought (scripts/try-marlotte bring has which
-// Voyages, bring-work.cjs its own record), of what was brought, from before going back, with where the folder was, and one an alert names.
+// Voyages, bring-work.cjs its own record), of what was brought, from before going back, with where the folder was, and one an alert names. `hold` says whether that is written, and what needs it goes on without.
 const BEFORE = 'before-bring', BROUGHT = 'brought', UNDONE = 'before-restore', NAMED = 'named'
-const stays = copy => [BEFORE, BROUGHT, UNDONE, NAMED].some(mark => fs.existsSync(inCopy(copy, mark))), hold = copy => { if (!fs.existsSync(inCopy(copy, NAMED))) write(inCopy(copy, NAMED), ''); sync(inCopy(copy, '.')) }
+const stays = copy => [BEFORE, BROUGHT, UNDONE, NAMED].some(mark => fs.existsSync(inCopy(copy, mark))), hold = copy => { try { if (!fs.existsSync(inCopy(copy, NAMED))) write(inCopy(copy, NAMED), ''); sync(inCopy(copy, '.')); return true } catch (error) { warn(`The copy ${path.join(copies, copy)} couldn’t be marked, so later ones may take its place: ${error.message}`); return false } }
 // What a copy has beside its store: what makes it whole, and all of it.
 const own = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
 const listed = copy => ({ ...own(copy), ...more.listed(copy) })

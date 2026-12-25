@@ -8,11 +8,12 @@ const { keeper } = require('./keeper.cjs')
 const { bringer } = require('./bring-work.cjs')
 const { putBack, noted } = require('./keeper-others.cjs')
 const { dataBack } = require('./keeper-words.cjs')
+const { alerts } = require('./keeper-alerts.cjs')
 
 process.umask(0o077)
 const port = process.parentPort
 const say = line => port.postMessage({ say: line })
-let at, keep, keeping, opening, quits = false
+let at, keep, untold, keeping, opening, quits = false
 // Why it can't open, said to a person. `more` is for the log and the fold: a path, or what a program said.
 const stop = (plain, more) => { throw Object.assign(Error([plain, more].filter(Boolean).join(' ')), { plain }) }
 // What is being waited for (opening.cjs).
@@ -51,29 +52,39 @@ async function begin(spec) {
   const home = path.join(spec.base, spec.home), store = path.join(home, 'fleet.sqlite')
   const env = { HOME: spec.base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
   // Work that was being brought here when that was cut off (scripts/bring-work).
-  // What the owner is to hear once the window is there (installed.cjs), and the log now.
-  const notes = [], note = one => { notes.push(one); if (one.log) say(`${one.title}. ${one.log}`) }
-  if (bringer(spec, keep).finish(note)) say('The other Marlotte’s work is here now.')
-  const last = keep.newest(), moved = keep.moved(last, spec.aside), wrong = (last || fs.existsSync(store)) && keep.trouble(store, moved ? undefined : last)
+  // What the owner is to hear once the window is there (installed.cjs), and the log now. It is on disk before the work is done.
+  untold = alerts({ base: spec.base, copies: spec.copies, write: keep.write, sync: keep.sync, say })
+  if (bringer(spec, keep).finish((one, copy) => { untold.put({ kind: 'move', copy }, one); say(`${one.title}. ${one.log}`) })) say('The other Marlotte’s work is here now.')
+  const last = keep.newest(), moved = keep.moved(last, spec.aside), begun = moved ? undefined : untold.begun()
+  // Putting back that was cut off goes on into the same folder, unless the store was in place by then.
+  const cut = begun && (!fs.existsSync(store) || begun.going !== 'is gone' && !fs.existsSync(path.join(begun.aside, 'fleet.sqlite')))
+  const wrong = cut ? begun.going : (last || fs.existsSync(store)) && keep.trouble(store, moved ? undefined : last)
+  if (begun?.one && !cut) untold.put(begun, begun.one)
   if (wrong) {
-    if (!last) stop(`Marlotte’s data ${wrong}, and there is no copy that can be read. Nothing was changed.`)
+    if (!last) stop(`Marlotte’s data ${wrong}, and there is no copy that can be read. Nothing was changed.`, cut ? `What was there is in ${begun.aside}.` : undefined)
     if (moved) stop(`Marlotte’s data ${wrong} since it was last put in place, and no copy has been made of it since. Nothing was changed.`, `The data from before is in ${path.join(spec.base, 'Updates/kept')}.`)
     // What is wrong is kept beside the copies, and only then does the copy go in.
-    const aside = path.join(spec.base, 'Set aside', new Date().toISOString().replace(/[:.]/g, '-'))
+    const aside = cut ? begun.aside : path.join(spec.base, 'Set aside', new Date().toISOString().replace(/[:.]/g, '-')), told = { kind: 'back', aside, copy: last }
+    untold.put(told, undefined, wrong)
+    // The copy it was being put back from is damaged by now.
+    if (cut && begun.copy !== last) untold.closed(begun.id)
     fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
     for (const end of ['-wal', '-shm', '']) if (fs.existsSync(store + end)) fs.renameSync(store + end, path.join(aside, 'fleet.sqlite' + end))
     const { both, stuck } = putBack({ base: spec.base, files: keep.listed(last), aside, strange: keep.strange, write: keep.write })
-    const copy = path.join(spec.copies, last), { log, ...files } = noted({ base: spec.base, both, stuck, damaged: keep.damaged(last), left: keep.record(last).left, copy })
+    const copy = path.join(spec.copies, last), { log, ...files } = noted({ base: spec.base, both, stuck, damaged: keep.damaged(last), left: keep.record(last).left, copy, strange: keep.strange })
     // Once the store is in place nothing would bring this back, and later copies would take the place of this one.
-    if (files.inCopy.length) keep.hold(last)
+    const held = !files.inCopy.length && !files.hurt.length || keep.hold(last)
+    const kept = keep.names(aside).length > 0
+    if (!kept) fs.rmdirSync(aside)
+    const one = dataBack({ at: keep.at(last), wrong, aside: kept ? aside : undefined, copy, held, files, log: [`The data that was in use ${wrong}. The copy is ${last}.`, log].filter(Boolean).join('\n') })
+    say(`${one.title}. ${one.log}`)
+    untold.put(told, one, wrong)
     const part = store + '.part'
     fs.rmSync(part, { force: true })
     keep.write(part, fs.readFileSync(keep.inCopy(last)))
     fs.renameSync(part, store)
     keep.sync(home)
-    const kept = keep.names(aside).length > 0
-    if (!kept) fs.rmdirSync(aside)
-    note(dataBack({ at: keep.at(last), wrong, aside: kept ? aside : undefined, copy, files, log: [`The data that was in use ${wrong}. The copy is ${last}.`, log].filter(Boolean).join('\n') }))
+    untold.put(told, one)
   }
   if (fs.existsSync(store)) {
     doing('copy')
@@ -89,11 +100,13 @@ async function begin(spec) {
   doing('engine')
   keeping = await keep.supervise({ engine: spec.engine, env, every: spec.every, patience: spec.patience, quits: () => quits, say, by: 'desktop/keeper.cjs', started,
     tell: (title, message) => port.postMessage({ tell: { title, message } }), gone: () => port.postMessage({ gone: true }) })
-  return { notes }
+  return { notes: untold.all() }
 }
 
 const does = {
   open: spec => opening = begin(spec),
+  // The owner has read it.
+  closed: id => untold.closed(id),
   start: () => keeping.start(),
   halt: () => keeping.halt(),
   resume: () => keeping.resume(),

@@ -22,7 +22,7 @@ const { randomUUID } = require('node:crypto')
 const looksAt = require('./trial-moved.cjs').at, { gone } = require('./keeper-others.cjs')
 const { notMoved, partMoved } = require('./keeper-words.cjs')
 
-const refuse = (message, detail, more) => { throw Object.assign(Error(message), { said: true, detail, ...more }) }
+const refuse = (message, detail) => { throw Object.assign(Error(message), { said: true, detail }) }
 const json = file => { try { return JSON.parse(fs.readFileSync(file)) } catch (error) { if (error.code === 'ENOENT') return undefined; throw error } }
 const { O_RDWR, O_RDONLY, O_CREAT, O_NONBLOCK, O_NOFOLLOW } = fs.constants, O_EXLOCK = 0x20 // macOS: flock(2) as it opens
 /** A file's lock, until it is closed. False when another program has it, undefined when it isn't there. */
@@ -97,9 +97,23 @@ function holder(keep, { trial, moves, copy }) {
 function short(keep, copy, tell) {
   const { hurt, lost } = keep.damaged(copy)
   if (!hurt.length && !lost.length) return
-  keep.hold(copy)
-  tell(partMoved({ copy: path.dirname(keep.inCopy(copy)), hurt, lost, log: 'Not as they were in the copy, and not put in place: ' + [...hurt, ...lost].join(', ') }))
+  const held = keep.hold(copy)
+  tell(partMoved({ copy: path.dirname(keep.inCopy(copy)), held, hurt, lost, log: 'Not as they were in the copy, and not put in place: ' + [...hurt, ...lost].join(', ') }), copy)
 }
+
+/** Why a move can't go on, for the log and for the owner. `missing` are the files that are in no copy, if that could be read. */
+function cannot({ base, copies }, keep, said, missing) {
+  const what = 'Something in this Marlotte is in no copy', where = `It would be lost, so nothing was changed. Try again, and if it says this again, show it to your crew:\n${missing?.map(file => path.join(base, file)).join('\n') ?? path.join(copies, said.before)}`
+  return { what, where, failed: notMoved({ where: holder(keep, said), files: missing, log: `${what}. ${where}` }) }
+}
+
+/** Whether what `bringing` says goes on. If not, nothing has changed, and the copies are dropped. */
+const goesOn = said => Boolean(said?.copy && !said.failed && (said.going || !said.trial || !said.moves || fs.existsSync(movedOf(said.trial))))
+
+// An empty message box has `since`, when its record began.
+const blank = value => value === '' || value === null || ['number', 'boolean'].includes(typeof value) || typeof value === 'object' && Object.entries(value).every(([key, x]) => key === 'since' || blank(x))
+// An answer that reached the Engine, or that nothing asks for any more. One in any other state has not been sent.
+const unsent = ({ state }) => !['recorded', 'stale'].includes(state)
 
 /** `at` is what keeper() is given, and `keep` what it gives back. `step` is for the tests, which stop at each one. */
 function bringer(at, keep, step = () => {}) {
@@ -152,27 +166,32 @@ function bringer(at, keep, step = () => {}) {
   function go(said, tell = () => {}) {
     const missing = onlyThere({ base, home, profile, crew }, keep, said.before)
     if (missing && !missing.length) { mark({ ...said, going: true }); step('going'); takeIn(said, tell); return }
+    // Decided now, whatever is there after a kill.
+    const { what, where, failed } = cannot(at, keep, said, missing)
+    mark({ ...said, failed }); step('failed')
+    ended({ ...said, failed }, tell); refuse(what, where)
+  }
+  /** Ends one that can't go on, once that is told. */
+  function ended(said, tell) {
+    tell(said.failed, said.copy); step('told so')
     if (said.trial && said.moves) fs.rmSync(movedOf(said.trial), { force: true })
     drop(said)
-    refuse('Something in this Marlotte is in no copy', `It would be lost, so nothing was changed. Try again, and if it says this again, show it to your crew:\n${missing?.map(file => path.join(base, file)).join('\n') ?? path.join(copies, said.before)}`, { missing })
   }
   /** Ends it with nothing changed. */
   const drop = ({ before }) => { dropped(keep, before); unmark() }
-  /** Whether what is said there goes on. If not, nothing has changed, and the copies are dropped. */
-  const goesOn = said => Boolean(said?.copy && (said.going || !said.trial || !said.moves || fs.existsSync(movedOf(said.trial))))
   /** Ends what a kill cut off, whichever way it was going. True when that put something in place. `tell` gets what the owner
-   *  should hear of it, as they may have been told that this would end it. */
+   *  should hear of it, before the mark goes, and from which copy it was, as they may have been told that this would end it. */
   function finish(tell = () => {}) {
     fs.rmSync(marker + '.part', { force: true })
     const said = json(marker)
     if (!said) return false
+    if (said.failed) { ended(said, tell); return false }
     if (goesOn(said)) {
       let free = () => {}
       try { if (said.trial && fs.existsSync(said.trial.kept)) free = closed(said.trial) } catch (error) {
         throw error.said ? Object.assign(Error('Quit the trial Marlotte, then open this one again. Moving your work over was cut off, and it goes on once the trial is closed.'), { said: true, detail: '' }) : error
       }
-      const where = holder(keep, said)
-      try { said.going ? takeIn(said, tell) : go(said, tell) } catch (error) { if (!error.said) throw error; tell(notMoved({ where, files: error.missing, log: `${error.message}. ${error.detail}` })); return false } finally { free() }
+      try { said.going ? takeIn(said, tell) : go(said, tell) } catch (error) { if (error.said) return false; throw error } finally { free() }
       return true
     }
     drop(said)
@@ -213,10 +232,6 @@ function bringer(at, keep, step = () => {}) {
 
   // What only opening the app leaves in the store is not the owner's.
   const NOT = /^(receipts|events|idempotency|schema_migrations|settings|meta|ship_look|crew_owner|crew_owner_replaced|crew_role|crew_claim|crew_binding)$/
-  // An empty message box has `since`, when its record began.
-  const blank = value => value === '' || value === null || ['number', 'boolean'].includes(typeof value) || typeof value === 'object' && Object.entries(value).every(([key, x]) => key === 'since' || blank(x))
-  // An answer that reached the Engine, or that nothing asks for any more. One in any other state has not been sent.
-  const unsent = ({ state }) => !['recorded', 'stale'].includes(state)
   /** What a file beside the store has of the owner's, in words, or undefined. */
   function wrote(file, bytes) {
     if (file.startsWith(profile + '/') || file === crew + '/own-project.json') return

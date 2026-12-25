@@ -51,7 +51,7 @@ async function open(views) {
   if (installed) mine = await installed.open(pkg, {
     fork: file => utilityProcess.fork(file, [], { serviceName: 'Marlotte Keeper', env: { PATH: '/usr/bin:/bin' }, stdio: 'ignore' }), say: note,
     // Nothing waits for the answer.
-    tell: (one) => { note(one.title + ' ' + one.message); if (!silent && small.over) void dialog.showMessageBox(installed.alert(one)).then(({ response }) => { if (response === 1) shell.showItemInFolder(one.folder) }).catch(() => {}) },
+    tell: (one, closed) => { note(one.title + ' ' + one.message); if (!silent && small.over) void dialog.showMessageBox(installed.alert(one)).then(({ response }) => { void closed?.(); if (response === 1) shell.showItemInFolder(one.folder) }).catch(() => {}) },
     gone: () => { for (const v of views) v.send('menu', 'lost') }, doing: small.waits,
   })
   return mine

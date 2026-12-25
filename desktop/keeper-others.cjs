@@ -134,6 +134,8 @@ function extras({ copies, write, sync }) {
  *  names one that can't go there either. The store has been moved aside by now, so nothing here throws for one file. */
 function putBack({ base, files, aside, strange, write }) {
   const both = [], stuck = [], top = fs.realpathSync(base), part = path.join(aside, '.part')
+  // From a time it was cut off.
+  fs.rmSync(part, { force: true })
   /** Its folder, made where it isn't there, and never through a link to somewhere else. */
   const folder = dir => {
     let has = dir
@@ -160,15 +162,16 @@ function putBack({ base, files, aside, strange, write }) {
 }
 
 /** Which files weren't simply put back, by where each is now, and for the log why. One of the copy's that is still in its place
- *  needs no word. `inCopy` are in the copy, `beside` and `apart` in the data that was set aside, with another version in their
- *  place or none, `missing` in neither, and `keys` are those that no copy may have. */
-function noted({ base, both, stuck, damaged, left, copy }) {
+ *  needs no word. `inCopy` are in the copy, `hurt` too but damaged, `beside` and `apart` in the data that was set aside, with another version in their
+ *  place or none, `missing` in neither, and `keys` are those that no copy may have. `careful` is whether one that this app reads
+ *  itself has something in its place that it may not be able to use. */
+function noted({ base, both, stuck, damaged, left, copy, strange }) {
   const there = file => { try { return Boolean(fs.lstatSync(path.join(base, file), { throwIfNoEntry: false })) } catch { return false } }
   const [hurt, lost] = [damaged.hurt, damaged.lost].map(files => files.filter(file => !there(file))), gone = Object.keys(left).filter(file => !there(file)), keys = gone.filter(file => left[file] === KEY)
   const log = [[both, 'There too, as a newer one is in use or it couldn’t go back to its place'], [stuck, `Only in that copy, ${copy}, as it couldn’t be put back`],
     [hurt, `Damaged in that copy, ${copy}, so not put back`], [lost, `No longer in that copy, ${copy}`], [gone, 'Not in that copy, so not put back']]
     .flatMap(([files, why]) => files.length ? [`${why}: ${files.join(', ')}.`] : []).join('\n')
-  return { inCopy: [...stuck, ...hurt], beside: both.filter(there), apart: both.filter(file => !there(file)), missing: [...lost, ...gone.filter(file => !keys.includes(file))], keys, log }
+  return { inCopy: stuck, hurt, beside: both.filter(there), apart: both.filter(file => !there(file)), missing: [...lost, ...gone.filter(file => !keys.includes(file))], keys, careful: [...both, ...stuck].some(file => !strange(file)), log }
 }
 
 /** Of `left`, those the owner hasn't been told of. What they were told is kept in `file`, over a restart too. */
