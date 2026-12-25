@@ -507,14 +507,6 @@ Measured that day: the button and app tests of one landing take about 24 minutes
 
 **Work on the other gaps starts now.** 24 December. After agreeing with the analysis and its order, the owner said: "The other gaps need closed as well. Let's get to work on those". First mate reads this as: design all of them now, side by side, and build each once it is reviewed. The version being finished keeps its place at the front of the Mac's queue and takes none of them in. Opening Marlotte to the phone, and any change to how data is stored, still each need the owner's own yes.
 
-**The groups in a long turn are named by what First mate said it was doing.** Shown the [tool calls prototype](design/tool-calls/README.md) at 76bbc278 on 24 December 2026, and asked whether its words or the kind of action should name the groups, the owner answered: "Yes, its words". The cost they were told: First mate's short remarks between actions become those names and stop being messages of their own, so once the turn is done they are read by opening the card. Not said: whether the trail stays when a turn is done, and whether to build it. When First mate says nothing between actions, the prototype groups by kind, because there are no words to use.
-
-**Tool calls should look like Marlotte's own.** On 24 December 2026, after the first prototype at 76bbc278, a log card with a lantern and a line of marks: "Im not going to lie, i was expecting something a bit more unique to marlotte". Shown the work drawn as a course on a chart, with the lantern at its head and crew on courses of their own: "You're on the right track. I don't like the look of the "path" though". The path was a thin line with flags, ticks and rings. That path is turned down. Shown three other paths, as lights, a ribbon and stars: "The direction is right but I'm not sold on any of them. Also the video doesn't show me start of a call to deep into a call". Of a map of islands that grew by a dot for each action: "It looks like I'm looking under a microscope at bacteria. Hell nah". All of those are turned down. A film of this work runs unbroken from the first action to deep in the turn. Shown the project's painted sea with Marlotte's sails: "Closer but takes up too much room. Also it should use the selected ship from the customization per ship and voyage", and "What happens when there are like 5 subsets or crew running?" So the card is small, it shows the Voyage's or the Ship's own ship, and any number of crew share one row. Nothing here is yet an approval to build.
-
-**The working card looks good, and messages between work were asked for.** On 24 December 2026, of the film of the ship card at 19b2288b: "Yes, this looks good, but what happens when you have a bunch of tool calls and then immediately followed by like a message from the agent and then a bunch more tool calls? And so you have these kind of like chain things happening. I want to see what that looks like in a thread." The prototype now shows it.
-
-**The working card with messages between work is approved.** On 24 December 2026, of the film of the [prototype](design/tool-calls/README.md) at 9498fac2: "Looks great!" The film showed messages between stretches of work, First mate's short remarks staying in the thread as the names of folded lines, the list opened while work goes on, one line for the whole turn with the crew counted apart, and a failure that was never put right. The owner was not asked about each of these by itself. They have not said when to build it in the app.
-
 ### Looking back over what was shown (24 Dec 2026)
 
 Nick: "There needs to be a more efficient way in Marlotte to playback. [...] you continue working while I'm away and I need to scroll through walls of text to find anything relevant for me to look at. The options are to ask you if I need to see anything or a better option is a way to scroll through assets that have been presented (links, images, videos, pages). Needs you is a good way for the first mate to mark something I need to look at but not for me just looking back at work that has been done recently".
@@ -685,5 +677,21 @@ First mate's reading: it comes after the version the owner will install and does
 - When the Engine or the app can't do something this work needs, First mate says so at once and it becomes a Voyage or a follow-up.
 - Questions, follow-ups, plans and the state of work are written where a successor and the owner find them: in Marlotte once the new build is installed, and until then in the crew's startup files.
 - The test before a handover: a fresh First mate, given nothing but those, briefs the owner correctly.
+
+### How a Voyage page looks, and two things from the Claude app (25 December 2026)
+
+- **The look.** The owner called the first follow-ups list "such a bad attempt" and said of a step's row on the overview, with its number, small face and one gray line, "I hate the look of this". Neither goes out as it was. A UX review starts from the whole screen at phone width, before its words. The redrawn list, Now and Next are with the owner and not yet approved.
+- **Marking up a picture.** The owner wants to draw on a picture in a conversation and send it back with a comment.
+- **Moving in a conversation.** While scrolling up, a small control takes them to their previous message, and one at the bottom takes them back to the end.
+
+### The phone moves up (25 December 2026)
+
+The owner asked: "Would it be possible to give me a link to view the new app from my phone? Like use the phone version first?"
+
+- The phone's version comes before the pieces that were queued ahead of it.
+- The phone reaches the Mac through a Cloudflare Tunnel. Asked about Tailscale, the owner said: "No I thought we were using cloudflare" and "Tunnels". The proposal on `design/phone` recommended Tailscale and is replaced on that point.
+- Marlotte itself listens on the Mac only. The address is public, so Cloudflare Access and Marlotte's own pairing both stand in front of it.
+- The owner said yes on 25 December to opening their own Marlotte to their phone, once the connection has passed its security review, with the sign-in limited to one email address. For now it uses a domain the owner already has, and the `cloudflared` already on the Mac.
+- The phone shows the app itself. The owner turned down a sample with made-up data: "Why are you giving me a sample?"
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
