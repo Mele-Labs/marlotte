@@ -225,7 +225,9 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.use('voyage_handoff', { voyage, next: 'Write the message, then send one.' })
   await fm.use('voyage_step', { voyage, step: 's1', state: 'done' })
   await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=plan]').click()`)
-  await me.says('Write the message, then send one.')
+  // The note is closed until it is asked for, and named after who wrote it.
+  assert.deepEqual(await me.evaluate(`[document.querySelector('[data-handoff]').innerText.trim(), document.querySelector('[data-handoff] details').open]`), ['First mate’s note to the crew', false])
+  await me.click('[data-handoff] summary'); await me.says('Write the message, then send one.')
   await me.shot('5-reported')
   const end = await fm.use('voyage_read', { voyage })
   assert.deepEqual(end.work, [{ step: 's1', with: 'first-mate', result: 'Reminders arrive on the lock screen.', accepted: false }])

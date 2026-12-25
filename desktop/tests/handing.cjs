@@ -37,10 +37,12 @@ test('handing', { timeout: 300_000 }, async t => {
   const talk = async role => { await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`); await me.click(`[data-own-open=${role}]`) }
   const say = async (role, words) => { const box = `[data-own=${role}] textarea[data-crew-composer]`; await me.write(box, words); await me.run('key', ['Return']); await me.until(`!document.querySelector('${box}').value`, 'it to go') }
   const goHome = async () => { await me.evaluate(`document.querySelector('nav [data-place=home]').click()`); await me.until(`document.querySelector('[data-home-ask]')?.getClientRects().length`, 'Home') }
-  // A Voyage's tab, from Home.
+  // A Voyage's tab, from Home. Pressed for real: another Voyage than the one on show opens for no script.
   const tab = async (view, slug = V, title = 'Tide reminders') => {
-    await goHome(); const at = `[...document.querySelectorAll('[role=treeitem][data-slug="${slug}"], [data-journey-row]')].find(x => x.getClientRects().length && x.innerText.includes('${title}'))`
-    await me.until(at, title); await me.evaluate(at + '.click()'); await me.click(`[data-voyage-views] [data-view=${view}]`)
+    await goHome(); const other = `[role=treeitem][data-slug="${slug}"]`, on = '[data-journey-row]'
+    const at = `[...document.querySelectorAll('${other}, ${on}')].find(x => x.getClientRects().length && x.innerText.includes('${title}'))`
+    await me.until(at, title); await me.click(await me.evaluate(at + `.matches('${on}')`) ? on : other)
+    await me.until(`document.querySelector('#journal-title')?.getClientRects().length && document.querySelector('#journal-title').innerText.includes('${title}')`, title + ' to open'); await me.click(`[data-voyage-views] [data-view=${view}]`)
   }
   const voyage = () => tab('overview'), plan = () => tab('plan')
   const row = (id, words) => me.until(`${JSON.stringify(words)}.every(w => document.querySelector('article[data-step=${id}]')?.innerText.includes(w))`, id + ': ' + words.join(' + '))
@@ -170,6 +172,10 @@ async function oldPlan({ now, talk, say, said, tab, row, both, close, reopen }) 
   await now().click('[data-own=first-mate] [data-own-act=allow]')
   await said('first-mate', 'old-charts')
   const old = async () => { await tab('plan', 'old-charts', 'Old charts'); await now().says('Sort the charts') }
+  // News in it doesn't take the place of the Voyage they are in. Its row under Needs you on Home opens it.
+  await tab('overview'); await now().click('nav [data-place=home]')
+  await now().click('[data-home-needs] [data-slug="old-charts"]')
+  await now().until(`document.querySelector('#journal-title')?.getClientRects().length && document.querySelector('#journal-title').innerText.includes('Old charts')`, 'its row on Home to open it')
   await old(); await now().click('[data-approve-yes]')
   await row('s1', ['Queued', 'Waiting for “Add snooze” in Tide reminders, which needs you.'])
   await close()

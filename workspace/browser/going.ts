@@ -10,6 +10,8 @@ export function goings(stay: () => unknown) {
       moves++
       if (out) return void away++
       if (!marked && (!on || on === held)) return
+      // The one that was opening no longer is, however far it got.
+      if (marked) opening++
       settled()
       held = on
       void (async () => stay())().catch(() => false).then(kept => { if (kept !== true && held === on) held = '' })

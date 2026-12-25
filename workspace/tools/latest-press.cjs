@@ -100,11 +100,14 @@ async function between(call) {
 async function stays(call) {
   await part('stays', async () => {
     const s = await held(call)
-    await s.press('nav [data-journey-row]'); await s.letGo()
+    const told = () => s.page.evaluate(() => window.__press.stays)
+    // Going into the Voyage tells the host to keep it, before anything else is pressed.
+    await s.press('nav [data-journey-row]'); await s.letGo(); const before = await told()
     await s.press(row('posters')); await s.press('[data-voyage-views] [data-view=questions]')
     await s.letGo()
-    const at = await s.at(), now = await s.page.evaluate(() => [window.__press.journal.voyage.slug, window.__press.stays])
-    check(`${call} held: a tab of the Voyage on show, pressed while another opens, keeps that Voyage`, at.voyage && !at.opening && at.header.includes('Remind students') && now.join() === 'reminders,1', [at, now])
+    const at = await s.at(), now = [await s.page.evaluate(() => window.__press.journal.voyage.slug), before, await told() - before], tab = await s.page.evaluate(() => document.querySelector('[data-voyage-views] [aria-current]')?.dataset.view)
+    check(`${call} held: a tab of the Voyage on show, pressed while another opens, keeps that Voyage`, at.voyage && !at.opening && at.header.includes('Remind students') && now.join() === 'reminders,1,1', [at, now])
+    check(`${call} held: and the tab pressed is the one that stays`, tab === 'questions', tab)
     await s.context.close()
   })
 }

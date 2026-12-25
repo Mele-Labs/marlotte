@@ -129,4 +129,7 @@ test('the host is told to keep a Voyage as the owner goes into it, once, and aga
   assert.deepEqual([await at(false, 'c'), await at(false, 'c')], [3, 4])
   // Starting a new one is in none.
   assert.equal(await at(false, ''), 4)
+  // Pressed inside the one on show while another opens: that is told, the other never opens, and it is still the one kept.
+  can = true; await at(false, 'c'); const opens = going.voyage('d', [])
+  assert.equal(await at(false, 'c'), 6); assert.equal(opens(true), false); assert.equal(await at(false, 'c'), 6)
 })
