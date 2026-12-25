@@ -16,7 +16,7 @@ const { randomUUID } = require('node:crypto')
 const { TooLong, Moved } = require('./sitting.cjs')
 const decision = require('./decision-text.cjs')
 const { cite, mine: asMine, plain } = require('./marks.cjs')
-const { planPage } = require('./ship-search.cjs')
+const { planPage } = require('./ship-search.cjs'), { stepsOf } = require('./plan-lines.cjs')
 const { APPROVE, CHANGES, QUESTION, approvalOf, approves, dropped, still: same } = require('./plan-approval.cjs')
 
 const OURS = 'mcp__marlotte__', TOOL = OURS + 'quiz_ask', MADE = OURS + 'voyage_create'
@@ -288,7 +288,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
     const read = said => { const { choice, words } = decision.readAnswer(a.options, said); return { choice, words } }
     const settled = a.answer && same(at.all, a.answer.plan, a.current), answer = p && !gone ? { ...read(p.said), state: 'waiting' } : settled ? { choice: a.answer.choice, words: a.answer.words, state: 'recorded', at: a.now.recorded_at, entry: a.now.id, ...whose(a.now) } : undefined
     const z = reply(voyage), stands = z && standing(z), pending = answer?.state === 'waiting', how = settled && !pending && stands, late = z && !pending && stuck(z, stands)
-    const from = (a.approved ?? a.answers.at(-1))?.plan, ok = approves(at.all, sitting.pressed), { early, redone } = unapproved(at.all, a.current.body.steps.filter(s => !ok(s)), sitting.pressed)
+    const from = (a.approved ?? a.answers.at(-1))?.plan, ok = approves(at.all, sitting.pressed), { early, redone, again } = unapproved(at.all, a.current.body.steps.filter(s => !ok(s)), sitting)
     // A step that was dropped and is there again is new to them.
     const left = from ? dropped(at.all, from) : new Set(), back = new Set(a.current.body.steps.map(s => s.id).filter(id => left.has(id)))
     // What an approval would set going first, and the questions the plan was made without.
@@ -299,7 +299,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
     return { covers: a.covers, ...(a.answers.length ? { said: a.answers.length, ...(a.answers.at(-1).words ? { words: a.answers.at(-1).words } : {}) } : {}), ...(first ? { first: { n: n + 1, title: first.title, ...(first.role ? { role: first.role } : {}) } } : {}), ...(undecided.length ? { undecided } : {}), ...(skips.length ? { skipped: skips } : {}), ...(asked ? { asked: true } : {}), ...(!answer && (asked || a.now.caller === OWNER) ? { open: a.current.id } : {}), // What they asked to change can still be approved as it stands: it may only have been a question.
       ...(answer?.state === 'recorded' && answer.choice === CHANGES ? { anyway: a.current.id } : {}), ...(gone ? { refused: true } : {}), ...(p?.state === 'refused' && still(at, a, p) ? { kept: read(p.said) } : {}),
       ...(missed ? { missed: true, ...(read(missed.said).choice === CHANGES ? { unheard: true } : {}) } : {}),
-      ...(answer ? { answer } : {}), ...(from && !same(at.all, from, a.current) ? { from: from.body.steps.filter(s => !back.has(s.id)) } : {}), ...(a.approved ? { revised: true } : {}), ...(early.length ? { begun: early } : {}), ...(redone.length ? { redone: true } : {}),
+      ...(answer ? { answer } : {}), ...(from && !same(at.all, from, a.current) ? { from: stepsOf(from).filter(s => !back.has(s.id)) } : {}), ...(a.approved ? { revised: true } : {}), ...(early.length ? { begun: early } : {}), ...(redone.length ? { redone: true } : {}), ...(again.length ? { again } : {}),
       ...(how ? { told: told(z, how) } : {}), ...(late ? { unsent: true } : {}) }
   }
   // The conversation moved, so what is said of it here may have too.
@@ -364,7 +364,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
     if (i.running || i.error || !all) return shown
     if ((i.name === PLAN || i.name === MADE) && plan) {
       const page = planPage(plan), approval = open && plans(voyage)
-      return { ...shown, plan: { steps: stands(voyage, plan.body.steps), ...(page ? { page } : {}), ...(approval ? { approval } : {}) } }
+      return { ...shown, plan: { steps: stands(voyage, stepsOf(plan)), ...(page ? { page } : {}), ...(approval ? { approval } : {}) } }
     }
     if (i.name !== TOOL || !Array.isArray(i.input.questions)) return shown
     const z = current(voyage), rows = put(i, all, z), said = r => decision.read(r.asked.body).question

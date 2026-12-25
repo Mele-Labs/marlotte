@@ -13,7 +13,7 @@
 //
 // What the owner accepts goes into the project by itself (landing.cjs).
 const { createHash } = require('node:crypto')
-const { named, same } = require('./plan-approval.cjs')
+const { named, same } = require('./plan-approval.cjs'), { said } = require('./plan-lines.cjs')
 const hold = require('./plan-hold.cjs')
 const { cite } = require('./marks.cjs')
 const { named: called } = require('./step-needs.cjs')
@@ -238,7 +238,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   async function message(v, s, m) {
     const { step, returned, from, wants, result, outside } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${name(step.title)}`, '']
     out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.' + (outside ? ' Your last result for it was sent back, but not by the owner.' : ''), '', `Voyage: ${name(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${name(step.id)}`, '',
-      cite('The step', `${line(step.title)}\nDone when: ${line(step.outcome ?? step.title)}`, 'approved'))
+      cite('The step', [line(step.title), 'Done when: ' + line(step.outcome ?? step.title), ...said(step.lines ?? [])].join('\n'), 'approved'), ...(step.lines ? ['Those last lines are promises about this step too. Make each one true, and say in checked how you saw it.'] : []))
     if (wants) out.push('', cite('What the owner wants changed', wants.body.reason, 'owner'))
     const note = all.findLast(x => x.kind === 'handoff' && !all.some(y => y.supersedes === x.id) && who(x.caller) === MATE)
     if (note) out.push('', cite('First mate’s note on the Voyage', note.body.next))

@@ -40,7 +40,7 @@ function rulingsOf(all, pressed) {
   }
   return all.filter(x => x.caller === OWNER && stands(x)).flatMap(x => {
     const made = (asked, more) => [{ key: asked + ':' + x.id, kind: x.kind, at: x.recorded_at, entry: x, over: over(x), ...more }]
-    if (x.kind === 'acceptance') return made(x.body.assignment, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.judgment })
+    if (x.kind === 'acceptance') return made(x.body.assignment, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.judgment, still: { failed: 'marked failed', held: 'on hold' }[plans.at(-1)?.body.steps.find(s => s.id === byId.get(x.body.assignment)?.body.step)?.status] })
     if (x.kind === 'return') return made(x.body.handback, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.reason })
     if (x.kind !== 'decision' || x.body.status !== 'resolved' || !byId.has(x.supersedes)) return []
     // The question they answered is the last one asked. The first of its line may have asked something else.
@@ -58,7 +58,7 @@ const KIND = { acceptance: ['I accepted a result.', 'Step', 'My words'], return:
 // reported, or what was recorded with no press in this app (`own`), stands apart as that.
 function message(r, title, changed, own) {
   const [did, what, mine] = KIND[r.kind]
-  const about = `Voyage: ${line(title)}\n${what}: ${line(r.name)}` + (changed ? `\n\nWhat was reported has changed since. This was accepted:\n${cite('What the crew had reported', changed)}` : '')
+  const about = `Voyage: ${line(title)}\n${what}: ${line(r.name)}` + (changed ? `\n\nWhat was reported has changed since. This was accepted:\n${cite('What the crew had reported', changed)}` : '') + (r.still ? `\n\nThe step is still ${r.still}, so it doesn’t count as accepted yet. If it is finished, mark it done with voyage_step.` : '')
   if (!own) return `This stands on record.\n\n${about}\n\n${cite('What is recorded under the owner’s name', [did, r.words].filter(Boolean).join('\n'), 'unpressed')}`
   return `${did}\n\n${about}` + (r.kind === 'acceptance' && r.words === PLAIN ? '' : `\n\n${mine}:\n${asMine(r.words)}`)
 }

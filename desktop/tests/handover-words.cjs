@@ -54,6 +54,8 @@ test('a result he sent back stays on Results with his words, and its step never 
   // Reworded since, it waits for his word on the new words, and did start with it.
   const from = [{ id: 's1', title: 'Send it', outcome: 'It arrives soon.' }, { id: 's2', title: 'Other', outcome: 'Y' }], asked = more => plain(journalHTML({ ...sent({ status: 'waiting' }), sitting: {}, quiz: { approval: { covers: [], open: 'p', revised: true, from, ...more } } }))
   assert.match(asked({}), /None of this has started\./); assert.match(asked({ redone: true }), /Approve these changes\?/); assert.doesNotMatch(asked({ redone: true }), /None of this has started|Already started/)
+  // One that was started or accepted before is done again, which they are told before they approve it.
+  assert.match(asked({ again: ['Send it'] }), /Once you approve, “Send it” will be done again\./); assert.doesNotMatch(asked({ again: ['Send it'] }), /None of this has started/)
   // Sent back by another program, its row has Start.
   assert.match(page.planHTML ? page.planHTML(sent({ status: 'waiting', hand: { role: 'engineer', state: 'still', start: 'v ve_1 s1' } })) : journalHTML(sent({ status: 'waiting', hand: { role: 'engineer', state: 'still', start: 'v ve_1 s1' } })), /Nobody is working on this\.[\s\S]*data-quiz-press="start"/)
   // Under way again, it is theirs and no longer without anyone.
