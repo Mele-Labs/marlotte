@@ -131,3 +131,16 @@ test('what the crew did, left out as it took in a project where the owner moved 
     assert.deepEqual([w.hand('s1').hand.state, git(project, 'rev-parse', 'main')], ['clash', main])
   }
 })
+test('what one step’s result was left without is not said of the next step, unless that still has the same merge', async () => {
+  const { project, copy } = repo('own later'), g = (...a) => git(copy, ...a), own = async sha => (await without(project, sha)).own
+  put(project, { 'one.js': OLD }); add(project); git(project, 'commit', '-qm', 'One'); g('merge', '-q', 'main')
+  put(copy, { 'one.js': NEW, 'moved.js': OLD, 'extra.js': 'extra\n' }); g('add', '-A'); g('commit', '-qm', 'Crew')
+  git(project, 'mv', 'one.js', 'moved.js'); git(project, 'commit', '-qm', 'His'); g('merge', '-q', '--no-edit', 'main')
+  const one = await keep(copy, project); assert.deepEqual(await own(one), ['one.js'])
+  // Done again, or gone on with, on top of that merge: still said.
+  put(copy, { 'more.js': 'more\n' }); g('add', '-A'); g('commit', '-qm', 'More')
+  assert.deepEqual([await own(await keep(copy, project, [one])), await own(await keep(copy, project))], [['one.js'], ['one.js']])
+  // The next step, begun from the project in the same copy.
+  g('checkout', '-q', '-b', 'second', 'main'); put(copy, { 'b.txt': 'b\n' }); g('add', '-A'); g('commit', '-qm', 'Next')
+  assert.deepEqual(await without(project, await keep(copy, project)), { his: [], own: [] })
+})

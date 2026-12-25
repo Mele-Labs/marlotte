@@ -182,7 +182,9 @@ async function leftOut(dir, sha, tip, files) {
 }
 // The files with a change that Git left out, without a word, as the crew merged the project into its copy or put its commits on it, and
 // that `tree` still lacks: the project's own change, or the crew's. The last places the copy was at count too: a merge can be squashed since.
-async function undid(dir, { own, tree, from, tip }) {
+async function undid(dir, { own, tree, from, tip, others = [] }) {
+  // What another step's result said already isn't this one's, unless this copy still has that merge.
+  const told = new Set(); for (const one of others) for (const path of (await without(dir, one)).own) told.add(path)
   const out = { his: new Set(), own: new Set() }, seen = new Map(), FORM = ['log', '-z', '--format=%x01%H%x01%P%x01%an %ae %at']
   const log = async (...of) => (await git(dir, [...FORM, ...of])).split('\0').map(x => x.replace(/^\n/, '')), lost = ['--diff-merges=separate', '--diff-filter=D', '--name-only', '--no-renames']
   const read = x => { const [, sha, parents, who] = x.split('\x01'); return { sha, parents: parents.split(' ').filter(Boolean), who, files: new Set() } }
@@ -198,7 +200,7 @@ async function undid(dir, { own, tree, from, tip }) {
       for (const [path, { to, side }] of base && by?.size ? [] : quiet) if (!now.has(path) && !by.has(path) && !by.has(to) && (await dropped(dir, a, b, tree, base)).has(path)) {
         // What the project itself has given up since is no loss.
         const change = (await changes(dir, base ?? await git(dir, ['merge-base', a, b]), from)).get(path)
-        if (change && !NONE.test(change.id)) out.his.add(path); else if (!await holds(dir, side ? b : a, tip)) out.own.add(path)
+        if (change && !NONE.test(change.id)) out.his.add(path); else if (!await holds(dir, side ? b : a, tip) && (!told.has(path) || await holds(dir, sha, own))) out.own.add(path)
       }
     }
   }
@@ -274,7 +276,7 @@ async function keep(folder, project, redo = []) {
     const onIt = async one => { const met = await isHere(folder, one) && await git(folder, ['merge-base', await truly(folder, one), tip]).catch(() => undefined); return !!met && holds(folder, met, own) }
     redo = (await Promise.all(redo.map(async one => await onIt(one) ? [one] : []))).flat()
     const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => 'none')
-    const { his, own: mine } = await undid(folder, { own, tree, from, tip }), say = [...[...his].map(path => LEFT + JSON.stringify(path)), ...[...mine].map(path => OWN + JSON.stringify(path))]
+    const { his, own: mine } = await undid(folder, { own, tree, from, tip, others: [...new Set([last, ...older])].filter(one => one && !redo.includes(one)) }), say = [...[...his].map(path => LEFT + JSON.stringify(path)), ...[...mine].map(path => OWN + JSON.stringify(path))]
     const sha = await follow(folder, { branch, redo, say, kept: last ? [...new Set([last, ...older])] : [], own, tree, from, index: join(temporary, 'joined') })
     if (last && !await holds(folder, last, sha)) await git(folder, ['update-ref', `${ref}--${last}`, last])
     // Moved only from where it was read, so two at once can't lose one.
