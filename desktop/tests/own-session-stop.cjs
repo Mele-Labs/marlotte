@@ -3,6 +3,7 @@
 // Engine is in tests/own-role.cjs, and one role waiting for another in tests/native-hosting.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict'), { randomUUID } = require('node:crypto')
 const world = require('./fakes/own-world.cjs'), { real, session, wait } = world
+const { world: quizzes } = require('./fixtures/quiz-world.cjs'), { world: rulings } = require('./fixtures/rulings-world.cjs')
 
 // Holds one start of a crew member at one moment, and gives what lets it go on.
 function hold(me, moment, role = 'first-mate') {
@@ -251,6 +252,10 @@ const CALLERS = [
   ['Send again, on what waited,', true, async x => { await x.crew.write('A step was reported.', undefined, ['report:ve_1'], undefined, 'Marlotte'); await x.until(() => x.items().some(i => i.stuck)); return x.press('again', { id: x.items().find(i => i.stuck).id }) }],
   ['Try again', true, x => x.press('retry')],
   ['an answer of theirs, once it is recorded,', true, x => { x.crew.spoke(); return x.crew.write('The owner answered.', undefined, ['ve_1:ve_2'], undefined, 'Marlotte') }],
+  ['Quiz me', true, x => x.quiz.startQuiz('reminders', true), { quiz: { asked: false } }],
+  ['Please propose a plan', true, x => x.quiz.startPlan('reminders', true), { quiz: { asked: false } }],
+  ['Send on a quiz', true, async x => { for (const i of [0, 1, 2]) await x.answers.answer(i, 0); assert.ok(x.answers.quiz().unsent && x.crew.stopped()); assert.equal(await x.quiz.send('reminders', true), true) }, { quiz: {} }],
+  ['Send on a decision', true, async x => { await x.decided.press('answer', 'Yes'); await x.decided.poll(); const [told] = x.decided.rulings.beside(x.decided.sitting.view(x.decided.view())).told; assert.equal(told.how, 'no'); assert.ok(x.crew.stopped()); assert.equal(await x.decided.rulings.send(told.key, true), true) }, { quiz: { asked: false } }],
   ['Approve', true, x => x.approve(), { role: 'engineer' }],
   ['Approve, with the clock set back since,', true, x => x.approve(new Date(Date.now() - 36e5)), { role: 'engineer' }],
   ['Start on a step', true, async x => { await x.until(() => x.hand()?.state === 'halted'); assert.equal(x.steps.start(x.hand().start), true) }, { role: 'engineer', before: x => x.approve() }],
@@ -262,27 +267,35 @@ const CALLERS = [
   ['looking at the conversation', false, x => x.look()],
   ['a new conversation', false, x => x.press('new')],
   ['the Ship’s folder chosen again', false, x => x.press('project')],
+  ['a result sent back', false, x => x.back(), { role: 'engineer', before: x => x.approve() }],
+  ['working in the project itself', false, x => x.press('place', { value: 'project' })],
+  ['another mode', false, x => x.press('mode', { value: 'plan' })],
+  ['another model', false, x => x.press('model', { value: 'opus' })],
+  ['another effort', false, x => x.press('effort', { value: 'high' }).catch(() => {})],
 ]
-for (const [n, [what, may, act, { role = 'first-mate', before } = {}]] of CALLERS.entries()) test(`after a Stop, ${what} ${may ? 'sets them to work' : 'sets nobody to work'}`, { timeout: 120_000, skip }, async () => {
+for (const [n, [what, may, act, { role = 'first-mate', before, quiz } = {}]] of CALLERS.entries()) test(`after a Stop, ${what} ${may ? 'sets them to work' : 'sets nobody to work'}`, { timeout: 120_000, skip }, async () => {
   // One press ends the turn and two the program. Opened again, there is no program either way.
   for (const [presses, opened] of [[1, false], [2, false], [1, true]]) {
-    const name = `stop-by-${n}-${presses}-${opened}`, { step, approve, connect } = require('./fixtures/one-step.cjs')(), how = `${presses} press${presses > 1 ? 'es' : ''}${opened ? ', opened again' : ''}`
-    let me = await session(name), steps, crew
+    const name = `stop-by-${n}-${presses}-${opened}`, answers = quiz && await quizzes(quiz), decided = quiz && rulings(), { step, approve, back, connect } = require('./fixtures/one-step.cjs')(), how = `${presses} press${presses > 1 ? 'es' : ''}${opened ? ', opened again' : ''}`
+    // With Marlotte's tools, or it couldn't be asked for a quiz.
+    const open = () => session(name, undefined, quiz && (() => ({ mcpServers: { marlotte: { type: 'stdio', command: process.execPath, args: [require('node:path').join(__dirname, 'fakes/page-tools.cjs')] } } })))
+    let me = await open(), steps, crew
     const join = () => {
       me.crew.window = {}; steps = connect(me)
       const given = steps.connect
-      me.s.join({ connect() {}, look() {}, follow() {}, card() {}, given() {} }, undefined, { ...steps, connect: c => { crew = c.member(role); given(c) } })
+      me.s.join(answers?.app.host ?? { connect() {}, look() {}, follow() {}, card() {}, given() {} }, decided?.rulings, { ...steps, connect: c => { crew = c.member(role); given(c) } })
     }
     join()
     const page = () => me.s.page(role), until = async test => { for (let i = 0; i < 200 && !test(); i++) { steps.look(); await wait(25) } assert.ok(test(), `${how}: ${test} ${JSON.stringify(page()).slice(0, 1500)}`) }
-    const x = { press: (action, more) => me.s.act({ role, action, ...more }, {}, true), look: () => me.s.act({ role, action: 'open' }, {}), items: () => page().items, until, approve, hand: () => steps.steps('tides', [{ ...step }])[0].hand, get crew() { return crew }, get steps() { return steps } }
+    const x = { press: (action, more) => me.s.act({ role, action, ...more }, {}, true), look: () => me.s.act({ role, action: 'open' }, {}), items: () => page().items, until, approve, back, answers, decided, quiz: answers?.app.host, hand: () => steps.steps('tides', [{ ...step }])[0].hand, get crew() { return crew }, get steps() { return steps } }
     await me.act('project'); await me.say('Hello'); await me.idle()
     await x.press('send', { text: 'take your time over it' }); await until(() => page().items.some(i => i.writing))
     await before?.(x)
     for (let i = 0; i < presses; i++) await x.press('stop')
     await until(() => page().state === (presses > 1 ? 'off' : 'idle'))
     await me.settled()
-    if (opened) { await me.close(); me = await session(name); join(); await until(() => !page().reading) }
+    if (opened) { await me.close(); me = await open(); join(); await until(() => !page().reading) }
+    require('node:fs').appendFileSync(require('node:path').join(world.home, 'handed'), '')
     const turns = () => world.lines('handed').length, was = [programs(me), turns()]
     assert.ok(crew.stopped(), how)
     await act(x)
@@ -293,6 +306,24 @@ for (const [n, [what, may, act, { role = 'first-mate', before } = {}]] of CALLER
     }
     await me.close()
   }
+})
+
+// The version before kept no Stop, only the cut. So it is written here as that did.
+test('a Stop pressed before the update still holds, and one that is over doesn’t come back', { timeout: 120_000, skip }, async () => {
+  const fs = require('node:fs'), path = require('node:path'), { approve, connect } = require('./fixtures/one-step.cjs')()
+  const older = me => { const file = path.join(me.dir, 'first-mate.own.json'), kept = world.saved(file); assert.ok('stopped' in kept); delete kept.stopped; fs.writeFileSync(file, JSON.stringify(kept)) }
+  let me = await known('stop-older'), crew
+  const open = async () => { me = await session('stop-older'); me.crew.window = {}; const steps = connect(me), given = steps.connect; me.s.join({ connect() {}, look() {}, follow() {}, card() {}, given() {} }, undefined, { ...steps, connect: c => { crew = c.member('first-mate'); given(c) } }); await me.read() }
+  await press(me, 'send', { text: 'take your time over it' }); await me.until('it to write', p => p.items.some(i => i.writing)); await me.act('stop'); await me.until('it to stop', p => p.state === 'idle'); await me.settled(); await me.close()
+  approve(); older(me); await open()
+  assert.deepEqual(crew.stopped(), { after: 1 }, 'and what was approved before doesn’t end it')
+  await look(me); await wait(500); assert.equal(me.page().state, 'off')
+  // Ended with nothing said there, as an answer elsewhere does. The cut is still the last thing in it.
+  crew.spoke(); await me.settled(); await me.close(); await open()
+  assert.equal(crew.stopped(), undefined); await me.close()
+  // The older version, and they had written to it since.
+  await open(); await me.say('Go on'); await me.idle(); await me.settled(); await me.close(); older(me); await open()
+  assert.equal(crew.stopped(), undefined); await me.close()
 })
 
 test('a Stop the disk doesn’t take ends the program all the same, is answered soon, and says so once', { timeout: 60_000, skip }, async () => {
@@ -307,7 +338,10 @@ test('a Stop the disk doesn’t take ends the program all the same, is answered 
       await me.until('it to end', p => p.state === 'off')
       const off = Date.now() - from, [out, ms] = await answer
       assert.deepEqual(out, { ok: true }); assert.ok(off < 2000, `it ended after ${off} ms`); assert.ok(ms < 5000, `the press was answered after ${ms} ms`)
-      assert.equal(me.order().filter(i => i.event === 'stop-unsaved').length, 1, how)
+      const said = () => me.order().filter(i => /unsaved$/.test(i.event)).map(i => i.event)
+      assert.deepEqual(said(), ['stop-unsaved'], how)
+      // Carried on with the disk still full, what that means for the conversation is said after all.
+      if (how === 'throws') { go.resolve(); world.hooks.beforeSaved = file => { if (/first-mate\.own\.json$/.test(file)) throw Error('no space left') }; void press(me, 'send', { text: 'Go on' }); await me.until('the other line', () => said().length > 1); assert.deepEqual(said(), ['stop-unsaved', 'unsaved']) }
     } finally { world.hooks.beforeSaved = undefined; go.resolve() }
     await me.close()
   }

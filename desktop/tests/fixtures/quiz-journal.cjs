@@ -97,7 +97,7 @@ function conversation(host, { takes = true, asks = true, kept = {} } = {}) {
     if (m) { gone(m); hears(m.text, m.about, m.keys) } else for (const k of same(key)) t.kept[k] = 'sent'
     return true
   }
-  host.connect({ asks: () => t.asks, thread: () => t.thread, carries: i => i.keys ?? [], waiting: () => t.asking, working: () => !!t.working, changed() {}, load() {}, lost: () => !!t.lost, stopped: () => t.stopped,
+  host.connect({ asks: () => t.asks, thread: () => t.thread, carries: i => i.keys ?? [], waiting: () => t.asking, working: () => !!t.working, changed() {}, load() {}, lost: () => !!t.lost, stopped: () => t.stopped, spoke() { t.stopped = undefined },
     withdraw: key => {
       const m = t.left.find(m => m.keys.includes(key))
       if (t.kept[key] === 'unsure') return false

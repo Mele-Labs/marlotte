@@ -264,16 +264,18 @@ test('a step nobody has is asked of him after half a minute, counted from the re
   // They hold it, and the message to First mate doesn't go, though it is tried once more.
   const held = world(); held.approve(); await held.go(); held.crew['first-mate'].takes = 'not-sent'; held.mark('s1', 'running'); held.mark('s1', 'held', ENGINEER, 'tides', 'Which phone?'); held.crew.engineer.state = 'idle'
   await until(held, [['unheard', 'first-mate', 'Send the reminder', undefined]])
+  assert.equal(held.h.asking()[0].halted, undefined)
   assert.deepEqual([held.told('first-mate').length, held.crew['first-mate'].again.length], [1, 2], 'once more, each time the app opens')
 })
 test('news for a First mate he stopped waits, Home says so, and once he has written it goes once', async () => {
-  const { words } = require('../step-needs.cjs'), heard = w => w.told('first-mate').length, asks = w => w.asks().map(a => a[0])
+  const { stepNeeds } = require('../step-needs.cjs'), heard = w => w.told('first-mate').length, asks = w => w.asks().map(a => a[0])
   for (const news of ['held', 'reported']) for (const again of [false, true]) {
     const w = world(), mate = w.crew['first-mate']; w.approve(); await w.go(); w.mark('s1', 'running'); mate.stopped = { after: w.presses }
     if (news === 'held') w.mark('s1', 'held', ENGINEER, 'tides', 'Which phone?'); else w.report()
     w.crew.engineer.state = 'idle'; if (again) w.start(); await w.go(); await w.go()
-    assert.deepEqual([heard(w), mate.again, asks(w)], [0, [], ['unheard']], news)
-    assert.match(words(w.h.asking()[0], '“x”'), news === 'held' ? /hasn’t heard that “x” is on hold/ : /hasn’t heard that “x” was reported/)
+    // A reported step has its review there already, and his answer to that ends the Stop.
+    assert.deepEqual([heard(w), mate.again, asks(w)], [0, [], news === 'held' ? ['unheard'] : []], news)
+    if (news === 'held') { const [need] = stepNeeds(w.h.asking(), [], () => 'Tides'); assert.deepEqual([need.title, need.more], ['First mate hasn’t heard that “Send the reminder” is on hold', 'You stopped First mate. Write to it to carry on.']) }
     mate.stopped = undefined; await w.go(); await w.go()
     assert.deepEqual([heard(w), asks(w)], [1, []], news)
   }

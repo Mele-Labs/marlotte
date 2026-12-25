@@ -8,7 +8,7 @@ const WORDS = {
   'no-start': (a, who, what) => `${who} couldn’t be started on ${what}`,
   halted: (a, who, what) => `You stopped ${who} before ${what}`,
   nobody: (a, who, what) => `Nobody has started ${what}`,
-  unheard: (a, who, what) => `First mate hasn’t heard that ${what} ${a.reported ? 'was reported' : a.bare ? 'has no result' : a.failed ? 'failed' : 'is on hold'}`,
+  unheard: (a, who, what) => `First mate hasn’t heard that ${what} ${a.bare ? 'has no result' : a.failed ? 'failed' : 'is on hold'}`,
   apart: (a, who, what) => ['rewritten', 'reverted'].includes(a.apart?.why) ? `Marlotte can’t tell whether ${what} is still in the project` : a.apart?.why === 'half' || !a.title ? `${a.title ? what : 'a merge'} is only partly in the project` : `${what} isn’t in the project${a.apart?.why === 'unsure' ? '' : ' yet'}`,
   clash: (a, who, what) => `${what} clashes with the project, and First mate hasn’t settled it`,
   still: (a, who, what) => a.bare ? `${what} was marked done with no result` : `Nobody is working on ${what}`,
@@ -32,7 +32,7 @@ function stepNeeds(asking, talks, voyage) {
   const mine = steps.map(a => {
     const talk = talks.find(n => on(n) === a), limit = talk?.kind === 'limit', id = `still:${a.voyage ?? ''}:${a.entry}`
     return { id, key: id, title: a.name, said: words(a, 'a step'), kind: 'step', ...(a.voyage ? { voyage: a.voyage, name: voyage(a.voyage) } : {}), at: a.at ?? talk?.at,
-      stuck: STUCK.includes(a.kind) && !limit && !a.busy && !a.cut ? [person(a.of)] : [], ...(limit ? { more: talk.why, ...(talk.count === 0 ? { count: 0 } : {}), ...(talk.until ? { until: talk.until } : {}) } : {}), ask: a }
+      stuck: STUCK.includes(a.kind) && !limit && !a.busy && !a.cut ? [person(a.of)] : [], ...(limit ? { more: talk.why, ...(talk.count === 0 ? { count: 0 } : {}), ...(talk.until ? { until: talk.until } : {}) } : a.halted ? { more: 'You stopped First mate. Write to it to carry on.' } : {}), ask: a }
   })
   return [...talks.filter(n => !on(n)).map(({ keys, why, ...n }) => n), ...mine]
 }
