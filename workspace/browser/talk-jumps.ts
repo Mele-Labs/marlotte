@@ -37,8 +37,12 @@ function sliding(move: (by: number) => void) {
 // The row lies over what scrolls and isn't in it, so a wheel or a finger on it is passed on.
 function over(row: HTMLElement, scroller: HTMLElement) {
   row.addEventListener('wheel', event => {
-    if (!event.ctrlKey) scroller.scrollTop += event.deltaY * [1, 16, scroller.clientHeight][event.deltaMode]!
-  }, { passive: true })
+    if (event.ctrlKey) return
+    const was = scroller.scrollTop
+    scroller.scrollTop += event.deltaY * [1, 16, scroller.clientHeight][event.deltaMode]!
+    // The page around it, as Home has, moves only once this can't.
+    if (scroller.scrollTop !== was) event.preventDefault()
+  }, { passive: false })
   let y = 0
   row.addEventListener('touchstart', event => { y = event.touches[0]!.clientY }, { passive: true })
   row.addEventListener('touchmove', event => {

@@ -148,10 +148,11 @@ async function presses(browser) {
       const on = await page.evaluate(() => window.__on)
       check(`${where}: a press beside the button goes nowhere, nor to ${act}, which is hidden under it`, Math.abs(under.y - middle) <= 2 && await below.isVisible() && await s.top() === was && on.length > 0 && on.every(x => x === 'none'), [under, middle, was, await s.top(), on])
     }
-    const was = await s.top(); await page.mouse.move(row.x + 40, middle); await s.wheel(-90); const wheeled = await s.top()
+    const around = () => s.scroller.evaluate(x => { let sum = 0; while ((x = x.parentElement)) sum += x.scrollTop; return sum })
+    const was = await s.top(), still = await around(); await page.mouse.move(row.x + 40, middle); await s.wheel(-90); const wheeled = await s.top()
     const cdp = await s.context.newCDPSession(page), touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: row.x + 40, y }] })
     await touch('touchStart', middle); for (let i = 1; i <= 6; i++) { await touch('touchMove', middle + i * 15); await page.waitForTimeout(20) } await touch('touchEnd'); await page.waitForTimeout(200)
-    const dragged = await s.top(); check(`${where}: a wheel and a finger on the strip scroll the conversation`, was - wheeled === 90 && Math.abs(wheeled - dragged - 90) <= 20, [was, wheeled, dragged])
+    const dragged = await s.top(); check(`${where}: a wheel and a finger on the strip scroll the conversation, and not the page around it`, await around() === still && was - wheeled === 90 && Math.abs(wheeled - dragged - 90) <= 20, [was, wheeled, dragged, still, await around()])
     await s.context.close()
   })
   await part('one quick press too many', async () => {
