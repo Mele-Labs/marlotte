@@ -115,6 +115,6 @@ printf '%s\n' '{"scope":"ship","role":"ux-principal","session":"example-ux","pro
   "$C" call "$S" "$S/tickets/owner" crew.set
 ```
 
-Append `--crew "$C" "$S"` to the offline operator desktop source stage or the hidden check-operator-desktop command with its usual arguments. The host pins the executable and store identity and reads the observer view separately from the Voyage. It samples presence about every 15 seconds, so resolve the current revision in the Engine before sending. Never pass the owner ticket to the renderer.
+Append `--crew "$C" "$S"` to the offline operator desktop source stage with its usual arguments. The host pins the executable and store identity and reads the observer view separately from the Voyage. It samples presence about every 15 seconds, so resolve the current revision in the Engine before sending. Never pass the owner ticket to the renderer.
 
 Review both interfaces, the default build's lack of crew operations, interrupted or overlapping writes, and the original receipts. This pilot trusts the same macOS user. File permissions and actor tickets reduce accidents but cannot isolate mutually hostile processes under that user. A provider label is a declaration, not authenticated provider execution. No live accounts, network delivery, installation, production migration, supervisor takeover or cross-device discovery are implied.

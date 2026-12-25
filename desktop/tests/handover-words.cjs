@@ -4,7 +4,7 @@ const { test, after } = require('node:test'), assert = require('node:assert/stri
 const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
 const out = fs.mkdtempSync(join(tmpdir(), 'handover-words-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
-execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/own-cards.ts', 'workspace/application/attention.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/journal.ts', 'workspace/components/own-cards.ts', 'workspace/components/own-said.ts', 'workspace/application/attention.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
 const { named, KINDS } = require('../step-needs.cjs'), { today } = require('../attention.cjs'), { attention } = require(join(out, 'application/attention.js'))
 const page = require(join(out, 'components/journal.js')), { ownCardHTML } = require(join(out, 'components/own-cards.js'))
 // As the app draws them: what waits is read from the one list, which is made of the same journal.
@@ -62,11 +62,12 @@ test('a step that stands still says why and needs the owner, and one that goes o
     [{ state: 'apart', status: 'done', placed: false, why: 'gone', leave: 've_1' }, /can’t find the accepted work any more/, true],
     [{ state: 'apart', status: 'done', placed: false, there: 've_1', bring: 've_1', leave: 've_1', why: 'rewritten', branch: 'main' }, /Marlotte can’t tell whether the work is still there\. main no longer has its merge in its history, as after a rebase or a squash\. It’s there ?Put it in ?Leave it out/, true],
     [{ state: 'there', status: 'done', placed: false, bring: 've_1' }, /You said the work is in the project\. Put it in/, false],
-    [{ state: 'apart', status: 'done', placed: false, there: 've_1', leave: 've_1', why: 'reverted', branch: 'main' }, /Marlotte can’t tell whether the work is still there\. The merge that brought this in was reverted\. It’s there ?Leave it out/, true],
+    [{ state: 'apart', status: 'done', placed: false, there: 've_1', leave: 've_1', why: 'reverted', branch: 'main', discuss: 'Is it there?' }, /Marlotte can’t tell whether the work is still there\. The merge that brought this in was reverted\. It’s there ?Discuss with First mate ?Leave it out/, true],
     [{ state: 'taken', status: 'done', placed: false, branch: 'main', bring: 've_1' }, /taken out since\. Put it in/, false],
+    [{ state: 'taken', status: 'done', placed: false, branch: 'main', discuss: 'Can you bring it back?' }, /taken out since\. Discuss with First mate/, false],
     [{ state: 'left', status: 'done', placed: false, bring: 've_1' }, /You said to leave this out\. Put it in/, false],
     [{ state: 'taken', status: 'done', placed: false, branch: 'main' }, /The work was in main, and has been taken out since\./, false],
-    [{ state: 'accepted', status: 'done', placed: true, branch: 'main', also: ['“Send the reminder”'] }, /on main\. This also put in “Send the reminder”\./, false],
+    [{ state: 'accepted', status: 'done', placed: true, branch: 'main', also: ['“Send the reminder”'] }, /on main\. Merging it also brought in “Send the reminder”\./, false],
     [{ state: 'accepted', status: 'done', placed: true, branch: 'main', skipped: '.husky/post-merge' }, /on main\. Git’s post-merge hook wasn’t run: \.husky\/post-merge/, false],
     [{ state: 'coming', status: 'done', placed: false }, /Marlotte is putting the work into the project\./, false],
     [{ state: 'under', status: 'done', placed: false, of: ['“Old”'] }, /once you’ve accepted “Old” too\./, false],
@@ -171,4 +172,9 @@ test('accepted work of a step the plan dropped has a place on the Voyage, with i
   const html = journalHTML({ ...view({}), dropped: [{ id: 's9', title: 'Pick <b>sounds</b>', hand: { role: 'engineer', state: 'left', bring: 've_9' } }] })
   assert.match(plain(html), /No longer in the plan Pick &lt;b&gt;sounds&lt;\/b&gt; You said to leave this out\. Put it in/)
   assert.match(html, /data-quiz-press="bring" data-quiz-on="ve_9"/)
+})
+
+test('what Discuss puts in the box replaces the app’s own start of a Voyage, and never his words', () => {
+  const { boxWith } = require(join(out, 'components/own-said.js'))
+  for (const [was, now] of [['', 'Back?'], ['New Voyage: ', 'Back?'], ['New Voyage in Harbor: ', 'Back?'], ['New Voyage: tides', 'Back?\nNew Voyage: tides'], ['Mine', 'Back?\nMine'], ['Back? Mine', 'Back? Mine']]) assert.equal(boxWith('Back?', was), now, was)
 })

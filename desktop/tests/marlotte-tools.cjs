@@ -67,6 +67,22 @@ async function owner(op, input, v = 1) {
   return reply.result
 }
 
+// Refusals record nothing.
+async function refuses(fm, entries, voyage) {
+  const count = (await entries(voyage)).length
+  await fm.refused('voyage_step', { voyage, step: 's9', state: 'done' }, /no step s9/)
+  await fm.refused('voyage_step', { voyage, step: 's1', state: 'finished' }, /must be one of/)
+  await fm.refused('voyage_plan', { voyage, steps: [{ id: 's8', title: 'A', outcome: 'B', needs: ['s7'] }] }, /No step has the id s7/)
+  await fm.refused('voyage_brief', { voyage, brief: 'x'.repeat(5000) }, /4096/)
+  await fm.refused('voyage_read', { voyage: 'nowhere' }, /nowhere/)
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: [{ choice: 'Yes', about: 'One' }, { choice: ' yes', about: 'Two' }] }] }, /both “yes”/)
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Which?', recommended: 'C', choices: [{ choice: 'A' }, { choice: 'B' }] }] }, /isn’t one of its choices/)
+  // Bytes, not letters: 400 of these are 1200.
+  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Fits?', choices: [{ choice: 'A' }, { choice: 'B' }] }, { question: 'Long?', choices: [{ choice: 'A', about: '\u20ac'.repeat(400) }, { choice: 'B' }] }] }, /“A” of “Long\?” is 1202 bytes.*at most 1024/)
+  assert.equal((await fm.rpc('tools/call', { name: 'nothing', arguments: {} })).error.code, -32602)
+  assert.equal((await entries(voyage)).length, count)
+}
+
 test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   t.after(async () => { for (const p of [app, engine]) if (p && gone(p)) { p.kill('SIGKILL'); await gone(p) } })
   engine = spawn(fleetd, { env, stdio: 'ignore' })
@@ -187,8 +203,11 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.click('[data-quiz-group] button')
   await heading(questions[2].question)
   await me.click('[data-quiz-choice]:nth-of-type(2)')
+  // On a busy Mac the press lands late, and takes the keyboard back from the box.
+  await me.until(`document.querySelectorAll('[data-quiz-choice] input')[1].checked`, 'the choice to be chosen')
   await me.evaluate(`document.querySelector('[data-quiz-form] textarea').focus()`)
   await me.run('type', 'Not at night')
+  assert.equal(await me.evaluate(`document.querySelector('[data-quiz-form] textarea').value`), 'Not at night')
   await me.click('[data-quiz-answer]')
   for (const end = Date.now() + 10_000; !(await entries(voyage)).some(x => x.supersedes === when.id);) { assert.ok(Date.now() < end, 'the skipped one answered'); await wait(100) }
   const answers = await fm.use('quiz_answers', { voyage })
@@ -208,20 +227,8 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const end = await fm.use('voyage_read', { voyage })
   assert.deepEqual(end.work, [{ step: 's1', with: 'first-mate', result: 'Reminders arrive on the lock screen.', accepted: false }])
 
-  // Refusals record nothing.
-  const count = (await entries(voyage)).length
-  await fm.refused('voyage_step', { voyage, step: 's9', state: 'done' }, /no step s9/)
-  await fm.refused('voyage_step', { voyage, step: 's1', state: 'finished' }, /must be one of/)
-  await fm.refused('voyage_plan', { voyage, steps: [{ id: 's8', title: 'A', outcome: 'B', needs: ['s7'] }] }, /No step has the id s7/)
-  await fm.refused('voyage_brief', { voyage, brief: 'x'.repeat(5000) }, /4096/)
-  await fm.refused('voyage_read', { voyage: 'nowhere' }, /nowhere/)
-  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Same?', choices: [{ choice: 'Yes', about: 'One' }, { choice: ' yes', about: 'Two' }] }] }, /both “yes”/)
-  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Which?', recommended: 'C', choices: [{ choice: 'A' }, { choice: 'B' }] }] }, /isn’t one of its choices/)
-  // Bytes, not letters: 400 of these are 1200.
-  await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Fits?', choices: [{ choice: 'A' }, { choice: 'B' }] }, { question: 'Long?', choices: [{ choice: 'A', about: '\u20ac'.repeat(400) }, { choice: 'B' }] }] }, /“A” of “Long\?” is 1202 bytes.*at most 1024/)
-  assert.equal((await fm.rpc('tools/call', { name: 'nothing', arguments: {} })).error.code, -32602)
+  await refuses(fm, entries, voyage)
   const all = await entries(voyage)
-  assert.equal(all.length, count)
   // Every act of a tool is First mate's, and only the owner's own answers are the owner's.
   assert.deepEqual(new Set(all.filter(x => x.kind !== 'decision').map(x => x.caller)), new Set(['agent:first-mate@marlotte']))
   assert.deepEqual(new Set(all.filter(x => x.kind === 'decision').map(x => x.body.status + ' ' + x.caller)), new Set(['requested agent:first-mate@marlotte', 'resolved person:owner']))

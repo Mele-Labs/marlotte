@@ -468,6 +468,8 @@ async function next() {
     } else keep({ type: 'user', uuid: m.uuid, message: m.message })
     say({ ...row({ type: 'user', message: m.message, parent_tool_use_id: null, isReplay: true }), uuid: m.uuid })
     if (m.message.content === '/context') say(row({ type: 'result', subtype: 'success', is_error: false, result: '', usage: {} }))
+    // Begun on, and killed before it has named its session.
+    else if (fs.existsSync(join(process.env.HOME, 'unnamed'))) return
     else await turn(m.message.content)
   }
   running = false

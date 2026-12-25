@@ -57,7 +57,7 @@ APP_WRITES = {
     "desktop/package.mjs": (2, "builds the app"),
     **{f"desktop/{name}.cjs": (count, "Earlier") for name, count in {
         "agent-custody": 2, "assignment": 1, "attended": 2, "build": 2, "crew-host": 4, "crew-review": 1,
-        "crew-supervisor": 2, "dialogue-outbox": 1, "inspection": 2, "opening-store": 3, "operator": 1,
+        "crew-supervisor": 2, "inspection": 2, "opening-store": 3, "operator": 1,
         "pilot-change": 3, "pilot-evidence": 1, "pilot-suite-history": 1, "profile": 2, "review-broker": 1,
         "review-recovery": 2, "sitting": 1, "voyage-evidence": 1}.items()},
 }

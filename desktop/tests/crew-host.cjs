@@ -488,7 +488,7 @@ test('the package carries every module the crew app requires', () => {
   }
   // Every stage that turns the status on carries its module, and none of them hosts a crew.
   const status = pkg.split(/\} else if /).filter(x => /journal\.statusShip ?= ?/.test(x))
-  assert.equal(status.length, 2)
+  assert.equal(status.length, 1)
   for (const stage of status) assert.ok(stage.includes('assert(!CREW_CLAUDE') && stage.includes("'crew-enrollment-status"))
   for (const name of seen) assert.ok(packed.has(name), `${name} is required by the crew app but not packaged`)
   assert.ok(seen.has('crew-host.cjs') && seen.has('crew-supervisor.cjs') && seen.has('claude-connector.cjs'))

@@ -7,6 +7,7 @@ import { among, failures, plain, spells, type Part, type Spell } from '../compon
 import { workOn, working, type Work } from '../components/waits'
 import { broke, chores, type OwnItem, type OwnPage, type OwnTool } from '../components/own-session'
 import { calm, patch, shipCard, slides } from './ship-card'
+import { carry } from './settles'
 
 // What the conversation lends to it. `watched` is whether a card says what is being done, `heard` the session's last word,
 // `above` the line one is part of, `edge` where its view begins and ends, and `letGo` and `follow` whether it moves with
@@ -111,9 +112,10 @@ function drawnWork(d: Lent) {
     reading: () => reading(d),
     // To its end. Too low for all of the work being done, it is what it does now that shows, and the count that is left out.
     toEnd() {
-      scroller.scrollTop = scroller.scrollHeight
-      const id = this.now(), scene = id && !opened.has(id) && rows.get(id)?.querySelector(':scope > [data-ship-scene]'), over = scene ? d.edge().top - 8 - scene.getBoundingClientRect().top : 0
-      if (over > 0 && !el.querySelector('[data-own-work]')!.firstChild) scroller.scrollTop -= over
+      const id = this.now(), scene = id && !opened.has(id) && rows.get(id)?.querySelector(':scope > [data-ship-scene]'), end = scroller.scrollHeight - scroller.clientHeight
+      // How far over its view the work would begin at the end. Gone to in one step: two would count as moving each time.
+      const over = scene ? d.edge().top - 8 - (scene.getBoundingClientRect().top - end + scroller.scrollTop) : 0
+      carry(scroller, over > 0 && !el.querySelector('[data-own-work]')!.firstChild ? end - over : scroller.scrollHeight)
     },
     // For over the box: the conversation has what it is doing, among what it did.
     without(w: Work | undefined) {

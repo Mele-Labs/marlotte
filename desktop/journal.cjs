@@ -605,24 +605,6 @@ async function open(pkg, handle, broadcast, options = {}) {
       /^\/private\/tmp\/d21-crew-[\w-]+\/home$/.test(cfg.home) && cfg.repo === join(cfg.home,'..','repo'))
     require('./crew-state.cjs').verify({...cfg.pilot,home:cfg.home,repo:cfg.repo})
   }
-  // Trusted main only, explicit opt-in: local messaging with roles already
-  // bound outside this app. Only the status stage, only its pinned Voyage.
-  // This storage is never an enrollment: no assignment, Sitting or pilot.
-  let external
-  if (options.externalDialogue !== undefined) {
-    const given = options.externalDialogue
-    need(given !== null && typeof given === 'object' && !Array.isArray(given))
-    external = Object.freeze({...given})
-    need(cfg.statusShip && cfg.voyage && cfg.repo && !enrollment && !source && !cfg.state && !cfg.visuals &&
-      external.home === cfg.home && external.ship === cfg.statusShip && external.repo === cfg.repo &&
-      typeof external.crewStorageId === 'string' && external.crewStorageId)
-    require('./crew-state.cjs').verify(external)
-  }
-  const externalStorage = (ship,crewStorageId,voyage) => {
-    if (!external || ship !== external.ship || crewStorageId !== external.crewStorageId ||
-        voyage !== cfg.voyage || cfg.home !== external.home) return false
-    try { require('./crew-state.cjs').verify(external); return true } catch { return false }
-  }
   const proof = cfg.pilot && options.evidence?.(cfg)
   const check = checker(cfg.repo)
   check.opener = require('./evidence-files.cjs').open(cfg.repo, options.openPath)
@@ -679,7 +661,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   const rulings = Sitting && require('./rulings.cjs').open({ pressed: sitting.pressed, saw: sitting.saw, told: entry => sitting.told(entry), blank: sitting.blank, changed: () => { if (!closed) broadcast('voyage-changed') },
     now: () => view?.state === 'ready' && view.voyage.status === 'open' ? { slug: view.voyage.slug, title: view.voyage.title, all: journals.get(view.steps) } : undefined,
     read: async voyage => { need(!closed); const { all, partial } = await entries(cfg, voyage); return partial ? undefined : all } })
-  const handover = rulings && require('./handover.cjs').open({ ...sitting.lets, every: rulings.every, closed: rulings.closed, unread: rulings.unread, row: rulings.row, read: rulings.read, pressed: sitting.pressed, saw: sitting.saw, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
+  const handover = rulings && require('./handover.cjs').open({ ...sitting.lets, every: rulings.every, closed: rulings.closed, unread: rulings.unread, row: rulings.row, read: rulings.read, pressed: sitting.pressed, saw: sitting.saw, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), mayMerge: () => view?.state === 'ready' && !view.lost, changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
   // Reads those that are new here or changed, one at a time and never in the way of the one on screen. The ones
   // the conversation names go first, open or not. One that couldn't be read waits for the next recheck.
   let looking = false
@@ -1251,17 +1233,6 @@ async function open(pkg, handle, broadcast, options = {}) {
         return rows[index].choice
       } finally { choosing=undefined }
     },
-    // A messaging-only thread belongs to a particular Engine, Ship and
-    // Voyage. A current work key alone cannot select a thread or confer access.
-    dialogueKey: workKey,
-    async pinDialogue({ship,home,crewStorageId,voyage,workKey:key}) {
-      // Storage last: the external alternative rereads its directories on every call.
-      const current = () => typeof ship === 'string' && !!ship && !!crewStorageId && cfg.home === home &&
-        view?.voyage?.slug === voyage && typeof key === 'string' && matchesWork(key) &&
-        (cfg.crew ? cfg.crew.ship === ship && cfg.crew.crewStorageId === crewStorageId
-          : externalStorage(ship,crewStorageId,voyage))
-      if (current() && await refresh(true) && current()) return current
-    },
     async pinMessage(key) {
       const current = () => typeof key === 'string' && matchesWork(key)
       if (current() && await refresh(true) && current()) return current
@@ -1281,8 +1252,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     // Where the crew works, so the files kept with a result (work.cjs) can be read.
     joinWork(projects) { check.work = require('./work.cjs').reader(projects); void refresh(true) },
     // Pending journal work finished, the journal still open: a quit can be cancelled.
-    idle: () => sitting?.idle(),
-    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
+    idle: () => sitting?.idle(), merging: () => !!handover?.merging(), // no update while accepted work is being put into the project
+    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await Promise.all([sitting?.idle(), handover?.close()]) },
   }
 }
 

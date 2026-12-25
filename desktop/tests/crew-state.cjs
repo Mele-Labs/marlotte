@@ -543,66 +543,6 @@ test('expiry while comparing and a lost result do not grant twice or report succ
   assert.match(uncertain.shown.at(-1).message,/uncertain.*Check role decisions/)
 })
 
-test('owner draft survives slot changes but cannot be claimed by another assignment', t => {
-  const { config, options } = fixture(t)
-  const { dialogueOutbox } = require('../dialogue-outbox.cjs')
-  const base = {ship:'demo',voyage:'review',peer:'engineer',binding:'first',epoch:1,workKey:'work'}
-  const first = dialogueOutbox(config,base)
-  const saved = first.reserve('thread','Question')
-  const reopened = {...options,...stage(options)}
-  const next = dialogueOutbox(reopened,base)
-  assert.equal(next.openKey,first.openKey)
-  assert.deepEqual(next.load('thread'),saved)
-  assert.throws(() => next.reserve('thread','Other'))
-  assert.throws(() => next.load('another'))
-  for (const change of [{voyage:'other'},{peer:'mate'},{binding:'new'},{epoch:2},{workKey:'other'}]) {
-    const other = dialogueOutbox(reopened,{...base,...change})
-    assert.notEqual(other.openKey,next.openKey)
-    assert.equal(other.load('thread'),undefined)
-  }
-  next.settle('thread',saved)
-  const newer = first.reserve('thread','Next')
-  assert.throws(() => next.settle('thread',saved))
-  assert.deepEqual(first.load('thread'),newer)
-})
-
-test('owner draft refuses changed, public and aliased files', t => {
-  const {config,hostDir} = fixture(t)
-  const outbox = require('../dialogue-outbox.cjs').dialogueOutbox(config,
-    {ship:'demo',voyage:'review',peer:'engineer',binding:'first',epoch:1,workKey:'work'})
-  assert.throws(() => outbox.reserve('thread','x'.repeat(4097)))
-  const saved = outbox.reserve('thread','Private')
-  const file = join(hostDir,fs.readdirSync(hostDir).find(n=>n.startsWith('owner-message-')),saved.key)
-  fs.chmodSync(file,0o644)
-  assert.throws(() => outbox.load('thread'))
-  fs.chmodSync(file,0o600)
-  fs.linkSync(file,file+'.link')
-  assert.throws(() => outbox.load('thread'))
-  fs.unlinkSync(file+'.link')
-  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('Private','Changed'))
-  assert.throws(() => outbox.load('thread'))
-  assert.throws(() => outbox.reserve('thread','Replacement'))
-})
-
-test('role history survives a new holder but the unsent outbox stays behind', t => {
-  const {config} = fixture(t)
-  const {dialogueOutbox} = require('../dialogue-outbox.cjs')
-  const base = {ship:'demo',voyage:'review',peer:'engineer',binding:'first',epoch:1,workKey:'work',roleHistory:true}
-  const box = patch => dialogueOutbox(config,{...base,...patch})
-  const first = box({})
-  const saved = first.reserve('thread','Private draft')
-  for (const patch of [{epoch:2},{binding:'second'},{binding:'second',epoch:2}]) {
-    assert.equal(box(patch).openKey,first.openKey)
-    assert.equal(box(patch).load('thread'),undefined)
-  }
-  for (const patch of [{voyage:'other'},{peer:'mate'},{workKey:'other'},{roleHistory:false}]) {
-    assert.notEqual(box(patch).openKey,first.openKey)
-    assert.equal(box(patch).load('thread'),undefined)
-  }
-  assert.throws(()=>box({roleHistory:'true'}))
-  assert.deepEqual(box({}).load('thread'),saved)
-})
-
 test('a press made in one build is known to the next, by its own key and words, and nothing else is', async t => {
   const { journal } = require('./fixtures/quiz-journal.cjs')
   const dir = fs.realpathSync(fs.mkdtempSync(join(require('node:os').tmpdir(), 'crew-press-')))

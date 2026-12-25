@@ -1,3 +1,4 @@
+import { lastPressed } from './going'
 import { loading } from '../components/lamp'
 import {
   insertBlock,
@@ -297,7 +298,7 @@ const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
 
 // The owner's Pages in the main area: the list, and one Page being written. `leaving`
 // puts the page shown away, or refuses.
-export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]> }, leaving: () => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string, mate?: { can(): boolean; discuss(about: OwnOpen): void; more?(line: HTMLElement): MenuItem[]; comments?(): boolean; comment?(line: HTMLElement, passage: Passage, save: NonNullable<OwnOpen['save']>): void }) {
+export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(): { slug: string; title: string }[]; open(slug: string): boolean; planOf(page: string): Promise<string[]>; gone(): () => boolean }, leaving: (wanted: () => boolean) => Promise<boolean>, heard: (pages: ListedPage[]) => void, where?: (place: PagePlace) => string, mate?: { can(): boolean; discuss(about: OwnOpen): void; more?(line: HTMLElement): MenuItem[]; comments?(): boolean; comment?(line: HTMLElement, passage: Passage, save: NonNullable<OwnOpen['save']>): void }) {
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const main = get('main'), home = get('.private'), path = get('.current')
   const others = [get('.private'), get('.page'), ...root.querySelectorAll<HTMLElement>('section.journey, section.crew')]
@@ -355,6 +356,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   let back: Back | undefined
   let list: PageList | undefined
   let asked = 0, turn = 0
+  const { pressed, elsewhere } = lastPressed(voyages.gone)
   let refreshStatus = () => {}
   // Who saved each version that met a draft. The version itself doesn't say, so it is asked for once.
   const writers = new Map<string, string | undefined>()
@@ -1146,9 +1148,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     void now(w)
   }
   // Shows this pane, or false when the page shown must stay or something newer was opened.
-  async function enter() {
+  async function enter(wanted = pressed()) {
     const mine = ++turn
-    if (!(await leaving()) || mine !== turn) return false
+    if (!(await leaving(() => mine === turn && wanted())) || mine !== turn) return false
     putAway()
     beneath = undefined
     delete pane.dataset.under
@@ -1297,13 +1299,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       }
     }
   }
-  async function openDraft(id: string, from?: Back): Promise<void> {
-    const mine = turn
+  async function openDraft(id: string, from?: Back, wanted = pressed()): Promise<void> {
     let held = live.get(id)
     const said = held ? undefined : await port.draft(id).catch(() => ({ state: 'failed' as const }))
     // A row can outlast its draft: one just saved opens as its Page.
-    if (mine === turn && said?.state === 'gone' && made.has(id)) return openPage(made.get(id)!, from)
-    if (mine !== turn || !(await enter())) return
+    if (said?.state === 'gone' && made.has(id) && wanted()) return openPage(made.get(id)!, from, wanted)
+    if (!wanted() || !(await enter(wanted))) return
     back = from
     held ??= live.get(id)
     if (held) {
@@ -1320,17 +1321,15 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     void look()
   }
   // A Page with a draft on this Mac opens that draft, so there is never a second one.
-  async function openPage(page: string, from?: Back) {
+  async function openPage(page: string, from?: Back, wanted = pressed()): Promise<void> {
     const held = [...live.values()].find((w) => w.page === page && w !== shown)
-    if (held) return openDraft(held.id, from)
-    const mine = turn
+    if (held) return openDraft(held.id, from, wanted)
     await keeping
     const now = await port.list().catch(() => undefined)
     const draft = now?.drafts.find((d) => d.page === page)
-    if (mine !== turn) return
-    if (draft) return openDraft(draft.id, from)
+    if (draft || !wanted()) return draft && openDraft(draft.id, from, wanted)
     const said = await port.read(page).catch(() => ({ state: 'unavailable' as const }))
-    if (mine !== turn || !(await enter())) return
+    if (!wanted() || !(await enter(wanted))) return
     back = from
     if (said.state === 'ok') {
       show(recall(writing(said.version)))
@@ -1407,6 +1406,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   })
   function putOff() {
     turn++
+    elsewhere()
     lift()
   }
   // What is under a Voyage goes, and a Page being opened meanwhile still opens.
@@ -1541,7 +1541,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     return about
   }
   return {
-    create, openPage, openDraft, undo, changed, refresh, planned, under,
+    create, openPage: (page: string, from?: Back) => openPage(page, from), openDraft: (id: string, from?: Back) => openDraft(id, from), undo, changed, refresh, planned, under,
     // Puts the caret at a paragraph of the Page on screen, and brings it into view.
     goTo(paragraph: string) {
       const key = shown?.doc.blocks.find((b) => b.id === paragraph)?.key
