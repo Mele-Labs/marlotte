@@ -399,7 +399,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
         }
       }
       w.failed = said?.state !== 'kept' && !w.sending && !w.tidying
-    }
+    } else w.failed = false // Saved since, or on disk as they are.
     if (!dirty(w) && w.filed && !w.sending && !w.failed) tidy(w)
     settled(w)
   }))
