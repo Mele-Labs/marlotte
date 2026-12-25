@@ -176,6 +176,8 @@ test('what a result was made without is said where it is accepted, and First mat
   const said = lacks => plain(journalHTML(view({ lacks, status: 'done' })))
   assert.match(said({ of: ['Pick a sound'], told: true }), /made without your accepted work on “Pick a sound”\. First mate has been told\./)
   assert.doesNotMatch(said({ of: ['Pick a sound'], told: false }), /has been told/)
+  assert.match(said({ lost: true, told: true }), /Part of this result went missing when the project’s newest work was merged in\. First mate has been told\. Wait for its answer before you accept this\./); assert.doesNotMatch(said({ lost: true, told: true }), /made without/)
+  assert.match(said({ of: [], lost: true, told: false }), /made without the newest work in the project\. Part of this result went missing when the project’s newest work was merged in\. Wait for First mate before you accept this\./)
 })
 test('a result leads with its first paragraph, and the rest stands as separate parts', () => {
   const { stepHTML } = require(join(out, 'components/journal.js')), v = view({ status: 'done' })

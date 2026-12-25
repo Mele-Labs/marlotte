@@ -33,7 +33,8 @@ export type Attention = {
   needs: Need[]
   // How each one that has gone ended.
   gone: Record<string, string>
-  voyages: { slug: string; name: string }[]
+  // `unplanned` is an open one whose record is known to have no plan.
+  voyages: { slug: string; name: string; unplanned?: true }[]
   // Voyages that couldn't be read to look for finished work, and whether others are taking long.
   unchecked: string[]
   checking?: boolean
@@ -64,6 +65,7 @@ export const attention = {
   needs: (voyage?: string) => (now?.needs ?? []).filter(n => n.count !== 0 && (voyage === undefined || n.voyage === voyage)),
   // How many things need the owner, in one Voyage or in all.
   count: (voyage?: string) => attention.needs(voyage).reduce((n, x) => n + (x.count ?? 1), 0),
+  unplanned: (voyage?: string) => !!now?.voyages.some(v => v.slug === voyage && v.unplanned),
   // Whether a number can be given as current.
   current: () => !!now?.known && now.on,
   // The same in words, for the sidebar. One that may have changed since isn't a number.

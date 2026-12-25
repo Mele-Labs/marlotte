@@ -21,7 +21,7 @@ async function all(dir, base, kept, tree) {
 // one it took out that is gone. In a file of another name it takes RUN lines together, as many files begin alike, and a new one where
 // it was moved and edited half of what it wrote. Two steps that never saw each other can write a few of the same lines, so `much`
 // says that it is a real share: within one file half of what the step wrote there or RUN lines together, or MANY lines over all files,
-// those taken out with them. `mine` gives the commits that the step's own work is in.
+// those taken out with them, but in a file where it also wrote only those that neither wrote anything for. `mine` gives the commits that the step's own work is in.
 const RUN = 5, MANY = 10
 const WORDS = /[a-z0-9\x80-\xff]/i
 async function shares(dir, base, kept, tree, mine) {
@@ -42,7 +42,8 @@ async function shares(dir, base, kept, tree, mine) {
     const its = async () => step ??= (await written(dir, kept, path, await mine()).catch(async () => (await blob(f.id)).map(l => ({ text: l, own: true })))).filter(l => l.text)
     const count = list => { for (const l of list) common.add(path + '\0' + l) }
     if (same && !NONE.test(same.id)) {
-      const there = await read(same.id), gone = took.filter(l => !there.has(l)), both = [...wrote].some(l => there.has(l))
+      const there = await read(same.id), one = wrote.size ? await cut(dir, f.old, f.id) : undefined, two = one && await cut(dir, f.old, same.id)
+      const gone = took.filter(l => !there.has(l) && (!one || one.has(l) && two.has(l))), both = [...wrote].some(l => there.has(l))
       if (!wrote.size && gone.length && (gone.length * 2 >= took.length || gone.length >= RUN)) return whole
       if (both || gone.length) some = true
       count(gone.map(l => '-' + l))
@@ -64,6 +65,17 @@ async function shares(dir, base, kept, tree, mine) {
     if (common.size >= MANY) return whole
   }
   return { some, much: false }
+}
+// The lines that one file lost with nothing written in their place: one that both wrote anew, each its own way, is nobody's.
+async function cut(dir, a, b) {
+  const out = new Set()
+  if (NONE.test(a)) return out
+  let only = 0
+  for (const l of (await git(dir, ['diff', '-U0', '--inter-hunk-context=0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', a, b], { encoding: 'latin1' })).split('\n')) {
+    const at = !only && /^@@ -\d+(?:,(\d+))? \+\d+,0 @@/.exec(l)
+    if (at) only = +(at[1] ?? 1); else if (only && l[0] === '-') { out.add(l.slice(1).trim()); only-- }
+  }
+  return out
 }
 // Which of these lines a file of `base` has.
 async function known(dir, base, list) {

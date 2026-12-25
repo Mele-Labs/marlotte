@@ -27,8 +27,8 @@ type Earlier = { title: string; step?: string; retired: boolean; assignment: Ass
 // projects it only from a complete, trustworthy read.
 // `accepted` is the host's word, the only one, that the owner accepted what this step ends in (desktop/acceptance.cjs).
 // `hold` is why it is on hold, as whoever held it said.
-// `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none.
-type Step = Source & { lacks?: { of: string[]; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true; lines?: PlanLine[] }
+// `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none, and `lost` that some of its own is gone.
+type Step = Source & { lacks?: { of?: string[]; lost?: true; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true; lines?: PlanLine[] }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[]; plan?: AskedPlan }
 // The plan a decision names, when it names one: whether it is still in force, or isn't in the journal at all.
@@ -2053,7 +2053,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const stands = own && voyageStands(v, own)
   return voyagePage(v, 'overview', `${report ? '<p data-eyebrow>Change review</p>' : ''}
     ${note ? '<p data-plan-note>' + worded(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + worded(v.voyage.goal) + '</p>' : ''}
-    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !stands!.waits && !done ? e(stands!.word) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !stands!.waits && !done && stands!.word !== UNPLANNED ? e(stands!.word) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     ${v.voyage.status === 'open' ? untold(v) : ''}
     <div data-columns>
       <div data-lead>${owed.length && !inline ? requests : ''}${done}
@@ -2149,7 +2149,7 @@ export const voyageMark = (r: Marked, waits = false, v?: JournalView | null) => 
 }
 // The word for a Voyage's state, with what its light adds.
 const lightOf = (r: Marked, v?: JournalView | null) => r.status === 'open' && r.started && !r.accepted ? underWay(r, v ?? undefined) : undefined
-const stateWord = (r: Marked, v?: JournalView | null) => lightOf(r, v)?.word || voyageState(r)
+const UNPLANNED = 'Not planned yet', stateWord = (r: Marked, v?: JournalView | null) => lightOf(r, v)?.word || (r.status === 'open' && !r.started && (attention.unplanned(r.slug) || v?.state === 'ready' && r.slug === v.voyage.slug && !v.partial && !v.steps.length) ? UNPLANNED : voyageState(r))
 // What the crew has asked in its conversations while on a Voyage. That is this app's own, so it is current whatever
 // the Engine does.
 export const asksIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? (v.asking ?? []).filter(a => a.voyage === slug) : []

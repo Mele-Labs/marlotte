@@ -307,6 +307,11 @@ test('a web reference loses its query and says it is not exact', () => {
   assert.equal(refs.some(r => 'href' in r || 'link' in r), false)
 })
 
+test('the Mission’s name an entry carries is no reference of it', () => {
+  const plain = detail('v1', read(past())), all = past(); all[0].refs = [{ kind: 'url', id: 'marlotte:mission-name/Our%20Work' }]
+  assert.deepEqual(detail('v1', read(all)), plain)
+})
+
 test('ordinary text, commits, hashes and paths in a repository are left alone', () => {
   const s = 'Token use fell; see desktop/tests/a.cjs, https://example.test/home/page and key ideas on the basic plan at ' + SHA
   const all = past(); all[7].body.outcome = s

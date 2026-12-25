@@ -6,6 +6,15 @@ const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { spawn } = require('node:child_process')
 const { png } = require('./fakes/report-notes.cjs')
+// A Mission's name outlives a new brief. By its id it is the same Mission, and written anew it has that name everywhere.
+async function missionNames(fm, voyage, shows) {
+  await fm.use('voyage_brief', { voyage, brief: 'Fewer students forget their class.' }); await shows('Studio Calendar')
+  const make = (title, mission) => fm.use('voyage_create', { title, brief: 'x', mission }), all = [await make('Chimes', 'STUDIO calendar'), await make('Bells', 'studio-calendar')]
+  await shows('STUDIO calendar')
+  for (const v of all) await fm.use('voyage_brief', { voyage: v.voyage, status: 'archived' })
+  await shows('STUDIO calendar')
+}
+
 if (!process.argv[2]) return test('Marlotte’s tools', { skip: 'not run: needs the desktop and Engine that scripts/check-tools builds' })
 const [electron, fleetd, base, shots] = process.argv.slice(2)
 // A file it leaves that the keeper doesn't know is in no copy, and the next install stops at it.
@@ -118,10 +127,12 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
 
   // A Voyage with its brief and plan shows at once, without a restart or a press.
   assert.deepEqual(await fm.use('voyages', {}), { missions: {}, voyages_without_a_mission: [] })
-  const { voyage } = await fm.use('voyage_create', { title: 'Remind students before class', brief: 'Fewer students forget their class.', mission: 'Studio calendar',
+  const { voyage } = await fm.use('voyage_create', { title: 'Remind students before class', brief: 'Fewer students forget their class.', mission: 'Studio Calendar',
     steps: [{ title: 'Choose how reminders arrive', outcome: 'One way is chosen.', role: 'first-mate' }, { title: 'Send the first one', outcome: 'One reminder arrives.', role: 'engineer', needs: ['s1'] }] })
   assert.equal(voyage, 'remind-students-before-class')
   await me.until(`[...document.querySelectorAll('nav li')].some(li => /studio-calendar|Remind students/.test(li.textContent))`, 'the Voyage in the rail', 2000)
+  const mission = name => me.until(`[...document.querySelectorAll('nav li')].some(li => li.textContent.includes(${JSON.stringify(name)}))`, `the Mission as “${name}”`, 5000)
+  await mission('Studio Calendar')
   await me.evaluate(`document.querySelector('[data-journey-row]').click()`)
   await me.says('Choose how reminders arrive')
   await me.shot('1-voyage')
@@ -131,6 +142,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.equal((await fm.use('voyage_read', { voyage })).brief, 'Fewer students forget their class.')
   await fm.use('voyage_brief', { voyage: twin.voyage, status: 'archived' })
   assert.deepEqual(Object.keys((await fm.use('voyages', {})).missions), ['studio-calendar'])
+  await missionNames(fm, voyage, mission)
 
   const show = async () => { await me.evaluate(`document.querySelector('[data-voyage-row][data-slug="${voyage}"]')?.scrollIntoView()`)
     if (!await me.evaluate(`document.querySelector('main').innerText.includes('Choose how reminders arrive')`)) await me.click(`button[data-voyage-row][data-slug="${voyage}"]`) }

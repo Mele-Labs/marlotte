@@ -11,10 +11,15 @@ export type Work =
   // `next` is a message it hasn't begun on, while it is on another or on its way there.
   // `from` is the owner's press, and `answers` that what is on its way is answers of theirs.
   | { now: 'starting' | 'next' | 'on' | 'asks' | 'stopping'; from: string; answers?: true; again?: true; heard?: string; doing?: string; lamp?: Lamp; did: Told[]; count?: number; steps?: string[]; plan?: true; busy?: true }
-  | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; took?: number; said?: string; wrote?: true; again?: string }
+  | { now: 'over'; how: 'done' | 'cut' | 'failed' | 'closed' | 'off'; loose?: true; took?: number; said?: string; wrote?: true; again?: string }
 
 const PLANS = /^mcp__marlotte__(voyage_plan|page_make|page_save)$/
 const makes: Record<string, string> = { voyage_create: 'Starting the Voyage', voyage_plan: 'Writing the plan', quiz_ask: 'Writing questions for you', page_make: 'Writing the Page', page_save: 'Writing the Page' }
+
+// One set down with others in one go, with no step, is on a list of work to come, and nobody waits for its plan: `planless`
+// in desktop/own-stopped.cjs goes by the same rule, and desktop/tests/goal-only.cjs holds the two together. Its page
+// offers to plan it.
+const LISTS = /__(voyage_(create|brief|read)|quiz_answers|work_ready|pages|page_move)$/
 
 const wrote = (all: readonly OwnItem[]) => all.some(i => i.kind === 'role' && !!i.text.trim())
 
@@ -37,9 +42,11 @@ export function owedTo(page: OwnPage | undefined, items: readonly OwnItem[], slu
   return send.length ? { send: send.map(i => i.id), ...(undone.length === send.length ? { undone: true } : {}) } : undefined
 }
 
+// The Voyage a call was for, or put a Page in.
+const voyageOf = (i: OwnTool) => { const at = i.input.place as { kind?: string; id?: string } | undefined; return i.card?.voyage ?? i.input.voyage ?? (at?.kind === 'voyage' ? at.id : undefined) }
 // Whether a message, or what was done about it, is for this Voyage.
 const forVoyage = (slug: string) => (you: You, done: readonly OwnTool[]) => you.about?.kind === 'Voyage' && you.about.id === slug
-  || done.some(i => (i.card?.voyage ?? i.input.voyage ?? (i.input.place as { id?: string } | undefined)?.id) === slug)
+  || done.some(i => voyageOf(i) === slug)
 // The press a message came from: asked again, that is still the first one's. After the app was closed only the
 // message's own id is left.
 export const pressOf = (items: readonly OwnItem[], you: You): string => {
@@ -62,6 +69,13 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
     const end = all.findIndex(i => i.kind === 'you' && !on.includes(i.id) && !unread(i)), mine = end < 0 ? all : all.slice(0, end)
     return { said: mine.filter((i): i is You => i.kind === 'you' && (on.includes(i.id) || !unread(i))), done: mine.filter(counted), all: mine }
   }
+  const loose = (you: You): boolean => {
+    if (typeof what !== 'object' || !('voyage' in what)) return false
+    const first = you.repeats && items.find((i): i is You => i.kind === 'you' && i.id === you.repeats), { done } = turn([you.id])
+    const starts = (i: OwnTool) => /__voyage_create$/.test(i.name) && !i.error && !!i.card, alone = new Set(done.filter(starts).map(i => i.card!.voyage)).size === 1
+    return !(you.about?.kind === 'Voyage' && you.about.id === what.voyage || you.about?.kind === 'New Voyage' || first && !loose(first) ||
+      done.some(i => voyageOf(i) === what.voyage && (!LISTS.test(i.name) || starts(i) && (alone || !!(i.input.steps as unknown[] | undefined)?.length))))
+  }
   // When the owner asked for it. With nothing of theirs waited for, a turn counts from its own start.
   const pressed = (said: readonly You[], done: readonly OwnTool[]) => what === 'any' ? undefined : said.find(you => its(you, done))?.at
   const busy = page.state === 'working' || page.state === 'waiting'
@@ -72,7 +86,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
     const you = [...yours].reverse().find(i => its(i, turn([i.id]).done))
     if (!you) return
     const how = you.unanswered === 'stopped' ? 'cut' : you.unanswered === 'no' ? 'closed' : you.unanswered ? undefined : 'done'
-    return how && { now: 'over', how, ...(wrote(turn([you.id]).all) ? { wrote: true } : {}), ...(how === 'done' ? {} : { again: you.id }) }
+    return how && { now: 'over', how, ...(loose(you) ? { loose: true } : {}), ...(wrote(turn([you.id]).all) ? { wrote: true } : {}), ...(how === 'done' ? {} : { again: you.id }) }
   }
   if (busy && page.on?.length) {
     const { said, done, all } = turn(page.on)
@@ -99,7 +113,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
   const { said, done, all } = turn(ended.on)
   if (busy && page.on?.length || !said.some(you => its(you, done))) return before()
   const why = all.find(i => i.kind === 'event' && i.event === 'failed'), again = said.find(i => i.unanswered === 'no' || i.unanswered === 'stopped')
-  return { now: 'over', how: ended.how, ...(ended.began ? { took: Date.parse(ended.at) - Date.parse(pressed(said, done) ?? ended.began) } : {}),
+  return { now: 'over', how: ended.how, ...(said.every(loose) ? { loose: true } : {}), ...(ended.began ? { took: Date.parse(ended.at) - Date.parse(pressed(said, done) ?? ended.began) } : {}),
     ...(why?.kind === 'event' && why.text ? { said: why.text } : {}), ...(wrote(all) ? { wrote: true } : {}), ...(again ? { again: again.id } : {}) }
 }
 
@@ -168,7 +182,7 @@ export const workLineHTML = (w: Exclude<Work, { now: 'over' }>, waits: Waits | u
 // What a Voyage waits for when First mate stopped short of it, for Home and the sidebar. With no plan, however it ended.
 // With one, only what went wrong: a stop was the owner's own, and an answer is an answer.
 export function shortOf(w: Work | undefined, planned: boolean): string {
-  if (w?.now !== 'over' || w.how === 'off') return ''
+  if (w?.now !== 'over' || w.how === 'off' || w.loose && !planned) return ''
   if (planned) return w.how === 'failed' ? 'First mate couldn’t finish what you asked' : w.how === 'closed' ? 'First mate stopped before it was done' : ''
   return { cut: 'You stopped First mate before the plan was done', failed: 'First mate couldn’t finish the plan', closed: 'First mate stopped before the plan was done', done: 'First mate finished without a plan' }[w.how]
 }

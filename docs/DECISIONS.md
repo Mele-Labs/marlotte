@@ -655,4 +655,35 @@ First mate's reading: it comes after the version the owner will install and does
 - **A Voyage can hold follow-ups.** The owner and any crew member can write one down, with where it came from and why it can wait. It stays in view on the Voyage, holds nothing up, and can become a step, a Voyage of its own, or be dropped. This takes in "findings outside the step are parked" in [what else deep plan can teach Marlotte](design/planning-depth/beyond-planning.md).
 - This replaces that proposal's rule that open findings must be settled before a Voyage closes. Open ones are listed when it closes and stay findable.
 
+**The app has to carry what the owner and First mate do in this conversation.** Owner, 25 December: "the point of using the app is to perform what we're doing here in the app. So I need to be able to use the mobile version for when I'm away from my Mac." and "Decisions like adding graphs should be an easy click of the button in the app."
+
+- **A yes is one press.** When First mate needs the owner to decide, the app shows what is asked, what each answer leads to, and buttons. It works for anything in the Ship, inside a Voyage or not. Today First mate can only ask on a Voyage. First mate's reading: whether graphs go in is the first question to ask this way. These words don't answer it.
+- **The phone moves up.** First mate's reading: it comes right after one-press decisions, follow-ups and playbooks, ahead of joining the other built pieces, and it starts with what the owner does from their phone today: see what waits, look at pictures and clips, answer, and write to First mate. The phone design had writing last. It now belongs to the first version that can answer.
+- The three yeses in the phone design (`docs/design/phone` on `design/phone`) for opening anything beyond this Mac still stand, one at a time. Its security work isn't skipped.
+- How to judge a piece of work from here: would the owner still need this conversation for it?
+
+**Marlotte's own work belongs in its Engine as Missions and Voyages.** Owner, 25 December: "Would graphs be a voyage? How does the list you gave me align with missions and voyages and steps? I assume you're using the engine to track all of this already?"
+
+- It wasn't. First mate kept the order of work in this file, in Git branches and in a private note. In the crew's Engine the First mate role isn't allowed to read or write Voyages, and First mate worked around the gap instead of raising it.
+- First mate's reading: each item on the list becomes a Voyage with its steps, grouped in Missions, and a repository file is no longer where the order of work lives. This starts in the installed app as soon as the owner agrees to install it.
+- Graphs is a Voyage. The work left is to join it to the current version, check it, and accept it. Approving its plan is the owner's yes.
+
+**One Marlotte, one Engine.** Owner, 25 December, after First mate answered with yet another separate copy: "Are you fucking kidding me? Do you know what dogfooding means????" and "Stop setting up separate marlottes. The marlotte engine you use should be the same marlotte engine used when you give me the app to use."
+
+- First mate and the crew do Marlotte's work in the owner's own Marlotte, on the Engine that app runs. The work list, decisions, plans, results and follow-ups live there and nowhere else.
+- No new separate Marlotte is set up for the crew's work or for the owner to try. An update goes into the one app and keeps its data.
+- First mate's reading: automated tests still use their own throwaway data, so that a test can't touch the owner's work. First mate's own tries of a new build happen in the one app, as real work.
+
+**This session's First mate holds the role in the app, then hands over.** Owner, 25 December: "So you will hold the first mate role in the ship in the app. Once we're ready to start using the app full time from my Mac and phone you can resign and we will start a new first mate."
+
+- One First mate for the Ship at a time. Until the handover, the First mate who works from the Claude Code session holds it, on the app's own Engine.
+- First mate's reading of when it hands over: the owner says so, once they can do their whole day's work with the crew from the Mac and from the phone.
+- The successor starts from what the Ship holds: Missions, Voyages, plans, decisions, follow-ups and Pages. What it would need from the old conversation is a gap to close before the handover.
+
+**Nothing is private to First mate, and what can't surface in the app is a problem to report.** Owner, 25 December: "Remember the goal is that I'm working in the app. Things need to surface to me in the app conversations or voyages and if it can't it's a problem." and "Nothing should be private to you. If I resign you and start a new first mate they shouldn't have to dig for details from your session".
+
+- When the Engine or the app can't do something this work needs, First mate says so at once and it becomes a Voyage or a follow-up.
+- Questions, follow-ups, plans and the state of work are written where a successor and the owner find them: in Marlotte once the new build is installed, and until then in the crew's startup files.
+- The test before a handover: a fresh First mate, given nothing but those, briefs the owner correctly.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

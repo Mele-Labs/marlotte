@@ -3,9 +3,9 @@
 // lost that way is found. With real Git, up to the project.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path')
-const { keep, leftOut, mergeTree, refTo } = require('../work.cjs')
+const { keep, leftOut, mergeTree, refTo, without } = require('../work.cjs')
 const { merge } = require('../merge.cjs')
-const { world, repo, until, git, ONE, TWO } = require('./fixtures/handing-over.cjs')
+const { world, repo, until, git, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
 
 const OLD = 'a1\na2\na3\na4\na5\na6\na7\na8\n', NEW = 'b1\nb2\n', EDIT = OLD.replace('a2\n', 'a2\nput in\n'), TRIM = 'a1\n'
 const put = (dir, files) => { for (const [f, text] of Object.entries(files)) { const at = join(dir, f); if (text === null) fs.rmSync(at); else { fs.mkdirSync(join(at, '..'), { recursive: true }); fs.writeFileSync(at, text) } } }
@@ -87,4 +87,64 @@ test('accepted work that Git would leave out without a word stays out, and First
     assert.deepEqual([w.hand('s1').hand.state, w.hand('s1').hand.placed, git(r.project, 'rev-parse', 'main')], ['clash', false, main])
     const text = mate.thread.at(-1).text; assert.match(text, /one\.js/); assert.equal(/Git can leave it out and still call the merge clean/.test(text), !before)
   }
+})
+test('what the owner did, left out as the crew took the project into its copy, is told before he accepts, and stays in the project', async () => {
+  const HIS = { 'one.js': NEW, 'moved.js': OLD }, MOVED = { 'one.js': null, 'moved.js': OLD }, crew = g => { const was = g('rev-parse', 'HEAD'); g('checkout', '-q', '-b', 'fresh', 'main'); return was }
+  const WAYS = {
+    merged: g => g('merge', '-q', '--no-edit', crew(g)), rebased: g => g('rebase', '-q', 'main'), picked: g => g('cherry-pick', crew(g)),
+    'merged, then squashed': g => { g('merge', '-q', '--no-edit', crew(g)); g('reset', '-q', '--soft', 'main'); g('commit', '-qm', 'All') },
+    'merged, and then more': (g, dir) => { g('merge', '-q', '--no-edit', crew(g)); put(dir, { 'more.js': 'more\n' }) },
+    // These say nothing: it is there, put back, taken out on purpose, or never touched.
+    'main merged in': [g => g('merge', '-q', '--no-edit', 'main'), HIS], 'only edited': [g => g('merge', '-q', '--no-edit', crew(g)), { 'one.js': EDIT }], 'edited, and rebased': [g => g('rebase', '-q', 'main'), { 'one.js': EDIT }],
+    'put back': [(g, dir) => { g('merge', '-q', '--no-edit', crew(g)); put(dir, { 'moved.js': NEW }) }, HIS], 'another file': [g => g('rebase', '-q', 'main'), { 'two.js': NEW }],
+    'on purpose': [(g, dir) => { crew(g); put(dir, { 'one.js': null }) }, HIS],
+  }
+  for (const [how, way] of Object.entries(WAYS)) for (const early of [false, true]) {
+    const [go, his, told] = Array.isArray(way) ? [...way, false] : [way, HIS, true], { project, copy } = repo(`his ${how} ${early}`), g = (...a) => git(copy, ...a), w = world({ steps: [ONE], project }), mate = w.crew['first-mate']; mate.busy = undefined
+    put(project, { 'one.js': OLD }); add(project); git(project, 'commit', '-qm', 'One'); g('merge', '-q', 'main'); w.approve(); await w.go(); await until(() => w.told('engineer').length)
+    put(copy, { ...MOVED, 'extra.js': 'extra\n' }); g('add', '-A'); g('commit', '-qm', 'Crew'); if (early) await keep(copy, project)
+    put(project, his); add(project); git(project, 'commit', '-qm', 'His'); const main = git(project, 'rev-parse', 'main'); go(g, copy)
+    const sha = await keep(copy, project); assert.deepEqual(await without(project, sha), { his: told ? ['one.js'] : [], own: [] }, `${how}, ${early}`)
+    if (!told) continue
+    w.does('s1', [refTo(sha)]); await w.until(() => mate.thread.some(t => /What the owner did in one\.js, which Git left out/.test(t.text))); assert.deepEqual(w.hand('s1').lacks, { of: [], told: true })
+    w.accept('s1'); await w.until(() => w.told('first-mate').some(t => t.includes('clashes with the project')))
+    assert.deepEqual([w.hand('s1').hand.state, w.hand('s1').hand.placed, git(project, 'rev-parse', 'main')], ['clash', false, main])
+    assert.match(mate.thread.at(-1).text, /one\.js[\s\S]*git show [0-9a-f]+:<file>/)
+    // Settled in First mate's own copy, as it was told, it goes in with both.
+    if (early || how !== 'merged' && how !== 'rebased') continue
+    const own = join(project, '.claude/worktrees/first-mate'); git(project, 'worktree', 'add', '-q', '-b', 'first-mate', own, 'main'); git(own, 'merge', '-q', '--no-edit', sha)
+    put(own, { 'moved.js': NEW }); git(own, 'commit', '-qam', 'Back'); const given = w.put('tides', MATE, 'assignment', { step: 's1', holder: { role: 'first-mate' } }); w.put('tides', MATE, 'handback', { assignment: given.id, outcome: 'Back.' }, { refs: [refTo(await keep(own, project))] }); w.accept('s1')
+    await w.until(() => w.hand('s1').hand?.placed); assert.deepEqual([fs.readFileSync(join(project, 'moved.js'), 'utf8'), fs.existsSync(join(project, 'extra.js'))], [NEW, true])
+  }
+})
+test('what the crew did, left out as it took in a project where the owner moved the file, is told before he accepts, and isn’t put in', async () => {
+  for (const [how, go] of Object.entries({ merged: g => g('merge', '-q', '--no-edit', 'main'), rebased: g => g('rebase', '-q', 'main'), 'put back': (g, copy) => { g('merge', '-q', '--no-edit', 'main'); put(copy, { 'moved.js': NEW }) }, 'only edited': g => g('merge', '-q', '--no-edit', 'main') })) {
+    const { project, copy } = repo('own ' + how), g = (...a) => git(copy, ...a), w = world({ steps: [ONE], project }), mate = w.crew['first-mate']; mate.busy = undefined
+    put(project, { 'one.js': OLD }); add(project); git(project, 'commit', '-qm', 'One'); g('merge', '-q', 'main'); w.approve(); await w.go(); await until(() => w.told('engineer').length)
+    put(copy, { ...how === 'only edited' ? { 'one.js': EDIT } : { 'one.js': NEW, 'moved.js': OLD }, 'extra.js': 'extra\n' }); g('add', '-A'); g('commit', '-qm', 'Crew')
+    git(project, 'mv', 'one.js', 'moved.js'); git(project, 'commit', '-qm', 'His'); go(g, copy)
+    // Put on top of the project, a rebase carries it to where the owner moved the file.
+    const sha = await keep(copy, project), there = fs.readFileSync(join(copy, 'moved.js'), 'utf8') !== OLD; assert.equal(there, how !== 'merged')
+    assert.deepEqual(await without(project, sha), { his: [], own: there ? [] : ['one.js'] }, how); if (there) continue
+    const main = git(project, 'rev-parse', 'main'); w.does('s1', [refTo(sha)]); await w.until(() => mate.thread.some(t => /own change is missing from these files[^\n]*\n- What the crew did in one\.js/.test(t.text))); assert.deepEqual(w.hand('s1').lacks, { lost: true, told: true })
+    w.accept('s1'); await w.until(() => w.told('first-mate').some(t => t.includes('clashes with the project'))); assert.match(mate.thread.at(-1).text, /one\.js[\s\S]*what the crew did, which is in its commits from before that/)
+    assert.deepEqual([w.hand('s1').hand.state, git(project, 'rev-parse', 'main')], ['clash', main])
+  }
+})
+test('what one step’s result was left without is not said of the next step, unless that still has the same merge', async () => {
+  const { project, copy } = repo('own later'), g = (...a) => git(copy, ...a), own = async sha => (await without(project, sha)).own
+  put(project, { 'one.js': OLD }); add(project); git(project, 'commit', '-qm', 'One'); g('merge', '-q', 'main')
+  put(copy, { 'one.js': NEW, 'moved.js': OLD, 'extra.js': 'extra\n' }); g('add', '-A'); g('commit', '-qm', 'Crew')
+  git(project, 'mv', 'one.js', 'moved.js'); git(project, 'commit', '-qm', 'His'); g('merge', '-q', '--no-edit', 'main')
+  const one = await keep(copy, project); assert.deepEqual(await own(one), ['one.js'])
+  // Done again, or gone on with, on top of that merge: still said.
+  put(copy, { 'more.js': 'more\n' }); g('add', '-A'); g('commit', '-qm', 'More')
+  assert.deepEqual([await own(await keep(copy, project, [one])), await own(await keep(copy, project))], [['one.js'], ['one.js']])
+  // The next step, begun from the project in the same copy.
+  g('checkout', '-q', '-b', 'second', 'main'); put(copy, { 'b.txt': 'b\n' }); g('add', '-A'); g('commit', '-qm', 'Next')
+  assert.deepEqual(await without(project, await keep(copy, project)), { his: [], own: [] })
+  // One that loses the same file again, in a merge of its own that it then squashes. Git's times are whole seconds.
+  await new Promise(go => setTimeout(go, 1100)); g('checkout', '-q', '-b', 'third', 'main~1')
+  put(copy, { 'one.js': NEW, 'moved.js': OLD, 'c.txt': 'c\n' }); g('add', '-A'); g('commit', '-qm', 'Third'); g('merge', '-q', '--no-edit', 'main'); g('reset', '-q', '--soft', 'main'); g('commit', '-qm', 'All')
+  assert.deepEqual(await own(await keep(copy, project)), ['one.js'])
 })

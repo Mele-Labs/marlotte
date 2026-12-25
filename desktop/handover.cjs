@@ -17,7 +17,7 @@ const { named, same } = require('./plan-approval.cjs'), { said } = require('./pl
 const hold = require('./plan-hold.cjs')
 const { cite } = require('./marks.cjs')
 const { named: called } = require('./step-needs.cjs')
-const { workOf, git, trueOf, truly } = require('./work.cjs')
+const { workOf, git, trueOf, truly, without: left } = require('./work.cjs')
 const { branchOf } = require('./merge.cjs')
 const { Landing, SHUT } = require('./landing.cjs')
 const { planned, MATE, LIVE, line, name, who, when, keyOf, read } = require('./planned.cjs')
@@ -47,6 +47,13 @@ async function absent(dir, line, sha) {
   if (!await out(named)) return []
   const right = await git(dir, ['rev-parse', named + '^{commit}']).then(full => truly(dir, full)).catch(() => named)
   return !await out(right) ? [] : [right.startsWith(named) ? line : line.replace(named, right.slice(0, 12))]
+}
+
+// The same for what Git left out of it as the crew took the project into its copy: the owner's change, or the crew's own.
+const LOST = '- What the crew did in '
+async function leftOut(dir, sha) {
+  const { his, own } = await left(dir, sha)
+  return [...his.map(f => `- What the owner did in ${name(f)}, which Git left out as the crew took the project into its copy`), ...own.map(f => LOST + name(f))]
 }
 
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
@@ -291,21 +298,21 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     const dir = crew.project(), lines = m.told(k)?.split('\n' + BUILT + '\n').at(-1).split('\n') ?? [], out = []
     for (const l of dir && sha ? lines.slice(0, lines.findIndex(l => !l.startsWith('- '))) : [])
       out.push(...await absent(dir, l, sha))
-    return out
+    return dir && sha ? [...out, ...await leftOut(dir, sha)] : out
   }
   async function reported(v, s, m, k) {
     const { id, body, refs } = s.reported
     if (!without.has(id)) { without.set(id, undefined); await landing.alike(id, workOf(refs)).catch(() => {}); without.set(id, await missing(m, k, workOf(refs)).catch(() => [])); changed() }
-    const lacks = without.get(id), none = !workOf(refs) && !!crew.project() && !m.direct()
+    const all = without.get(id), own = all?.filter(l => l.startsWith(LOST)), lacks = all?.filter(l => !l.startsWith(LOST)), none = !workOf(refs) && !!crew.project() && !m.direct()
     if (lacks) return tell(v, keyOf('report', id), `${m.title} reported “${name(s.step.title)}”`,
-      `${cite(`What ${m.title} reported`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}${landing.common.get(id)?.length ? `\n\nA few lines in it are also in ${landing.common.get(id).join(', ')}, which the owner hasn’t accepted. That holds nothing back, but say so if it’s more than chance.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
+      `${cite(`What ${m.title} reported`, body.outcome)}${lacks.length ? `\n\nIt was to be built on these, and they aren’t in it:\n${lacks.join('\n')}\nFind out what that means for the result, and say so.` : ''}${own?.length ? `\n\nThe crew’s own change is missing from these files, as Git left it out when the project was taken in:\n${own.join('\n')}\nHave it put back, or say why it isn’t needed.` : ''}${none ? `\n\nNo files were kept with it, so there is nothing of it to bring into the project. If it should have changed files, find out where they are.` : ''}${landing.common.get(id)?.length ? `\n\nA few lines in it are also in ${landing.common.get(id).join(', ')}, which the owner hasn’t accepted. That holds nothing back, but say so if it’s more than chance.` : ''}\n\nThe owner has it to accept or send back. Check it against the goal, then tell them in one sentence what they can look at, and anything that’s wrong with it.`)
   }
 
   // What a result was made without, for the owner to read before they accept it: the accepted steps by title, and
   // whether First mate has been told. Without a title it is what was committed in the project.
   function lacks({ reported: r, accepted }) {
     const lines = !accepted && without.get(r?.id)
-    return lines?.length ? { of: lines.map(l => /, the accepted work on “(.*)”$/.exec(l)?.[1]).filter(Boolean), told: crew.member(MATE)?.delivered()?.[keyOf('report', r.id)] === 'sent' } : undefined
+    return lines?.length ? { ...(lines.some(l => l.startsWith(LOST)) ? { lost: true } : {}), ...(lines.every(l => l.startsWith(LOST)) ? {} : { of: lines.map(l => /, the accepted work on “(.*)”$/.exec(l)?.[1]).filter(Boolean) }), told: crew.member(MATE)?.delivered()?.[keyOf('report', r.id)] === 'sent' } : undefined
   }
   // What the crew did with a step since they were given it, for First mate.
   function news(v, s, m) {

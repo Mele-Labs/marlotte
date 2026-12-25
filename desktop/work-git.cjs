@@ -27,13 +27,13 @@ function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024, at
 // Whether `commit` is in the history of `tip`. Neither when one of them isn't there.
 const holds = (dir, commit, tip) => git(dir, ['merge-base', '--is-ancestor', commit, tip]).then(() => true, () => false)
 // Two commits put together, in no folder: the tree, and the files that clash, by name. A merge program that the project's own
-// settings name isn't started. Git's own takes its place. What Git left out without a clash clashes too, and is `quiet` as well.
-async function mergeTree(dir, a, b) {
+// settings name isn't started. Git's own takes its place. What Git left out without a clash clashes too, and is `quiet` as well. With `base`, `b` is one commit put on `a`, as a rebase does.
+async function mergeTree(dir, a, b, base) {
   const names = (await git(dir, ['config', '--null', '--name-only', '--get-regexp', '^merge\\..*\\.driver$']).catch(() => '')).split('\0').filter(Boolean)
   const read = out => { const [tree, ...clash] = out.split('\0'); return { tree, clash: [...new Set(clash.filter(Boolean))] } }
   // It ends with 1 when files clash, and still names the tree and the files.
-  return git(dir, ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', a, b], { set: [...new Set(names)].map(name => [name, '/usr/bin/git merge-file --marker-size=%L %A %O %B']) })
-    .then(async out => { const { tree } = read(out); const quiet = await dropped(dir, a, b, tree); return { tree, clash: [...quiet.keys()], quiet } }, error => { if (error.code !== 1 || !error.stdout) throw error; return read(error.stdout) })
+  return git(dir, ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', ...(base ? ['--merge-base=' + base] : []), a, b], { set: [...new Set(names)].map(name => [name, '/usr/bin/git merge-file --marker-size=%L %A %O %B']) })
+    .then(async out => { const { tree } = read(out); const quiet = await dropped(dir, a, b, tree, base); return { tree, clash: [...quiet.keys()], quiet } }, error => { if (error.code !== 1 || !error.stdout) throw error; return read(error.stdout) })
 }
 const NONE = /^0+$/, EMPTY = /^(e69de29bb2d1d6434b8b29ae775ad8c2e48c5391|473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813)$/
 // Each file that differs, as it is in both.
@@ -58,9 +58,9 @@ const text = mode => mode.startsWith('100')
 // The files that one side changed and a merge without a clash left out: Git can take a file that the other side moved as it was, and
 // say nothing. Such a file is gone from `tree`, and what was changed isn't where the other side moved it. With more than one
 // commit to compare with, it is left out only by all of them. Each comes with where it was moved, `to`, and which `side` changed it.
-async function dropped(dir, a, b, tree) {
+async function dropped(dir, a, b, tree, from) {
   let found
-  for (const base of (await git(dir, ['merge-base', '--all', a, b]).catch(() => '')).split('\n').filter(Boolean)) {
+  for (const base of from ? [from] : (await git(dir, ['merge-base', '--all', a, b]).catch(() => '')).split('\n').filter(Boolean)) {
     const now = await changes(dir, base, tree), sides = [await changes(dir, base, a), await changes(dir, base, b)], out = new Map()
     for (const [n, one] of sides.entries()) {
       const other = sides[1 - n], gone = [...one].filter(([path, f]) => !NONE.test(f.id) && (NONE.test(f.old) ? !now.has(path) : NONE.test(now.get(path)?.id ?? '')))

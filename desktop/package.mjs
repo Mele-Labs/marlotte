@@ -87,6 +87,7 @@ function journalFiles() {
   emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
   emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
   emit('plan-hold.cjs', read(desktop + '/plan-hold.cjs'))
+  emit('mission-names.cjs', read(desktop + '/mission-names.cjs'))
   emit('presses.cjs', read(desktop + '/presses.cjs'))
   emit('plan-approval.cjs', read(desktop + '/plan-approval.cjs'))
   for (const name of ['plan-lines', 'playbooks']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))

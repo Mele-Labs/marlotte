@@ -26,6 +26,8 @@ const voyageOf = i => {
   const slug = i.name === MADE ? !i.error && /"voyage":"([a-z0-9-]{1,64})"/.exec(i.output)?.[1] : i.input?.voyage
   return typeof slug === 'string' ? slug : undefined
 }
+// The same, and the Voyage a Page was put in. `forVoyage` in workspace/components/waits.ts reads a call the same way.
+const doneFor = i => voyageOf(i) ?? (i.kind === 'tool' && i.name.startsWith(OURS) && i.input?.place?.kind === 'voyage' ? i.input.place.id : undefined)
 // The keys that two maps don't have the same under.
 const differ = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter(k => a.get(k) !== b.get(k))
 // A Voyage that isn't listed may be gone now, which its cards say.
@@ -493,4 +495,4 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
   }
 }
 
-module.exports = { OURS, open, differ, quizOf, inForce, readBy, voyageOf, TOOL }
+module.exports = { OURS, open, differ, quizOf, inForce, readBy, voyageOf, doneFor, TOOL }
