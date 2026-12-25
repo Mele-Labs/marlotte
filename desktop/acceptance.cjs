@@ -148,10 +148,21 @@ const wasSentBack = (work, s) => { const given = work.deciding(s.id), back = giv
 const returned = work => (work.plan?.body.steps ?? []).filter(s => s?.status === 'running' && !work.again(s) && wasSentBack(work, s)).length
 
 // The steps of a plan that the owner hasn't approved as they are now: those that started all the same, by title, and those
-// whose result was sent back. These did start with their word, and only their new words wait.
+// whose result was sent back. These did start with their word, and only their new words wait. `again` are the others that
+// were started before, or have a result, and are done again for their new words.
 function unapproved(all, steps, pressed) {
-  const work = steps.length ? open(all, { pressed }) : undefined, redone = steps.filter(s => wasSentBack(work, s))
-  return { redone, early: steps.filter(s => begun(s) && !redone.includes(s)).map(s => s.title) }
+  const work = steps.length ? open(all, { pressed }) : undefined, redone = steps.filter(s => wasSentBack(work, s)), early = steps.filter(s => begun(s) && !redone.includes(s))
+  const did = s => !!work.deciding(s.id) || all.some(x => x.kind === 'plan' && x.body.steps?.some(y => y?.id === s.id && begun(y)))
+  return { redone, early: early.map(s => s.title), again: steps.filter(s => !redone.includes(s) && !early.includes(s) && did(s)).map(s => s.title) }
 }
 
-module.exports = { open, returned, unapproved, asks, people, OWNER }
+// What First mate is told of started steps, as they are in a new plan that sends them back to wait for the owner. `all` is
+// from before it.
+function halted(all, steps, pressed) {
+  if (!steps.length) return {}
+  const work = open(all, { pressed }), done = steps.filter(s => work.plan.body.steps.some(x => x.id === s.id && work.step(x))).map(s => s.title)
+  return { stopped: steps.map(s => s.title), stop: 'These had started. Their words or lines changed, so they wait for the owner again. Stop any work on them.',
+    ...(done.length ? { accepted_before: done, again: 'The owner had accepted these. Once they approve the change, they are done again. If the change needs no new work, put these back as they were and give the line to a step still to come.' } : {}) }
+}
+
+module.exports = { halted, open, returned, unapproved, asks, people, OWNER }

@@ -32,7 +32,10 @@ test('a step goes with its lines, and one whose line changed waits for the owner
   // Accepted, and then its line changes: what they accepted isn't this any more, and it is done again.
   w.does(); w.plan([{ ...ONE, status: 'running' }], ENGINEER, 'tides', lines('It is sent again.')); w.accept(); await w.go()
   const one = () => acceptance.open(w.all.tides, { pressed: x => !!x.mine }).step(w.planOf('tides').body.steps[0])
-  assert.equal(one(), true); w.plan([ONE], MATE, 'tides', lines('It is lost.')); w.approve(); await w.go(); await w.go()
+  const mine = x => !!x.mine, was = w.planOf('tides').body.steps; assert.equal(one(), true)
+  assert.deepEqual([acceptance.halted(w.all.tides, was, mine).accepted_before, acceptance.halted(w.all.tides, [], mine)], [[ONE.title], {}])
+  w.plan([ONE], MATE, 'tides', lines('It is lost.'))
+  assert.deepEqual(acceptance.unapproved(w.all.tides, w.planOf('tides').body.steps, mine), { redone: [], early: [], again: [ONE.title] }); w.approve(); await w.go(); await w.go()
   w.plan([{ ...ONE, status: 'running' }], ENGINEER, 'tides', lines('It is lost.')); await w.go()
   assert.deepEqual([w.told('engineer').filter(x => x.startsWith('To do')).length, one(), w.state()], [3, false, ['running', 'working']])
 })

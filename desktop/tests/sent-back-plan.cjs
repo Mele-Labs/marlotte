@@ -13,6 +13,8 @@ test('a step he sent back and that is reworded waits for his word on its new wor
   // Reported only, one that is reworded and goes on did start before they approved these words.
   w.plan(V, ['Send it twice', 'Write it'], { ask: false }); stands('running'); await w.app.idle()
   assert.deepEqual([a().revised, a().begun, a().redone], [true, ['Send it twice'], undefined])
+  // Waiting, its result is still there: it is done again. The other, which was never started, isn't named.
+  w.plan(V, ['Send it twice', 'Write it well'], { ask: false }); await w.app.idle(); assert.deepEqual([a().begun, a().redone, a().again], [undefined, undefined, ['Send it twice']])
   add('return', { assignment: work, handback: back, reason: 'Twice.' })
   for (const status of ['running', 'waiting']) { stands(status); await w.app.idle(); assert.deepEqual([a().revised, !!a().open, a().begun, a().redone], [true, true, undefined, true], status) }
 })
