@@ -98,7 +98,12 @@ export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: st
   return h?.stuck && h.at ? moves(`<button type="button" data-voyage-row data-slug="${e(h.at)}" aria-label="Open ${e(h.in ?? '')}">Open</button>`) : ''
 }
 // What a result was made without, for the owner to read before they accept it.
-export const lacksWords = (s: Pick<Step, 'lacks'>) => !s.lacks ? '' : `${s.lacks.of ? `This was made without ${s.lacks.of.length ? `your accepted work on ${new Intl.ListFormat('en').format(s.lacks.of.map(t => `“${t}”`))}` : 'the newest work in the project'}.` : ''}${s.lacks.lost ? `${s.lacks.of ? ' ' : ''}Some of its own changes were lost when the project was merged in.` : ''}${s.lacks.told ? ' First mate has been told.' : ''}`
+export const lacksWords = (s: Pick<Step, 'lacks'>) => {
+  if (!s.lacks) return ''
+  const { of, lost, told } = s.lacks, went = 'Part of this result went missing when the project’s newest work was merged in.'
+  const made = of ? `This was made without ${of.length ? `your accepted work on ${new Intl.ListFormat('en').format(of.map(t => `“${t}”`))}` : 'the newest work in the project'}.` : ''
+  return [made, lost && went, told && 'First mate has been told.', lost && (told ? 'Wait for its answer before you accept this.' : 'Wait for First mate before you accept this.')].filter(Boolean).join(' ')
+}
 // What they say they checked themselves, which nobody else has. It is their word alone, so it is never drawn as a check that passed.
 export const ownWord = (a: { checks: unknown[]; handback?: { claims: string[] } }, who: string) => {
   const n = a.checks.length ? 0 : a.handback?.claims.length ?? 0
