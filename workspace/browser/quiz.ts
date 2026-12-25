@@ -38,7 +38,7 @@ const left = (z: Listed, going?: Going, but?: string): QuizPlace => { const at =
 // this one wasn't saved.
 const says = (z: Asked | undefined, i: number, place: QuizPlace, going?: Going): Pick<QuizPlace, 'problem' | 'more'> & { said: string } => {
   const entry = z?.questions[i]?.entry, failed = failure(z, i), stands = failed?.change ? stillStands(z!, i) : undefined
-  if (going && !going.saved && (going.still || going.slow)) return { said: `${going.still ? 'Still saving' : 'Saving'} your ${going.entry === entry ? '' : 'last '}answer${going.still ? '.' : '…'}` }
+  if (going && (going.still || going.slow)) return { said: `${going.still ? 'Still saving' : 'Saving'} your ${going.entry === entry ? '' : 'last '}answer${going.still ? '.' : '…'}` }
   if (place.said) return { said: place.said, problem: place.problem }
   if (!failed) return { said: '' }
   return { said: failed.why === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : failed.why === 'changed' ? CHANGED : stands ? 'Your change wasn’t saved. ' + stands.said : 'Not saved. Your answer is still here. Try again.', problem: true, ...(failed.why === 'not-saved' && stands ? { more: stands.more } : {}) }
