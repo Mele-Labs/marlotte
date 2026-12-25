@@ -69,7 +69,10 @@ async function accepted() {
     fs.mkdirSync(join(base, 'home'), { mode: 0o700 })
     fs.copyFileSync(join(bin, 'marlotte'), join(base, 'cli')); fs.chmodSync(join(base, 'cli'), 0o700)
     engine = spawn(join(bin, 'marlotte-fleetd'), { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: join(base, 'home') }, stdio: 'ignore' })
-    for (let i = 0; i < 900 && !fs.existsSync(join(base, 'home/fleet.sock')); i++) await wait(50)
+    // A freshly copied one can take long to start on a busy Mac. One that ended is said to have.
+    const up = () => fs.existsSync(join(base, 'home/fleet.sock'))
+    for (let i = 0; i < 900 && !up() && engine.exitCode === null; i++) await wait(50)
+    if (!up()) { const { exitCode } = engine; engine.kill(); engine = undefined; throw Error('The Engine didn’t start: ' + (exitCode ?? 'no answer in 45 s')) }
   }
   const cli = join(base, 'cli'), home = join(base, 'home'), voyage = V + ++made, state = join(base, 'state' + made)
   fs.mkdirSync(state, { mode: 0o700 })
