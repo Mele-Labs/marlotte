@@ -107,7 +107,7 @@ export function paintRun(block: HTMLElement, run: OwnRun, { open }: { open: bool
   if (!run.running) type.hidden = true
   put(get('[data-own-how]'), icon(runIcon[state]) + words)
   time(block, run)
-  get('p > small').textContent = run.left ? leftWords(run.left) : ''
+  get('p > small').textContent = leftWords(run)
 }
 // The middle of a long command, put back where it was.
 export function openRest(button: HTMLElement) {

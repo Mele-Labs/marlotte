@@ -33,7 +33,7 @@ export function apartWords({ why, on, to, of, branch, command, bring }: Apart): 
     case 'submodule': return `It changes ${on}, which is a repository of its own, ${yours}`
     case 'capitals': return `It changes only the capitals in the name ${on}, which a Mac can take for the same file, ${yours}`
     case 'filter': return `Merging ${on} would run a program from your project, so Marlotte leaves it to you.${run}`
-    case 'rewritten': return `${branch ?? 'The project'} no longer has its merge in its history, as after a rebase or a squash.`
+    case 'rewritten': return 'The project’s history was rewritten, so Marlotte can’t find the merge that brought this in.'
     case 'reverted': return 'The merge that brought this in was reverted.'
     case 'unsure': return 'Marlotte was stopped while putting it there, and Git no longer has the history that says whether it got in.'
     case 'dropped': return 'You accepted this, and the plan has dropped its step since.'
