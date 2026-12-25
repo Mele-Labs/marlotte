@@ -78,6 +78,13 @@ function onlyThere({ base, home, profile, crew }, keep, before) {
   return missing
 }
 
+/** The copies made since `before` go, and it is one like any other again. */
+function dropped(keep, before) {
+  fs.rmSync(keep.inCopy(before, keep.BEFORE), { force: true })
+  // Newer than what is there, they would be taken for what was lost from it.
+  for (const copy of keep.all()) if (copy > before) fs.rmSync(keep.inCopy(copy, '.'), { recursive: true })
+}
+
 /** `at` is what keeper() is given, and `keep` what it gives back. `step` is for the tests, which stop at each one. */
 function bringer(at, keep, step = () => {}) {
   const { base, home, profile, ship, copies } = at, { BEFORE, BROUGHT } = keep
@@ -132,16 +139,12 @@ function bringer(at, keep, step = () => {}) {
     refuse('Something in this Marlotte is in no copy', `It would be lost, so nothing was changed. Try again, and if it says this again, show it to your crew:\n${missing?.map(file => path.join(base, file)).join('\n') ?? path.join(copies, said.before)}`)
   }
   /** Ends it with nothing changed. */
-  function drop({ before }) {
-    fs.rmSync(keep.inCopy(before, BEFORE), { force: true })
-    // Newer than what is there, they would be taken for what was lost from it.
-    for (const copy of keep.all()) if (copy > before) fs.rmSync(path.join(copies, copy), { recursive: true })
-    unmark()
-  }
+  const drop = ({ before }) => { dropped(keep, before); unmark() }
   /** Whether what is said there goes on. If not, nothing has changed, and the copies are dropped. */
   const goesOn = said => Boolean(said?.copy && (said.going || !said.trial || !said.moves || fs.existsSync(movedOf(said.trial))))
-  /** Ends what a kill cut off, whichever way it was going. True when that put something in place. */
-  function finish() {
+  /** Ends what a kill cut off, whichever way it was going. True when that put something in place. `tell` gets what the owner
+   *  should hear of it, as they may have been told that this would end it. */
+  function finish(tell = () => {}) {
     fs.rmSync(marker + '.part', { force: true })
     const said = json(marker)
     if (!said) return false
@@ -150,7 +153,9 @@ function bringer(at, keep, step = () => {}) {
       try { if (said.trial && fs.existsSync(said.trial.kept)) free = closed(said.trial) } catch (error) {
         throw error.said ? Object.assign(Error('Quit the trial Marlotte, then open this one again. Moving your work over was cut off, and it goes on once the trial is closed.'), { said: true, detail: '' }) : error
       }
-      try { said.going ? takeIn(said) : go(said) } catch (error) { if (!error.said) throw error; return false } finally { free() }
+      try { said.going ? takeIn(said) : go(said) } catch (error) { if (!error.said) throw error; tell('Your work was not moved', `${error.message}. ${error.detail}`); return false } finally { free() }
+      const damaged = keep.damaged(said.copy)
+      if (damaged.length) tell('Some of what was moved is damaged', `It is in the copy ${path.join(copies, said.copy)}, and was not put in place: ${damaged.map(file => path.basename(file)).join(', ')}.`)
       return true
     }
     drop(said)

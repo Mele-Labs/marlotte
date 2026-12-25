@@ -266,6 +266,15 @@ test('a build that does not start is put back by itself, and says so', async () 
   assert.deepEqual(engines(), [])
 })
 
+test('damaged data is put back from the last copy, and the owner is told', async () => {
+  const had = pages()
+  fs.rmSync(store + '-wal', { force: true }); fs.writeFileSync(store, 'no store at all')
+  const me = await start()
+  assert.deepEqual(pages(), had)
+  assert.match(log(), /Marlotte put your data back from its last copy It was made .*is damaged/)
+  await me.quit()
+})
+
 test('the work of another Marlotte comes into a new one that has only been opened, its conversation goes on, and one command undoes it', async () => {
   // The other one is this one until now, under the names that scripts/try-marlotte uses. The project stays where it is.
   const { project } = JSON.parse(fs.readFileSync(path.join(crew, 'own-project.json')))

@@ -82,6 +82,8 @@ function extras({ copies, write, sync }) {
   const listed = copy => Object.fromEntries(Object.entries(record(copy).files).flatMap(([file, hash]) => {
     try { const bytes = fs.readFileSync(at(copy, 'files', file)); return sha(bytes) === hash ? [[file, bytes]] : [] } catch { return [] }
   }))
+  /** Those that were put into a copy and can't be read there as they were. */
+  const damaged = copy => { const has = listed(copy); return Object.keys(record(copy).files).filter(file => !Object.hasOwn(has, file)) }
   /** Puts them into a copy, in place of what it had of them. The same ones in the copy `last` take no more room. */
   function add(copy, files, odd, last) {
     const part = path.join(copies, '.partial-' + randomUUID()), took = {}, left = { ...odd }
@@ -120,7 +122,7 @@ function extras({ copies, write, sync }) {
   }
   /** Whether nothing that a copy has would be lost by adding to it. */
   const adds = (copy, files) => Object.entries(record(copy).files).every(([file, hash]) => files[file] && sha(files[file]) === hash)
-  return { record, listed, add, has, adds }
+  return { record, listed, damaged, add, has, adds }
 }
 
 /** Puts the `files` of a copy where they were in `base`, each whole or not at all. What is there stays. One that can't go to
@@ -153,6 +155,15 @@ function putBack({ base, files, aside, strange, write }) {
   return { both, stuck }
 }
 
+/** What the note says of the files that weren't simply put back. `left` are those the copy didn't have, and one that is still
+ *  in its place needs no word. */
+function noted({ base, both, stuck, damaged, left, copy }) {
+  const there = file => { try { return Boolean(fs.lstatSync(path.join(base, file), { throwIfNoEntry: false })) } catch { return false } }
+  return [[both, 'There too, as a newer one is in use or it couldn’t go back to its place'], [stuck, `Only in that copy, ${copy}, as it couldn’t be put back`],
+    [damaged, `Damaged in that copy, ${copy}, so not put back`], [left.filter(file => !there(file)), 'Not in that copy, so not put back']]
+    .map(([files, why]) => files.length ? ` ${why}: ${files.map(file => path.basename(file)).join(', ')}.` : '').join('')
+}
+
 /** Of `left`, those the owner hasn't been told of. What they were told is kept in `file`, over a restart too. */
 function untold(file, left) {
   let told = {}
@@ -173,4 +184,4 @@ function gone({ base, tops, had, spare }) {
   return [...found, ...Object.keys(left)]
 }
 
-module.exports = { within, others, extras, putBack, untold, gone, KEY }
+module.exports = { within, others, extras, putBack, noted, untold, gone, KEY }

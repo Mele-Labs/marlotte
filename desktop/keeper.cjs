@@ -205,6 +205,8 @@ const own = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(
 const listed = copy => ({ ...own(copy), ...more.listed(copy) })
 // Numbered, so whatever the clock does the last is the newest.
 const all = () => names(copies).filter(copy => /^copy-\d{6}-/.test(copy))
+// When, for a person.
+const made = copy => new Date(copy.slice(12).replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+Z)$/, 'T$1:$2:$3.$4')).toLocaleString()
 function good(copy) {
   try {
     const { version, files, digest: whole } = manifest(copy), at = file => path.join(copies, copy, file)
@@ -355,7 +357,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
   // Without the store it opened, the Engine would go on answering that it saved.
   const same = () => [store, path.join(base, `${HOME}.crew-hosts/${ship}`)].map(file => fs.statSync(file, { throwIfNoEntry: false })?.ino).join()
   const opened = same()
-  const backup = () => { const last = all().at(-1); return last && fs.statSync(path.join(copies, last)).ctime.toLocaleString() }
+  const backup = () => { const last = all().at(-1); return last && made(last) }
   const lose = why => {
     if (lost) return
     lost = ending = true
@@ -405,7 +407,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     },
   }
 }
-return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, strange, disposable, attached, digest, write, fill, manifest, inCopy, listed, record: more.record, BEFORE, BROUGHT, UNDONE, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
+return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, strange, disposable, attached, digest, write, fill, manifest, inCopy, listed, record: more.record, damaged: more.damaged, made, BEFORE, BROUGHT, UNDONE, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
 }
 
 module.exports = { keeper }

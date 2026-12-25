@@ -172,10 +172,11 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
     doing('crew')
     return {
       pins: { bridgeDigest: it.pins.bridge, launcherDigest: it.pins.launcher, journalDigest: createHash('sha256').update(JSON.stringify(journal)).digest('hex') },
-      note: kept.note, launch, data, program: own.update,
+      launch, data, program: own.update,
       updater: args => updater(own.update, args),
       /** The window is up: the build works, and copies begin. */
       async up() {
+        for (const one of kept.notes ?? []) tell(one)
         await ask('start')
         if (launch.launch === 'pending') await updater(own.update, ['confirm', ...data])
       },

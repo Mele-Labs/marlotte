@@ -1,9 +1,9 @@
 'use strict'
 // A file in the app's folder that desktop/keeper.cjs doesn't list may be the owner's: each copy has it, or says why not.
 const assert = require('node:assert/strict')
-const { test } = require('node:test'), { spawnSync } = require('node:child_process')
+const { test } = require('node:test'), { spawnSync, fork } = require('node:child_process')
 const fs = require('node:fs'), path = require('node:path'), { DatabaseSync } = require('node:sqlite')
-const { keeper } = require('../keeper.cjs'), { extras, putBack } = require('../keeper-others.cjs')
+const { keeper } = require('../keeper.cjs'), { bringer } = require('../bring-work.cjs'), { extras, putBack } = require('../keeper-others.cjs')
 const HOSTS = 'fixture.crew-hosts/marlotte', KEY = 'stand-in-for-the-owners-key-0123'
 
 function place(t, more) {
@@ -181,4 +181,63 @@ test('a copy stays good when a later build knows one of its files, and only name
   fs.writeFileSync(path.join(at, 'record.json'), JSON.stringify(record))
   assert.ok(keep.good(copy))
   assert.equal(has(copy).length, 4)
+})
+
+/** One start of the installed app's keeper, with a stand-in for the Engine: what the owner is told once the window is there. */
+async function opened({ top, base }) {
+  const engine = path.join(top, 'engine'), port = path.join(top, 'port.cjs'), sock = JSON.stringify(path.join(base, 'fixture/fleet.sock'))
+  fs.writeFileSync(engine, `#!${process.execPath}\nif (process.argv[2] === 'upgrade') process.exit(0); process.on('SIGTERM', () => process.exit(0)); require('node:fs').rmSync(${sock}, { force: true }); require('node:http').createServer((q, s) => s.end('{}')).listen(${sock})\n`, { mode: 0o700 })
+  fs.writeFileSync(port, `const { EventEmitter } = require('node:events'); process.parentPort = Object.assign(new EventEmitter(), { postMessage: message => process.send(message) }); process.on('message', data => process.parentPort.emit('message', { data }))`)
+  const child = fork(path.join(__dirname, '../keeper-main.cjs'), { execArgv: ['-r', port] })
+  const ask = (id, op, input) => new Promise((go, stop) => { child.on('message', m => { if (m.id === id) m.error === undefined ? go(m.result) : stop(Error(m.error)) }); child.send({ id, op, input }) })
+  try {
+    const { notes } = await ask(1, 'open', { base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies'), engine, update: '/usr/bin/true', aside: [], every: 60_000 })
+    await ask(2, 'stop')
+    return notes
+  } finally { child.kill() }
+}
+
+test('after data is put back the owner is told what isn’t there, and not of what still is, also the second time', async t => {
+  const at = place(t), { base, put } = at, keep = keeper({ base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies') })
+  put(name('fine.txt'), 'fine'); put(name('hurt.txt'), 'hurt'); put(name('shut.txt'), 'shut'); put(name('gone.key'), 'mine'); fs.chmodSync(path.join(base, name('shut.txt')), 0)
+  const copy = keep.copyNow([]), damage = () => fs.writeFileSync(path.join(base, 'fixture/fleet.sqlite'), 'no store')
+  fs.writeFileSync(path.join(base, 'Copies', copy, 'others/files', name('hurt.txt')), 'other')
+  for (const file of ['fine.txt', 'hurt.txt', 'gone.key']) fs.rmSync(path.join(base, name(file)))
+  damage()
+  const [first, ...more] = await opened(at)
+  assert.deepEqual(more, [])
+  assert.match(first.title, /put your data back/)
+  assert.match(first.message, /is damaged\. .*Damaged in that copy, .*: hurt\.txt\. Not in that copy, so not put back: gone\.key\.$/)
+  assert.equal(read(path.join(base, name('fine.txt'))), 'fine')
+  damage()
+  const [second] = await opened(at)
+  assert.doesNotMatch(second.message, /shut|fine|hurt|gone/)
+  assert.deepEqual(await opened(at), [])
+})
+
+test('a move that was cut off and can’t go on says that nothing was moved, and why, at the next start', async t => {
+  const at = place(t), other = place(t), { base, put } = at, names = { home: 'fixture', profile: 'test' }, spec = { base, ...names, ship: 'marlotte', copies: path.join(base, 'Copies') }
+  put('crew.json', '{"sitting":"sitting-abc123"}')
+  const cut = bringer(spec, keeper(spec), step => { if (step === 'agreed') throw Error('killed') })
+  assert.throws(() => cut.bring({ from: other.base, theirs: other.keep, names, upgrade() {} }), /killed/)
+  put(name('late.txt'), 'written since')
+  const [told, ...more] = await opened(at)
+  assert.deepEqual(more, [])
+  assert.equal(told.title, 'Your work was not moved')
+  assert.match(told.message, /in no copy.*nothing was changed.*late\.txt/s)
+  assert.equal(read(path.join(base, name('late.txt'))), 'written since')
+  assert.deepEqual(await opened(at), [])
+})
+
+test('one that is damaged in the copy as a cut-off move goes on is named', async t => {
+  const at = place(t), other = place(t), { base, put } = at, names = { home: 'fixture', profile: 'test' }, spec = { base, ...names, ship: 'marlotte', copies: path.join(base, 'Copies') }, keep = keeper(spec)
+  put('crew.json', '{"sitting":"sitting-abc123"}')
+  const theirs = () => other.keep, from = { theirs, names, upgrade() {} }
+  bringer(spec, keep).bring({ from: other.base, ...from, theirs: other.keep })
+  put(name('one.txt'), 'one')
+  bringer(spec, keep).back(from)
+  assert.throws(() => bringer(spec, keep, step => { if (step === 'going') throw Error('killed') }).back(from), /killed/)
+  fs.writeFileSync(path.join(base, 'Copies', keep.all().at(-1), 'others/files', name('one.txt')), 'other')
+  const [told] = await opened(at)
+  assert.match(told.title + told.message, /damaged.*one\.txt/s)
 })

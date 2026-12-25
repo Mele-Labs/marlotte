@@ -6,7 +6,7 @@ const path = require('node:path')
 const { execFile, spawnSync } = require('node:child_process')
 const { keeper } = require('./keeper.cjs')
 const { bringer } = require('./bring-work.cjs')
-const { putBack } = require('./keeper-others.cjs')
+const { putBack, noted } = require('./keeper-others.cjs')
 
 process.umask(0o077)
 const port = process.parentPort
@@ -17,7 +17,6 @@ const stop = (plain, more) => { throw Object.assign(Error([plain, more].filter(B
 // What is being waited for (opening.cjs).
 const doing = what => port.postMessage({ doing: what })
 
-const PUT = 'Put back from the last copy.'
 /** The Engine a killed app left running, which only this app starts. */
 async function leftover(engine) {
   const pids = () => spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').map(line => /^\s*(\d+) (.*)$/.exec(line))
@@ -51,9 +50,10 @@ async function begin(spec) {
   const home = path.join(spec.base, spec.home), store = path.join(home, 'fleet.sqlite')
   const env = { HOME: spec.base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
   // Work that was being brought here when that was cut off (scripts/bring-work).
-  if (bringer(spec, keep).finish()) say('The other Marlotte’s work is here now.')
+  // What the owner is to hear once the window is there (installed.cjs), and the log now.
+  const notes = [], note = (title, message) => { notes.push({ title, message }); say(title + '. ' + message) }
+  if (bringer(spec, keep).finish(note)) say('The other Marlotte’s work is here now.')
   const last = keep.newest(), moved = keep.moved(last, spec.aside), wrong = (last || fs.existsSync(store)) && keep.trouble(store, moved ? undefined : last)
-  let note
   if (wrong) {
     if (!last) stop(`Marlotte’s data ${wrong}, and there is no copy that can be read. Nothing was changed.`)
     if (moved) stop(`Marlotte’s data ${wrong} since it was last put in place, and no copy has been made of it since. Nothing was changed.`, `The data from before is in ${path.join(spec.base, 'Updates/kept')}.`)
@@ -61,15 +61,13 @@ async function begin(spec) {
     const aside = path.join(spec.base, 'Set aside', new Date().toISOString().replace(/[:.]/g, '-'))
     fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
     for (const end of ['-wal', '-shm', '']) if (fs.existsSync(store + end)) fs.renameSync(store + end, path.join(aside, 'fleet.sqlite' + end))
-    const { both, stuck } = putBack({ base: spec.base, files: keep.listed(last), aside, strange: keep.strange, write: keep.write }), left = Object.keys(keep.record(last).left)
+    const { both, stuck } = putBack({ base: spec.base, files: keep.listed(last), aside, strange: keep.strange, write: keep.write })
     const part = store + '.part'
     fs.rmSync(part, { force: true })
     keep.write(part, fs.readFileSync(keep.inCopy(last)))
     fs.renameSync(part, store)
     keep.sync(home)
-    note = `Marlotte’s data ${wrong}. ${PUT} What was there is in ${aside}.${[[both, 'There too, as a newer one is in use or it couldn’t go back to its place'], [stuck, `Only in that copy, ${keep.inCopy(last, '.')}, as it couldn’t be put back`], [left, 'Not in that copy, so not put back']]
-      .map(([files, why]) => files.length ? ` ${why}: ${files.map(file => path.basename(file)).join(', ')}.` : '').join('')}`
-    say(note)
+    note('Marlotte put your data back from its last copy', `It was made ${keep.made(last)}, and what you wrote after that isn’t in it. The data that was in use ${wrong}. What was there is in ${aside}.${noted({ base: spec.base, both, stuck, damaged: keep.damaged(last), left: Object.keys(keep.record(last).left), copy: keep.inCopy(last, '.') })}`)
   }
   if (fs.existsSync(store)) {
     doing('copy')
@@ -85,7 +83,7 @@ async function begin(spec) {
   doing('engine')
   keeping = await keep.supervise({ engine: spec.engine, env, every: spec.every, patience: spec.patience, quits: () => quits, say, by: 'desktop/keeper.cjs', started,
     tell: (title, message) => port.postMessage({ tell: { title, message } }), gone: () => port.postMessage({ gone: true }) })
-  return { note }
+  return { notes }
 }
 
 const does = {
