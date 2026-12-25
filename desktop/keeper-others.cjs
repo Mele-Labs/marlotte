@@ -159,8 +159,9 @@ function putBack({ base, files, aside, strange, write }) {
  *  in its place needs no word. */
 function noted({ base, both, stuck, damaged, left, copy }) {
   const there = file => { try { return Boolean(fs.lstatSync(path.join(base, file), { throwIfNoEntry: false })) } catch { return false } }
+  const gone = files => files.filter(file => !there(file))
   return [[both, 'There too, as a newer one is in use or it couldn’t go back to its place'], [stuck, `Only in that copy, ${copy}, as it couldn’t be put back`],
-    [damaged, `Damaged in that copy, ${copy}, so not put back`], [left.filter(file => !there(file)), 'Not in that copy, so not put back']]
+    [gone(damaged), `Damaged in that copy, ${copy}, so not put back`], [gone(left), 'Not in that copy, so not put back']]
     .map(([files, why]) => files.length ? ` ${why}: ${files.map(file => path.basename(file)).join(', ')}.` : '').join('')
 }
 

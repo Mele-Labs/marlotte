@@ -63,7 +63,7 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'closing', 'edit-menu', 'page-link', 'profile', 'attention', 'step-needs', 'location', 'startup', 'conversation', 'reports', 'deck'])
+for (const id of ['main', 'closing', 'app-life', 'edit-menu', 'page-link', 'profile', 'attention', 'step-needs', 'location', 'startup', 'conversation', 'reports', 'deck'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 emit('private-files.cjs', read(desktop + '/private-files.cjs'))
 emit('acceptance.cjs', read(desktop + '/acceptance.cjs')) // deck needs it in every build

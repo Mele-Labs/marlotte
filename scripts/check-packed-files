@@ -58,9 +58,9 @@ ELSEWHERE = {
     ("journal.cjs", "visual-evidence.cjs"): "journal with --visuals",
 }
 # These loads are taken only in the installed app: (who loads, what).
-INSTALLED = {("main.cjs", name) for name in ("installed.cjs", "opening.cjs", "putting-back.cjs", "updates.cjs")}
+INSTALLED = {("main.cjs", "putting-back.cjs")} | {("app-life.cjs", name) for name in ("installed.cjs", "opening.cjs", "updates.cjs")}
 # Not loaded in the installed app, which has its own.
-OTHER = {"crew-pins.cjs": "main.cjs takes them from installed.cjs"}
+OTHER = {"crew-pins.cjs": "app-life.cjs gives main.cjs those of installed.cjs"}
 # (who loads, the expression): what it can be.
 WORKED_OUT = {
     ("main.cjs", "codex ? './attended.cjs' : './conversation.cjs'"): ["attended.cjs", "conversation.cjs"],

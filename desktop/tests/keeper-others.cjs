@@ -199,9 +199,9 @@ async function opened({ top, base }) {
 
 test('after data is put back the owner is told what isn’t there, and not of what still is, also the second time', async t => {
   const at = place(t), { base, put } = at, keep = keeper({ base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies') })
-  put(name('fine.txt'), 'fine'); put(name('hurt.txt'), 'hurt'); put(name('shut.txt'), 'shut'); put(name('gone.key'), 'mine'); fs.chmodSync(path.join(base, name('shut.txt')), 0)
+  put(name('fine.txt'), 'fine'); put(name('hurt.txt'), 'hurt'); put(name('whole.txt'), 'whole'); put(name('shut.txt'), 'shut'); put(name('gone.key'), 'mine'); fs.chmodSync(path.join(base, name('shut.txt')), 0)
   const copy = keep.copyNow([]), damage = () => fs.writeFileSync(path.join(base, 'fixture/fleet.sqlite'), 'no store')
-  fs.writeFileSync(path.join(base, 'Copies', copy, 'others/files', name('hurt.txt')), 'other')
+  for (const file of ['hurt.txt', 'whole.txt']) fs.writeFileSync(path.join(base, 'Copies', copy, 'others/files', name(file)), 'other')
   for (const file of ['fine.txt', 'hurt.txt', 'gone.key']) fs.rmSync(path.join(base, name(file)))
   damage()
   const [first, ...more] = await opened(at)
@@ -211,7 +211,7 @@ test('after data is put back the owner is told what isn’t there, and not of wh
   assert.equal(read(path.join(base, name('fine.txt'))), 'fine')
   damage()
   const [second] = await opened(at)
-  assert.doesNotMatch(second.message, /shut|fine|hurt|gone/)
+  assert.doesNotMatch(second.message, /shut|fine|hurt|whole|gone/)
   assert.deepEqual(await opened(at), [])
 })
 
