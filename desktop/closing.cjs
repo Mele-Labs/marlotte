@@ -104,7 +104,8 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       // quit that asks again or is cancelled leaves it working.
       await voyage?.idle?.()
       if (last && unseen().length) return !quiet() && ask()
-      if (!phase.goes()) return false
+      // An update never stops a merge into the owner's project that began meanwhile. It waits for it (updates.cjs).
+      if (!phase.goes() || (phase.at === 'update' && voyage?.merging?.())) return false
       if (last) attention?.close()
       // Nothing awaits between the check and the stop: an allow can't be
       // sent unseen while the journal closes.

@@ -14,7 +14,7 @@ const SHUT = ['dirty', 'branch', 'busy', 'half', 'copied']
 // What only the owner can merge, however often it is tried.
 const PLAIN = ['attributes', 'submodule', 'capitals', 'filter']
 // How long closing waits for a merge, how long for what it stops after that, and when one no longer keeps an update waiting.
-const CLOSE = 10_000, STOP = 2000, LONG = 120_000
+const CLOSE = 10_000, STOP = 2000
 
 const tipOf = (dir, branch) => git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]).catch(() => undefined)
 const changedIn = async (dir, ...range) => (await git(dir, ['diff', '--name-only', '--no-renames', '-z', ...range])).split('\0').filter(Boolean)
@@ -230,7 +230,8 @@ class Landing {
   }
   // Nothing is begun in the project once the app is closing, or while the Engine can't be reached.
   allowed() { return !this.closing && this.mayMerge() }
-  merging() { return this.since !== undefined && this.now() - this.since < LONG }
+  // However long it takes: it may still be writing in the project, until it has ended.
+  merging() { return this.since !== undefined }
   // Ends once what is being done to the project is done. Git that hangs is told to stop, and what is left halfway is set right at
   // the next start.
   async close(limit = CLOSE) {

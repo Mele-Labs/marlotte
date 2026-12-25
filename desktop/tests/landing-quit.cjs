@@ -16,6 +16,7 @@ if (child === 'app') {
   setTimeout(async () => {
     Object.assign(w, { all: kept.all, ins: kept.ins, going: kept.going, slugs: new Map(kept.slugs), folder: kept.folder, assigned: kept.assigned }); w.start()
     while (!met) { w.h.look(); await new Promise(go => setTimeout(go, 10)) }
+    w.skip = 600_000 // ten minutes later it is still under way
     const merging = w.h.merging(), from = Date.now(); await w.h.close(how === 'slow' ? 5000 : 500)
     fs.writeSync(1, JSON.stringify({ merging, took: Date.now() - from, after: w.h.merging() }))
     process.exit(0)
