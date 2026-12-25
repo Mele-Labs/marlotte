@@ -18,4 +18,9 @@ module.exports = async ({ check, visit }) => {
     if (ok) { await s.page.evaluate(() => { window.development.save = async () => ({ profile: { schema: 1, revision: 0, place: 'home', home: { text: '', start: 0, end: 0 }, conversations: { text: '', start: 0, end: 0 } } }) }); check(`called off, ending ${name}: the next quit has nothing to ask`, await s.page.evaluate(() => window.prepareClose()) === true && await s.page.evaluate(() => window.unkept()) === false) }
     await s.close()
   }
+  // A quit's code that a slow page only gets to once the quit is over does nothing.
+  const s = await visit(); await s.list(); await s.pane.locator('[data-new-page]').click(); await s.title.fill('Night orders'); await s.write(0, 'One')
+  const late = await s.page.evaluate(() => window.prepareClose(Date.now() - 1)); await s.page.keyboard.type(' two')
+  check('called off before it began: nothing is frozen', late === false && await s.block.first().textContent() === 'One two', await s.block.first().textContent())
+  check('and one in time still closes', await s.page.evaluate(() => window.prepareClose(Date.now() + 5000)) === true); await s.close()
 }

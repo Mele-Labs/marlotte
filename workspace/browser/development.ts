@@ -99,7 +99,7 @@ declare global {
       updates?: UpdatesPort
       beside?: { read(): Promise<number | undefined>; save(width: number): Promise<boolean>; changed(fn: (width: number) => void): () => void }
     }
-    prepareClose(): Promise<boolean>
+    prepareClose(before?: number): Promise<boolean>
     unkept(): boolean | Unsaved[]
     turnsInto(): [string, string, boolean][]
     canDiscuss(): boolean; canComment(): boolean
@@ -1082,9 +1082,9 @@ window.unkept = () => unsaved([dirty, waits.lost(), pages?.unkept(), journey?.un
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 Object.assign(window, { canDiscuss: () => pages?.asks() ?? false, canComment: () => pages?.comments() ?? false })
-window.prepareClose = async () => {
-  // Nothing can be written before the page has what it opens with.
-  if (!data) return true
+window.prepareClose = async (before = Infinity) => {
+  // Nothing can be written before the page has what it opens with. A page that loaded slowly gets to this once the quit is over.
+  if (!data || Date.now() > before) return !data
   if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
   waits.still()
   capture()

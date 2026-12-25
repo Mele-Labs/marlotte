@@ -14,7 +14,7 @@ function life({ pkg = {}, press = 0 } = {}) {
 async function quit(unkept, { crew = [], ...how } = {}) {
   const { asked, dialog, life: { closes } } = life(how), views = new Set()
   if (how.nobody) delete dialog.recorded
-  const view = { send() {}, isDestroyed: () => false, async executeJavaScript(code) { if (unkept === null) throw Error('it is gone'); return code === 'window.prepareClose()' ? false : unkept } }
+  const view = { send() {}, isDestroyed: () => false, async executeJavaScript(code) { if (unkept === null) throw Error('it is gone'); return code.startsWith('window.prepareClose(') ? false : unkept } }
   view.window = { isFocused: () => true, destroy: () => views.delete(view) }
   views.add(view)
   const { closing } = closes({ views, reveal() {}, crew: { busy: () => crew.map(name => ({ name })), quit: async () => asked.push('the crew stops'), close: async () => {} } })
@@ -32,6 +32,8 @@ test('each question names what would be lost, and Cancel is what Return and Esca
   assert.deepEqual(await quit(['Home']), [box('Quit without saving how you arranged Home?', 'What isn’t saved opens as it was saved last.')])
   assert.deepEqual(await quit([true, { pictures: 1, of: 'First mate' }]), [box('Quit without your latest words and picture?', 'Marlotte hasn’t saved them. Copy the words out first, or they may be lost. The picture is in First mate’s message box and wasn’t sent.')])
   assert.deepEqual(await quit([true, { pictures: 1, of: 'First mate' }, { pictures: 2, of: 'Engineer' }]), [box('Quit without your latest words and pictures?', 'Marlotte hasn’t saved them. Copy the words out first, or they may be lost. The pictures are in First mate’s and Engineer’s message boxes and weren’t sent.')])
+  // An answer it doesn't know is about words, so it never stays open without a word.
+  for (const odd of [{ pictures: 1 }, { words: true }, [{ pictures: 0, of: 'First mate' }], [null], [], 'yes', 7]) assert.deepEqual(await quit(odd), [WORDS], JSON.stringify(odd))
   // Kept after all, there is nothing to ask, and nothing is closed.
   assert.deepEqual(await quit(false), [])
 })

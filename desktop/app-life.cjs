@@ -4,6 +4,7 @@
 const { app, BrowserWindow, dialog, shell, utilityProcess } = require('electron')
 const { join } = require('node:path')
 const pkg = require('./package.json')
+const leaveAsks = require('./leave-asks.cjs')
 const { silent } = pkg
 
 // Opened from the Dock, with a folder, an Engine and updates of its own. `mine` is what that gave once it is open.
@@ -70,7 +71,7 @@ function closes({ views, crew, attention, voyage, work, chat, reveal, handle, br
     const left = await unkept(list)
     // It answered a moment ago.
     if (left.includes(SILENT)) return lost(closing.still())
-    const said = require('./leave-asks.cjs')(left)
+    const said = leaveAsks(left)
     return !!said && ask(said)
   }
   // The page is gone or hangs, so nothing can be asked in the window, or read from it.

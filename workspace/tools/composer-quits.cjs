@@ -3,7 +3,7 @@
 if (require.main === module) { console.error('These are parts of composer-press.cjs, which runs them.'); process.exit(1) }
 const pastePicture = field => field.evaluate(f => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0))], 'sketch.png', { type: 'image/png' })); f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })
 exports.pastePicture = pastePicture
-exports.quits = async ({ start, check, width, theme }) => {
+exports.quits = async ({ start, check, width, theme, question }) => {
   let s
   const sends = async () => (await s.own()).filter(r => r.action === 'send'), shown = () => s.seen('[data-own-piece=picture]')
   // What isn't on this Mac is said once: beside the picture while the words are safe, and under the box for the whole of it.
@@ -37,6 +37,14 @@ exports.quits = async ({ start, check, width, theme }) => {
     await s.page.evaluate(answer => { const own = window.offlineVoyage.crew.own, was = own.act; own.act = r => r.action !== 'send' ? was(r) : new Promise(go => answer === 'never' || setTimeout(go, 150, answer === 'ok' ? { ok: true } : { refused: 'unsaved' })) }, answer)
     await s.field.press('Enter'); const at = Date.now(), said = await quits()
     check(`a Return main ${answer === 'ok' ? 'takes' : answer === 'no' ? 'can’t write down' : 'never answers'} is waited for${answer === 'no' ? box ? ', and its words are kept' : ', and its words are asked about' : ''}, ${s.at}`, said === asks && Date.now() - at < 7000, [said, Date.now() - at]); await s.close()
+  }
+  // The same for his own words to something it asks.
+  for (const [answer, asks, left] of [['ok', 'true,false', ''], ['no', 'true,false', 'Neither, use UTC'], ['never', 'false,true', '']]) {
+    s = await start({ width, theme }); await s.page.evaluate(() => { window.unsentHost = async (what, now) => { if (what === 'keep') { window.__kept = now?.text; return true } } })
+    await s.add({ ...question, input: { questions: question.input.questions.slice(0, 1) } }); await s.state('waiting'); await s.ripe(); const words = s.box.locator('[data-own-words]'); await words.fill('Neither, use UTC'); await s.rest()
+    await s.page.evaluate(answer => { const own = window.offlineVoyage.crew.own, was = own.act; own.act = r => r.action !== 'answer' ? was(r) : new Promise(go => { window.__answered = true; answer === 'never' || setTimeout(go, 150, answer === 'ok' ? { ok: true } : { refused: 'unsaved' }) }) }, answer)
+    await words.press('Enter'); const said = await quits(), [sent, kept] = await s.page.evaluate(() => [window.__answered, window.__kept])
+    check(`an answer main ${answer === 'ok' ? 'takes' : answer === 'no' ? 'can’t write down is waited for, and its words are kept' : 'never answers is asked about'}, ${s.at}`, sent && said === asks && (kept ?? '') === left, [sent, said, kept]); await s.close()
   }
   s = await start({ width, theme }); await s.field.fill('Like this'); const still = await s.page.evaluate(() => window.prepareClose()); await s.page.keyboard.type(' one'); await s.page.keyboard.press('Enter'); await s.rest()
   check(`found safe, the box takes nothing more, ${s.at}`, still === true && await s.field.inputValue() === 'Like this' && !(await sends()).length, [still, await s.field.inputValue()])

@@ -48,7 +48,7 @@ const standIn = ({ models }) => {
   }
   p.tell('own')
 }
-;pieces(4, 904, process.env.COMPOSER_ONLY, async takes => {
+;pieces(4, 916, process.env.COMPOSER_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
@@ -405,7 +405,7 @@ const standIn = ({ models }) => {
       check(`pressed twice it goes once, and words typed meanwhile stay, ${s.at}`, (await sends()).length === 1 && /and more/.test(await s.field.inputValue()), [await sends(), await s.field.inputValue()]); await s.close()
       await pictured(true); await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
       check(`kept, it is shown and says nothing more, ${s.at}`, await shown() === 1 && await s.box.locator('[data-own-piece=picture]').innerText() === '', await shown()); await s.close()
-      await quits({ start, check, width, theme })
+      await quits({ start, check, width, theme, question })
       s = await start({ width, theme }); await s.field.fill('Like this one')
       await s.page.evaluate(() => { FileReader.prototype.readAsDataURL = function () { setTimeout(() => this.onerror(), 200) } }); await paste(); await s.field.press('Enter'); await s.page.waitForTimeout(400)
       check(`with one that can't be read nothing goes, and the box says why, ${s.at}`, !(await sends()).length && await s.field.inputValue() === 'Like this one' && /^Not sent: a picture couldn’t be attached/.test(await s.box.locator('[data-own-feedback]').innerText()), await s.box.innerText()); await s.close()

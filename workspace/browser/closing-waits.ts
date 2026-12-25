@@ -10,8 +10,10 @@ export function unsaved(all: (Unsaved | false | undefined)[]): boolean | Unsaved
 }
 export function closingWaits(root?: HTMLElement, limit = LIMIT) {
   let lost = false, turn = 0, wroteIn: Element | null = null
+  // The waits that ran out of time, until each ends. While there are any, an update doesn't try to close the window again.
+  const hung = new Set<Promise<unknown>>()
   return {
-    lost: () => lost,
+    lost: () => lost || hung.size > 0,
     // Nothing more is taken once it is found safe: the app can need a while yet to go.
     still() {
       turn++
@@ -34,8 +36,11 @@ export function closingWaits(root?: HTMLElement, limit = LIMIT) {
       const mine = turn
       let timer: ReturnType<typeof setTimeout> | undefined
       const late = new Promise<false>(go => { timer = setTimeout(() => go(false), limit) })
-      const safe = (on: Closing) => Promise.race([Promise.resolve(on).then(x => x !== false, () => false), late])
-      const [kept] = await Promise.all([Promise.all(words.map(safe)), safe(Promise.allSettled(words).then(notes)), ...others.map(safe)])
+      const safe = (on: Closing, words = false) => {
+        const done = Promise.resolve(on).then(x => x !== false, () => false)
+        return Promise.race([done, late.then(() => { if (words && mine === turn) { hung.add(done); void done.then(() => hung.delete(done)) } return false })])
+      }
+      const [kept] = await Promise.all([Promise.all(words.map(w => safe(w, true))), safe(Promise.allSettled(words).then(notes)), ...others.map(o => safe(o))])
       clearTimeout(timer)
       if (mine === turn) lost = !kept.every(Boolean)
     },

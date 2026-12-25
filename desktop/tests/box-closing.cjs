@@ -114,16 +114,29 @@ test('pictures in two boxes are added up, and each box is named', async () => {
 })
 
 test('Pages and notes share the limit, and a wait that says no or fails stands for words', async () => {
-  const waits = closingWaits(undefined, 100), kept = Promise.resolve(true), nothing = () => undefined
+  let waits = closingWaits(undefined, 100); const kept = Promise.resolve(true), nothing = () => undefined
   for (const [words, lost] of [[kept, false], [undefined, false], [Promise.resolve(false), true], [Promise.reject(Error('gone')), true], [never(), true]]) { await waits.all([words], nothing, []); assert.equal(waits.lost(), lost) }
   // What knows for itself what it holds isn't counted here, and never holds the rest up.
-  const at = Date.now(); await waits.all([kept], never, [never(), never()]); assert.equal(waits.lost(), false); assert.ok(Date.now() - at < 400)
+  waits = closingWaits(undefined, 100); const at = Date.now(); await waits.all([kept], never, [never(), never()]); assert.equal(waits.lost(), false); assert.ok(Date.now() - at < 400)
   const order = []; await waits.all([soon(0, 20).then(() => { order.push('Page') })], async () => { order.push('notes') }, []); assert.deepEqual(order, ['Page', 'notes'])
 })
 
 test('it is said what would be lost before main stops waiting for the window', () => {
   const patience = +/const PATIENCE = (\d+)/.exec(require('node:fs').readFileSync(require.resolve('../closing.cjs'), 'utf8'))[1]
   assert.ok(LIMIT + 500 <= patience, `${LIMIT} of ${patience}`)
+})
+
+test('what ran out of time counts until it ends, so an update waits for it and doesn’t try again', async () => {
+  for (const ends of [true, false]) {
+    const root = { inert: false }, was = [globalThis.document, globalThis.HTMLElement]
+    globalThis.document = { activeElement: null, body: null }; globalThis.HTMLElement = class {}
+    try {
+      const waits = closingWaits(root, 40); let go; const page = new Promise(x => { go = x })
+      waits.still(); await waits.all([page, soon(true)], () => undefined, []); waits.again()
+      assert.deepEqual([waits.lost(), root.inert], [true, false], 'the window is his again, and it isn’t said to be saved')
+      go(ends); await soon(); assert.equal(waits.lost(), false, 'from then on the Page itself knows')
+    } finally { [globalThis.document, globalThis.HTMLElement] = was }
+  }
 })
 
 test('a quit called off while a save is under way leaves nothing behind when that ends', async () => {
