@@ -140,15 +140,17 @@ async function last({ check, text, quiz, NEW, HERE, own, name, at, width, using,
 async function during({ check, text, quiz, own, name, at, width, using }) {
   const about = s => text(s.box.first()), line = s => text(s.box.locator('[id$=quiz-said]')), on = s => text(s.box.locator('[id$=quiz-title]'))
   // Another answer isn't taken until the last one is saved. Next looks it, then takes a press at once, where it was.
-  for (const fails of [false, true]) await using(1, async (s, page) => {
-    const which = `${name}: ${fails ? 'a save that fails after 2.5 s' : 'a slow save'}`, next = s.box.locator('[data-quiz-answer]'), looks = () => s.box.locator('[data-quiz-press]').evaluateAll(all => all.map(b => b.ariaDisabled === 'true' && +getComputedStyle(b).opacity < 1)), high = () => next.evaluate(b => b.getBoundingClientRect().y)
+  for (const fails of [false, true, undefined]) await using(1, async (s, page) => {
+    const which = `${name}: ${fails ? 'a save that fails after 2.5 s' : fails === false ? 'a slow save' : 'saved, and slow to be read again'}`, next = s.box.locator('[data-quiz-answer]'), looks = () => s.box.locator('[data-quiz-press]').evaluateAll(all => all.map(b => b.ariaDisabled === 'true' && +getComputedStyle(b).opacity < 1)), high = () => next.evaluate(b => b.getBoundingClientRect().y)
     // With the mouse, where it stands. The browser tool's own click may scroll the page first and press in the same moment.
     const hit = async () => { const r = await next.boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2) }
-    s.refuse(fails); const done = s.hold(); await press(page); await s.said(quiz[2].question); await s.box.locator('[data-quiz-choice]').nth(1).click(); await page.waitForTimeout(900)
-    const was = await looks(), y = await high(); await hit(); await page.waitForTimeout(200)
-    check(`${which}: until then Next and Skip look unready, and a press on Next says why`, was.length === 2 && was.every(Boolean) && await on(s) === quiz[2].question && await line(s) === 'Still saving your last answer.', [was, await about(s)])
-    await s.shot(`write-on-${at}-${width}-still${fails ? '-fails' : ''}`)
-    if (fails) await page.waitForTimeout(1400); done(); s.refuse(false); s.slow(0); await s.box.locator('[data-quiz-answer]:not([aria-disabled])').waitFor()
+    // Saved, but what is there now is read late.
+    const late = async () => { s.slow(0); await page.evaluate(() => { const wait = new Promise(go => { window.__read = go }); for (const name of ['__page', '__host']) { const run = window[name]; window[name] = async (...x) => { if (x[0] !== 'quiz-act') await wait; return run(...x) } } }); return () => page.evaluate(() => window.__read()) }
+    s.refuse(!!fails); const done = fails === undefined ? await late() : s.hold(); await press(page); await s.said(quiz[2].question); await s.box.locator('[data-quiz-choice]').nth(1).click(); await page.waitForTimeout(900)
+    const was = await looks(), y = await high(), saving = await line(s); await hit(); await page.waitForTimeout(200)
+    check(`${which}: until then Next and Skip look unready, and a press on Next says why`, was.length === 2 && was.every(Boolean) && saving === 'Saving your last answer…' && await on(s) === quiz[2].question && await line(s) === 'Still saving your last answer.', [was, saving, await about(s)])
+    await s.shot(`write-on-${at}-${width}-still${fails ? '-fails' : fails === false ? '' : '-read'}`)
+    if (fails) await page.waitForTimeout(1400); await done(); s.refuse(false); s.slow(0); await s.box.locator('[data-quiz-answer]:not([aria-disabled])').waitFor()
     const now = await high(), kept = await s.box.locator('input').nth(1).isChecked(); if (fails) await page.waitForTimeout(700); await hit()
     await page.waitForTimeout(600); check(`${which}: then ${fails ? 'they go on, with that one still named' : 'Next is where it was, ready at once'}, and what they chose meanwhile is what goes`, kept && (fails || now === y) && s.given().at(-1) === quiz[2].choices[1].choice && s.given().length === (fails ? 2 : 3) && (!fails || await s.box.locator('[data-quiz-unsaved]').count() === 1 || await on(s) === quiz[1].question), [kept, y, now, s.given(), await about(s)])
   })
