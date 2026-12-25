@@ -22,14 +22,20 @@ const KEPT = 'Work reported to Marlotte'
 const FIRST = 'Everything changed in this copy so far.'
 const JOINED = 'Where the reported work began'
 // In the message of a kept commit: other kept work that its files have a part of, work that was taken out on the same branch
-// without the copy's history showing it, that branch, and the one it was made from (truly).
-const PART = 'Has some of ', TOOK = 'Took out some of ', BRANCH = 'On the branch ', FROM = 'Made right from '
+// without the copy's history showing it, that branch, earlier results of the same step that it takes the place of, and the one
+// it was made from (truly).
+const PART = 'Has some of ', TOOK = 'Took out some of ', BRANCH = 'On the branch ', REDO = 'Instead of ', FROM = 'Made right from '
 const lineOf = (body, what) => body.find(l => l.startsWith(what))?.slice(what.length)
 // The crew can write a message like ours, so only a whole commit id is taken from one.
 const idsOf = (body, what) => body.filter(l => l.startsWith(what)).map(l => l.slice(what.length)).filter(id => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id))
 
 const refTo = sha => ({ kind: 'url', id: 'marlotte:work/' + sha })
 const workOf = refs => (refs ?? []).map(r => r.kind === 'url' ? REF.exec(r.id)?.[1] : undefined).find(Boolean)
+// What was kept for a step's results so far, whoever did it. Its next one takes their place, so it is compared with them.
+function earlier(all, step) {
+  const ours = new Set(all.filter(x => x.kind === 'assignment' && x.body.step === step).map(x => x.id))
+  return [...new Set(all.filter(x => x.kind === 'handback' && ours.has(x.body.assignment)).map(x => workOf(x.refs)).filter(Boolean))]
+}
 
 // For every Git that reads a crew member's copy or the project: a commit is what its id says, whatever stand-in or other
 // parents a copy has given it, and no program a copy names is run: not a hook, not one that watches its files, and not one that checks who signed a commit. A `-c`
@@ -79,6 +85,7 @@ async function together(folder, last, from, index, at) {
 
 // ---- What a copy still has of what was kept for it ----
 const about = async (dir, sha) => { const [, parents, name, at, ...body] = (await git(dir, ['log', '-1', '--format=%H%n%P%n%s%n%ct +0000%n%b', '--end-of-options', sha])).split('\n'); return { parents: parents.split(' '), name, at, body } }
+const isHere = (dir, sha) => git(dir, ['cat-file', '-e', sha + '^{commit}']).then(() => true, () => false)
 // The commit the crew's copy was at when this was kept, and the kept commit it follows, if any.
 const ownOf = one => one.parents[1] ?? one.parents[0]
 async function before(dir, one) {
@@ -152,26 +159,45 @@ async function still(dir, kept, own, tree, base) {
   if (await all(dir, met, kept, tree)) return { follows: true, some: true }
   return { follows: false, some: await shares(dir, base ?? met, kept, tree), its: met === its ? its : undefined }
 }
+// The same for a result of a step that was done before: `redo` has the step's own earlier ones, which this one takes the place of,
+// so nothing of them has to be there. Whatever lies under them, or was done on top by another step, does.
+async function goesOn(dir, one, own, tree, redo) {
+  const has = await still(dir, one, own, tree)
+  if (has.follows || !redo.length) return has
+  let mine = one
+  while (mine && !redo.includes(mine)) mine = await before(dir, await about(dir, mine))
+  if (!mine || mine !== one && !await all(dir, mine, one, tree)) return has
+  const under = await before(dir, await about(dir, mine))
+  return !under || (await goesOn(dir, under, own, tree, redo)).follows ? { follows: true, some: true } : has
+}
 // The commit of these files that follows what the copy still has, of what was `kept` for it, newest first, and otherwise
 // begins `from` the project. What it has only a part of is named in its message, and so is what was taken out on the
 // same `branch`, where the copy's history doesn't show that: it was never committed, or its commits were written anew.
-async function follow(dir, { kept, own, tree, from, index, at, branch, say = [] }) {
+async function follow(dir, { kept, own, tree, from, index, at, branch, redo = [], say = [] }) {
   let last, start
+  // One kept in another project isn't here, and is no trouble.
+  redo = [...new Set((await Promise.all(redo.map(async one => await isHere(dir, one) ? [one, await truly(dir, one)] : []))).flat())]
   const past = []
   for (const one of kept) {
-    const { follows, some, its } = await still(dir, one, own, tree)
+    const { follows, some, its } = await goesOn(dir, one, own, tree, redo)
     if (follows) { last = one; break }
     start ??= its
-    if ((its || some) && (!branch || [undefined, branch].includes(lineOf((await about(dir, one)).body, BRANCH)))) past.push(one)
+    if (!redo.includes(one) && (its || some) && (!branch || [undefined, branch].includes(lineOf((await about(dir, one)).body, BRANCH)))) past.push(one)
   }
   const parts = [], said = last ? idsOf((await git(dir, ['log', '-40', '--first-parent', '--format=%b', last])).split('\n'), TOOK) : []
   for (const one of kept) if (one !== last && !(last && await holds(dir, one, last))) {
     if ((await still(dir, one, own, tree, last && await holds(dir, last, one) ? last : undefined)).some) parts.push(PART + one)
     if (past.includes(one) && !said.includes(one)) parts.push(TOOK + one)
   }
+  // What the step's own earlier result had named is this one's to name, as nobody accepts that one any more.
+  const instead = []
+  for (const one of last ? redo : []) if (await holds(dir, one, last)) {
+    instead.push(one)
+    for (const took of idsOf((await about(dir, one)).body, TOOK)) if (!parts.includes(TOOK + took) && await isHere(dir, took) && !(await still(dir, took, own, tree)).follows) parts.push(TOOK + took)
+  }
   const on = last ? await truly(dir, last) : start ?? from
   const base = await holds(dir, from, on) ? on : !last && await holds(dir, on, from) ? from : await together(dir, on, from, index, at)
-  const more = [...(!last && base === from ? [FIRST] : []), ...parts, ...(branch ? [BRANCH + branch] : []), ...say]
+  const more = [...(!last && base === from ? [FIRST] : []), ...parts, ...(branch ? [BRANCH + branch] : []), ...instead.map(one => REDO + one), ...say]
   return git(dir, ['commit-tree', tree, '-p', base, ...(own === base || own === last ? [] : ['-p', own]), '-m', KEPT, ...(more.length ? ['-m', more.join('\n')] : [])], { at })
 }
 // A kept commit as it should have been made. Those made before this was looked at may follow work that their files don't
@@ -184,11 +210,11 @@ async function truly(dir, sha) {
   const one = await about(dir, sha), last = one.name === KEPT ? await before(dir, one) : undefined
   let right = sha
   if (last) {
-    const own = ownOf(one)
-    if (await truly(dir, last) !== last || !(await still(dir, last, own, sha)).follows) {
+    const own = ownOf(one), redo = idsOf(one.body, REDO)
+    if (await truly(dir, last) !== last || !(await goesOn(dir, last, own, sha, redo)).follows) {
       const kept = [], room = fs.mkdtempSync(join(os.tmpdir(), 'marlotte-work-'))
       for (let x = last; x; x = await before(dir, await about(dir, x))) kept.push(x)
-      try { right = await follow(dir, { kept, own, tree: await git(dir, ['rev-parse', sha + '^{tree}']), from: await git(dir, ['merge-base', own, one.parents[0]]), index: join(room, 'joined'), at: one.at, branch: lineOf(one.body, BRANCH), say: [FROM + sha] }) } finally { fs.rmSync(room, { recursive: true, force: true }) }
+      try { right = await follow(dir, { kept, own, tree: await git(dir, ['rev-parse', sha + '^{tree}']), from: await git(dir, ['merge-base', own, one.parents[0]]), index: join(room, 'joined'), at: one.at, branch: lineOf(one.body, BRANCH), redo, say: [FROM + sha] }) } finally { fs.rmSync(room, { recursive: true, force: true }) }
     }
   }
   made.set(sha, right)
@@ -201,18 +227,25 @@ const trueOf = sha => made.get(sha) ?? sha
 async function lost(dir, sha, tip) {
   const since = (await git(dir, ['log', '--ancestry-path', '--format=%H %s', `${sha}..${tip}`])).split('\n').filter(l => l.endsWith(' ' + KEPT)).map(l => l.split(' ')[0])
   for (const one of since) {
-    const it = await about(dir, one), last = await before(dir, it)
-    if (last && (last === sha || await holds(dir, sha, last)) && !(await still(dir, last, ownOf(it), one)).follows && !(await still(dir, sha, ownOf(it), one)).follows) return true
+    const it = await about(dir, one), last = await before(dir, it), redo = idsOf(it.body, REDO)
+    if (last && (last === sha || await holds(dir, sha, last)) && !(await goesOn(dir, last, ownOf(it), one, redo)).follows && !(await goesOn(dir, sha, ownOf(it), one, redo)).follows) return true
   }
   return false
 }
 // The files where a step took out work of an earlier one, and that work came into the project all the same, with that
-// earlier one. `accepted` has the commits that were accepted.
+// earlier one. `accepted` has the commits that were accepted. Where a later one that is in went on from this step and wrote it
+// again, it is there on purpose.
 async function undone(dir, sha, tip, accepted) {
+  let files = await returned(dir, sha, sha, tip, accepted)
+  for (const one of files.length ? accepted : []) if (one && one !== sha && await holds(dir, sha, one) && await holds(dir, one, tip)) { const still = await returned(dir, sha, one, tip, accepted); files = files.filter(f => still.includes(f)) }
+  return files
+}
+// The same, as the files are in `at`.
+async function returned(dir, sha, at, tip, accepted) {
   const files = new Set()
   for (const one of idsOf((await about(dir, sha)).body, TOOK).filter(one => accepted.includes(one))) {
     if (!await holds(dir, await truly(dir, one), tip)) continue
-    const now = await changes(dir, one, tip), here = await changes(dir, one, sha)
+    const now = await changes(dir, one, tip), here = await changes(dir, one, at)
     for (const [path, f] of await changes(dir, ownOf(await about(dir, one)), one)) {
       const mine = here.get(path), theirs = now.get(path)
       if (!mine) continue
@@ -227,8 +260,8 @@ async function undone(dir, sha, tip, accepted) {
 }
 
 // The commit that holds the copy as it is now. Nothing when `folder` isn't a copy of its own: what the
-// owner changed in their own folder can't be told from what the crew did.
-async function keep(folder, project) {
+// owner changed in their own folder can't be told from what the crew did. `redo` has the earlier results of the same step.
+async function keep(folder, project, redo = []) {
   if (!folder || !project || fs.realpathSync(folder) === fs.realpathSync(project)) return undefined
   const ref = 'refs/marlotte/work/' + basename(folder)
   const temporary = fs.mkdtempSync(join(os.tmpdir(), 'marlotte-work-')), index = join(temporary, 'index')
@@ -243,7 +276,7 @@ async function keep(folder, project) {
     const left = (await git(folder, ['for-each-ref', '--format=%(refname)', ref + '--*'])).split('\n').filter(Boolean)
     const older = last ? (await git(folder, ['log', '-40', '--first-parent', '--format=%H %s', last, ...left, '--not', tip])).split('\n').filter(l => l.endsWith(' ' + KEPT)).map(l => l.split(' ')[0]) : []
     const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => 'none')
-    const sha = await follow(folder, { branch, kept: last ? [...new Set([last, ...older])] : [], own, tree, from, index: join(temporary, 'joined') })
+    const sha = await follow(folder, { branch, redo, kept: last ? [...new Set([last, ...older])] : [], own, tree, from, index: join(temporary, 'joined') })
     if (last && !await holds(folder, last, sha)) await git(folder, ['update-ref', `${ref}--${last}`, last])
     // Moved only from where it was read, so two at once can't lose one.
     await git(folder, ['update-ref', ref, sha, last || '0'.repeat(sha.length)])
@@ -333,4 +366,4 @@ function shared(steps) {
   return steps
 }
 
-module.exports = { AS_NAMED, git, holds, keep, lost, mergeTree, reader, under, undone, refTo, shared, stopGit, trueOf, truly, workOf }
+module.exports = { AS_NAMED, earlier, git, holds, keep, lost, mergeTree, reader, under, undone, refTo, shared, stopGit, trueOf, truly, workOf }
