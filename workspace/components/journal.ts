@@ -2054,7 +2054,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const stands = own && voyageStands(v, own)
   return voyagePage(v, 'overview', `${report ? '<p data-eyebrow>Change review</p>' : ''}
     ${note ? '<p data-plan-note>' + worded(note) + '</p>' : v.voyage.goal ? '<p class="voyage-goal">' + worded(v.voyage.goal) + '</p>' : ''}
-    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !stands!.waits && !done ? e(stands!.word) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
+    <p data-meta class="journey-note">${meta([v.voyage.status !== 'open' ? voyageState(v.voyage) : own && sitting && freshRead(v) && !stands!.waits && !done && stands!.word !== UNPLANNED ? e(stands!.word) : '', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     ${v.voyage.status === 'open' ? untold(v) : ''}
     <div data-columns>
       <div data-lead>${owed.length && !inline ? requests : ''}${done}
@@ -2150,7 +2150,7 @@ export const voyageMark = (r: Marked, waits = false, v?: JournalView | null) => 
 }
 // The word for a Voyage's state, with what its light adds.
 const lightOf = (r: Marked, v?: JournalView | null) => r.status === 'open' && r.started && !r.accepted ? underWay(r, v ?? undefined) : undefined
-const stateWord = (r: Marked, v?: JournalView | null) => lightOf(r, v)?.word || voyageState(r)
+const UNPLANNED = 'Not planned yet', stateWord = (r: Marked, v?: JournalView | null) => lightOf(r, v)?.word || (r.status === 'open' && !r.started && (attention.unplanned(r.slug) || v?.state === 'ready' && r.slug === v.voyage.slug && !v.partial && !v.steps.length) ? UNPLANNED : voyageState(r))
 // What the crew has asked in its conversations while on a Voyage. That is this app's own, so it is current whatever
 // the Engine does.
 export const asksIn = (v: JournalView | null, slug: string) => v?.state === 'ready' ? (v.asking ?? []).filter(a => a.voyage === slug) : []

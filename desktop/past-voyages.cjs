@@ -13,6 +13,8 @@
 const { split, readAnswer, optionsOf } = require('./decision-text.cjs')
 const PAGE = 500, MAX_ENTRIES = 5000, MAX_VOYAGES = 1024
 const SLUG = /^[a-z0-9-]{1,64}$/, SCOPE = /^(?:ship|mission:([a-z0-9-]{1,64}))$/, ID = /^ve_[0-9A-Za-z_-]{1,64}$/
+// The Mission's own name, which an entry carries among its refs (mission-names.cjs).
+const NAMES = /^marlotte:mission-name\//
 const STATUSES = ['open', 'held', 'done', 'archived'], LEVELS = ['external', 'recorded', 'supervised']
 const STEPS = ['waiting', 'queued', 'running', 'done', 'failed', 'held']
 const REFS = ['commit', 'branch', 'file', 'pr', 'url', 'request', 'receipt']
@@ -144,7 +146,7 @@ function entry(x, slug) {
   return { entry: id(x.id), seq: x.seq, kind: line(x.kind, 64), ...(known ? { body: BODY[x.kind](object(x.body)) } : { unknown: true }),
     level: one(x.level, LEVELS), trust: one(x.trust, ['asserted', 'authenticated']),
     by: line(x.caller.slice(x.caller.indexOf(':') + 1), 1024), occurred: time(x.occurred_at), recorded: time(x.recorded_at),
-    ...(x.supersedes === undefined ? {} : { replaces: id(x.supersedes) }), replaced_by: [], refs: (x.refs ?? []).map(reference) }
+    ...(x.supersedes === undefined ? {} : { replaces: id(x.supersedes) }), replaced_by: [], refs: (x.refs ?? []).filter(r => !NAMES.test(object(r).id)).map(reference) }
 }
 
 function stitch(pages, slug) {

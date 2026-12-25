@@ -111,6 +111,17 @@ test('a limit is said with when it ends, and is nobody’s to answer', { timeout
 })
 }
 
+function written({ session, real }) {
+test('a Voyage First mate only wrote down has nobody waiting for its plan', { timeout: 60_000, skip: real && 'counts the stand-in’s work' }, async () => {
+  const me = await session('listed-goal-only'); await me.act('project')
+  await me.say('work through [["voyage_brief",{"voyage":"buoys","brief":"Say how deep it is."}]]'); await me.act('answer', { id: (await me.asks()).id, behavior: 'allow' }); await me.idle()
+  assert.deepEqual([me.s.planless('buoys'), listed(me)], [undefined, []])
+  await me.say('Please plan it', { about: { kind: 'Voyage', id: 'buoys', name: 'Buoys' } }); await me.idle()
+  assert.equal(me.s.planless('buoys').title, 'First mate finished without a plan', 'asked for, it is waited for')
+  await me.close()
+})
+}
+
 function unanswered({ session, home, program, real, wait, waits, bookOf, saved, became }) {
 test('a message refused by a failed sign-in is listed until it goes, also after a restart', { timeout: 60_000, skip: real && 'the real one needs a login that expires' }, async () => {
   const out = path.join(home, 'signed-out')
@@ -289,4 +300,4 @@ function withQuiz(me) {
   assert.deepEqual(asked[0], [['ve_1:ve_4', 've_2:ve_5', 've_3:ve_6'], 'reminders'])
 }
 
-module.exports = own => { asked(own); limited(own); unanswered(own); lostOnes(own); return { withQuiz } }
+module.exports = own => { asked(own); limited(own); written(own); unanswered(own); lostOnes(own); return { withQuiz } }

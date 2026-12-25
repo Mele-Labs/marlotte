@@ -1,7 +1,7 @@
 'use strict'
 // What of the owner's conversations (own-session.cjs) waits for them, for the one list (attention.cjs).
 const { basename } = require('node:path')
-const { voyageOf } = require('./quiz.cjs')
+const { doneFor } = require('./quiz.cjs')
 
 const VERBS = { Edit: 'change', MultiEdit: 'change', Write: 'write', NotebookEdit: 'change', Read: 'read' }
 // What kind of thing a request is, which is all a notification says of it (attention.cjs).
@@ -76,6 +76,9 @@ module.exports = ({ known, working, carried, workingOn, on, command, changed }) 
   // was never asked. The page says the same (`workOn` in workspace/components/waits.ts).
   const SHORT = { stopped: 'You stopped First mate before the plan was done', no: 'First mate stopped before the plan was done', done: 'First mate finished without a plan' }
   const SAME = { stopped: 'You stopped First mate before it changed the plan', no: 'First mate stopped before it changed the plan', done: 'First mate finished without changing the plan' }
+  // One set down with others in one go, with no step, is on a list of work to come: nobody asked for its plan, and none is
+  // missing. A call that only starts, words or reads one says nothing of that. One started by itself waits for its plan.
+  const LISTS = /__(voyage_(create|brief|read)|quiz_answers|work_ready|pages|page_move)$/, starts = x => /__voyage_create$/.test(x.name) && !!doneFor(x)
   function planless(voyage, changes = false) {
     const r = known().find(r => r.name === 'first-mate')
     if (!r?.whole) return
@@ -85,10 +88,16 @@ module.exports = ({ known, working, carried, workingOn, on, command, changed }) 
     // Asked again, it is about what it was about the first time.
     const its = i => {
       const first = r.book.get(i.id)?.repeats
-      return i.about?.kind === 'Voyage' && i.about.id === voyage || !unread(i) && turn(i).some(x => voyageOf(x) === voyage) || !!first && r.thread.some(x => x.id === first && its(x))
+      return i.about?.kind === 'Voyage' && i.about.id === voyage || !unread(i) && turn(i).some(x => doneFor(x) === voyage) || !!first && r.thread.some(x => x.id === first && its(x))
     }
     if (r.thread.some(i => i.kind === 'you' && (i.sending || i.queued || i.later === true || now.includes(i.id)) && its(i))) return
-    const last = said.findLast(its), title = (changes ? SAME : SHORT)[last?.unanswered ?? 'done']
+    const asked = i => {
+      const first = r.book.get(i.id)?.repeats, from = first && r.thread.find(x => x.id === first)
+      const did = turn(i), alone = new Set(did.filter(starts).map(doneFor)).size === 1
+      return i.about?.kind === 'Voyage' && i.about.id === voyage || i.about?.kind === 'New Voyage' || !!from && asked(from) ||
+        did.some(x => doneFor(x) === voyage && (!LISTS.test(x.name) || starts(x) && (alone || !!x.input?.steps?.length)))
+    }
+    const last = said.findLast(i => its(i) && (changes || asked(i))), title = (changes ? SAME : SHORT)[last?.unanswered ?? 'done']
     return last && title && { id: last.id, title, at: Date.parse(turn(last).at(-1).at ?? last.at) }
   }
   // How one that is gone ended, in the conversation's words.
