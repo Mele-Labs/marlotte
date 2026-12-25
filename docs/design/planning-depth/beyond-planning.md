@@ -21,9 +21,16 @@ Two smaller ones: a check that finds nothing to look at hasn't passed; and what 
 
 **How far work goes by itself, by area.** Each part of a project has a level, from "ask at every step" to "put it in when every check passes". A higher level is first only watched: Marlotte shows what it would have done. Today accepting work is always the owner's, so this would change a ruling.
 
+## Decided since
+
+On 25 December the owner answered two points this page had left out. Both are in [product decisions](../../DECISIONS.md):
+
+- **A go-ahead for each step** becomes a choice for each Ship.
+- **An agent that changes pull requests** is wanted. The crew may do it. From deep plan it is worth keeping that a round of fixes is limited to three, that a failure on the main branch isn't blamed on the pull request, and that each push says what it changed and how to undo it.
+
 ## Not taken
 
-A go-ahead for each step, a quiz that must be passed, scores with a pass mark, word limits, and an agent that watches and changes a pull request on GitHub by itself. The first two work against one approval for a plan and a quiz only when it matters. The last needs a yes for writing to GitHub.
+A quiz that must be passed, scores with a pass mark, and word limits. The owner chose a quiz only when it matters.
 
 ## Suggested order
 

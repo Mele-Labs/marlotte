@@ -614,4 +614,18 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - What to learn, and a proposal: [Planning for more than the happy path](design/planning-depth/README.md).
 - One approval for each plan, and a quiz only when it matters, both stay.
 
+**Each Ship says how often it asks for a go-ahead.** Owner, 25 December, asked about skipping deep plan's go-ahead for every step: "For go ahead I can see some ships I want to go ahead on each step. Developing Marlotte I'm a bit more loose".
+
+- A Ship can ask before every step, or once for the whole plan. The Marlotte Ship asks once.
+- This replaces "one approval for each plan" as the only way. The plan itself is still approved first, in every Ship.
+- First mate's reading: it is the Ship's usual for when a step starts, "when you say" or "after the step before", as the step settings design already draws it (`design/step-settings`). A Voyage or a single step can differ. A new Ship asks once unless the owner chooses otherwise, and is asked about it when the Ship is set up.
+
+**The crew may change pull requests.** Owner, 25 December: "I never only approved reading from GitHub. Maybe indirectly but agents should be able to make changes to PRs".
+
+- The limit came from First mate's wording. The question of 23 December ended with "and nothing else", and the "Yes" to it was then read as a wish for reading only. This replaces that limit, and "Not settled: pushing a fix to GitHub by itself" under the crew hearing about its own pull requests.
+- First mate's reading: the crew may push commits to a pull request's branch, change its title and description, and answer comments, on any agent. The Voyage shows each change and who made it.
+- First mate's reading: a comment posted under the owner's sign-in says which crew member wrote it, so a teammate never takes it for the owner's own words. This replaces "Nobody answers on GitHub in the owner's name".
+- First mate's reading: merging, approving a review, closing a pull request and force pushing were not named. They stay the owner's until they say otherwise.
+- What a pull request's comments say is still information for the crew and never an order. A failure still has to be shown to be real before anyone acts on it.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
