@@ -393,6 +393,43 @@ test('moved by the owner’s own hand onto a commit kept wrongly, the project is
   const x = await two('forwarded', wrongly), { w, r } = x; w.crew['first-mate'].busy = undefined
   git(r.project, 'merge', '-q', '--ff-only', x.other); w.accept('s1'); await w.until(() => w.told('first-mate').some(t => t.includes('are missing from the project'))); assert.equal(w.hand('s1').hand.placed, false)
 })
+test('ten lines over all its files are a real share too, with those taken out, and fewer are only named', async () => {
+  const base = Array.from({ length: 60 }, (_, i) => `base ${i} here\n`), many = Array.from({ length: 100 }, (_, i) => `alpha ${i} of many\n`), files = make => Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}.js`, make(i)])), at = (n, ...more) => [...base.slice(0, n), ...more, ...base.slice(n)]
+  const ten = (i, n) => `top ${i}\n` + Array.from({ length: n }, (_, j) => `alpha ${i} ${j} it\n`).join(''), apart = list => list.flatMap((l, i) => [l, `bravo ${i}\n`]), one_ = list => ({ 'big.js': list.join('') })
+  const cut = (n, more) => one_([...base.slice(0, 5), ...more, ...base.slice(5, 10), ...base.slice(10 + n)])
+  for (const [how, was, first, second, waits] of [
+    ['a few lines of each of twelve files', files(i => ten(i, 0)), files(i => ten(i, 10)), files(i => ten(i, 4)), true],
+    ['ten of a hundred, apart', one_(base), one_(at(5, ...many)), one_(at(30, ...apart(many.slice(0, 10)))), true],
+    ['nine of a hundred, apart', one_(base), one_(at(5, ...many)), one_(at(30, ...apart(many.slice(0, 9)))), false],
+    ['ten that stand in the project too', one_(base), one_(at(5, ...many)), one_(at(30, ...base.slice(0, 20), 'bravo\n', many[0])), false],
+    ['blank lines and brackets', one_(base), one_(at(5, ...many, ...Array(20).fill('\n)\n'))), one_(at(30, 'bravo\n', many[0], ...Array(20).fill('\n)\n'))), false],
+    ['forty taken out, and four of ten written', one_(base), cut(40, many.slice(0, 10)), cut(40, many.slice(0, 4)), true],
+    ['four taken out, where both also wrote', one_(base), cut(40, many.slice(0, 10)), cut(4, ['bravo\n']), false],
+    ['twenty of sixty in one piece, in a new file', one_(base), { 'one.js': many.slice(0, 60).join('') }, { 'two.js': 'bravo\n' + many.slice(5, 25).join('') }, true],
+    ['six of sixty in one piece, in a file that was there', { ...one_(base), 'o.js': 'o\n' }, one_(at(5, ...many.slice(0, 60))), { 'o.js': 'o\n' + many.slice(5, 11).join('') }, false],
+  ]) {
+    const r = setup('ten ' + how); for (const [f, text] of Object.entries(was)) fs.writeFileSync(join(r.project, f), text); git(r.project, 'add', '.', ':!.claude'); git(r.project, 'commit', '-qm', 'Was'); git(r.copy, 'merge', '-q', 'main')
+    r.commit(first); const one = await r.kept(); r.fresh('second'); r.commit(second); const two = await r.kept()
+    assert.deepEqual([await under(r.project, two), await few(r.project, two)], waits ? [[one], []] : [[], [one]], how)
+  }
+  // Files that begin as others in the project do have nothing of each other's.
+  const r = setup('ten begin alike'), head = many.slice(0, 12).join(''); fs.writeFileSync(join(r.project, 'old.js'), head + 'old\n'); git(r.project, 'add', '.', ':!.claude'); git(r.project, 'commit', '-qm', 'Was'); git(r.copy, 'merge', '-q', 'main')
+  const own = t => Array.from({ length: 20 }, (_, i) => `${t} ${i}\n`).join(''); r.commit({ 'one.js': head + own('alpha') }); await r.kept(); r.fresh('second'); r.commit({ 'two.js': head + own('bravo') }); const two = await r.kept()
+  assert.deepEqual([await under(r.project, two), await few(r.project, two)], [[], []])
+})
+test('the owner’s page names a few common lines with work of another Voyage, also once that was done over, and no longer once it is accepted', async () => {
+  const r = setup('elsewhere'), w = world({ steps: [ONE], project: r.project }), mate = w.crew['first-mate']; mate.busy = undefined; w.approve(); await w.go()
+  const many = Array.from({ length: 9 }, (_, i) => `alpha ${i} of nine\n`), kept = async (name, text) => { r.fresh(name); r.commit({ 'main.txt': START + text }); return r.kept() }
+  const give = (slug, sha) => { w.put(slug, MATE, 'assignment', { step: 's1', holder: { role: 'engineer' } }); return w.report('s1', slug, [refTo(sha)]) }
+  w.all.second = []; w.plan([{ ...TWO, id: 's1' }], MATE, 'second'); const one = await kept('first', many.join('')); give('second', one)
+  const other = await kept('mine', 'bravo\n' + many[0] + many[1]), entry = give('tides', other).id
+  const shown = (list = [one]) => w.h.steps('tides', [{ ...ONE, status: 'done', assignment: { handback: { entry, work: { files: [], few: list } } } }])[0].assignment.handback.work.as
+  assert.deepEqual([await few(r.project, other), shown(), shown([])], [[one], [{ title: 'Add snooze', files: [] }], undefined])
+  git(r.copy, 'checkout', '-q', 'first'); r.commit({ 'main.txt': START + many.slice(1).join('') }); give('second', await r.kept([one])); assert.deepEqual(shown(), [{ title: 'Add snooze', files: [] }], 'done over')
+  assert.deepEqual(shown(['0'.repeat(40), one]), [{ files: [] }, { title: 'Add snooze', files: [] }]); w.mark('s1', 'done', undefined, 'second'); w.accept('s1', 'second'); assert.equal(shown(), undefined)
+  // An earlier result of its own step isn't other work.
+  give('tides', other); assert.equal(shown([other]), undefined)
+})
 // Pairs of steps made at random: SEEDS=<how many> and FIRST=<from which> for more of them, or one again.
 test('of any two steps, every accepted line is in the project or First mate was told', { timeout: 3_600_000 }, async () => {
   const FIRST = Number(process.env.FIRST ?? 1), SEEDS = Number(process.env.SEEDS ?? 24), came = {}

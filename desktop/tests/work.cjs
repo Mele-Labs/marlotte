@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const { AS_NAMED, keep, reader, refTo, shared, under, workOf } = require('../work.cjs')
+const { AS_NAMED, keep, reader, refTo, resultsOf, shared, under, workOf } = require('../work.cjs')
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 function setup(t) {
@@ -98,4 +98,8 @@ test('files a result shares with an earlier one that isn’t accepted are named,
   assert.deepEqual(at({ handback: { seq: 1, refs: id('a'), work: one } }, { handback: { seq: 2, refs: id('b'), work: few } }), [undefined, [{ title: 'One', files: ['new.txt'] }]])
   assert.deepEqual(at({ accepted: {}, handback: { seq: 1, refs: id('a'), work: one } }, { handback: { seq: 2, refs: id('b'), work: few } }), [undefined, undefined])
   assert.deepEqual(at({ handback: { seq: 1, work: { ...one, cut: true } } }), [undefined, undefined])
+  // Also once that step was done over, by whoever did it: what it had before is still its work.
+  const all = [['assignment', 'a1', { step: 's1' }], ['handback', 'h1', { assignment: 'a1' }, id('a')], ['assignment', 'a2', { step: 's1' }], ['handback', 'h3', { assignment: 'a2' }, id('c')], ['assignment', 'a3', { step: 's2' }], ['handback', 'h2', { assignment: 'a3' }, id('b')]].map(([kind, id, body, refs]) => ({ kind, id, body, refs }))
+  const steps = [{ title: 'One', assignment: { handback: { entry: 'h3', seq: 3, refs: id('c'), work: { ...one, files: [] } } } }, { title: 'Two', assignment: { handback: { entry: 'h2', seq: 2, refs: id('b'), work: few } } }]
+  shared(steps, h => resultsOf(all, h.entry === 'h2' ? 's2' : 's1')); assert.deepEqual(steps.map(s => s.assignment.handback.work.as), [undefined, [{ title: 'One', files: [] }]])
 })

@@ -5,7 +5,7 @@
 // What they accepted is followed until it is in or they leave it out, also when its Voyage closes or the plan drops its step.
 const fs = require('node:fs')
 const { cite, unmarked } = require('./marks.cjs')
-const { few, workOf, git, holds, leftOut, lost, mergeTree, under, undone, stopGit, trueOf, truly } = require('./work.cjs')
+const { few, workOf, git, holds, leftOut, lost, mergeTree, resultsOf, under, undone, stopGit, trueOf, truly } = require('./work.cjs')
 const { merge, mend, halfway, skipped, branchOf, Held } = require('./merge.cjs')
 const { line, name, who, when, keyOf } = require('./planned.cjs')
 
@@ -324,18 +324,25 @@ class Landing {
   common = new Map()
   async alike(id, sha) {
     const dir = this.crew()?.project()
-    if (dir && sha) this.common.set(id, (await this.unsettled(dir, sha, await few(dir, sha))).filter(x => x.waits || !x.from.startsWith('“')).map(x => x.from))
+    if (dir && sha) this.common.set(id, this.light(sha, await few(dir, sha)).map(x => x.from))
+  }
+  // The unaccepted work among what a result has a few common lines of, but for earlier results of its own step.
+  light(sha, list) { return this.names(sha, list).filter(x => (x.waits || !x.title) && !x.of?.includes(sha)) }
+  // A result on its step's page with those too that are in another Voyage, or in none that is open.
+  noted(v, row) {
+    const h = row.assignment?.handback, there = h?.work?.few?.length && !row.accepted ? this.light(workOf(v.all.find(x => x.id === h.entry)?.refs), h.work.few).filter(x => x.voyage !== v.slug) : []
+    return there.length ? { ...row, assignment: { ...row.assignment, handback: { ...h, work: { ...h.work, as: [...h.work.as ?? [], ...there.map(x => ({ ...(x.title ? { title: x.title } : {}), files: [] }))] } } } } : row
   }
   // What a commit would bring in besides its own that the owner hasn't accepted, by name. An earlier result of a step is
   // settled by the accepted one that took its place, when that is brought in with it.
-  // `kept` is what to name instead, such as work it has a few common lines of.
-  async unsettled(dir, sha, kept) {
-    kept ??= await under(dir, await truly(dir, sha)); const open = this.voyages(), names = []
+  async unsettled(dir, sha) { return this.names(sha, await under(dir, await truly(dir, sha))) }
+  names(sha, kept) {
+    const open = this.voyages(), names = []
     const all = [...open.flatMap(v => v.steps.map(s => ({ v, s }))), ...this.results().filter(x => x.v.shut || x.s.dropped)]
     const accepted = x => x.accepted && [sha, ...kept].includes(workOf(x.back.refs))
     for (const one of kept) {
       let from = 'work that isn’t in any open Voyage', waits = false, why
-      const s = all.map(({ v, s }) => ({ s, title: `“${name(s.step.title)}”`, had: v.all.some(x => x.kind === 'handback' && workOf(x.refs) === one && v.all.some(a => a.kind === 'assignment' && a.id === x.body.assignment && a.body.step === s.step.id)) })).find(x => x.had)
+      const s = all.map(({ v, s }) => ({ s, title: `“${name(s.step.title)}”`, voyage: v.slug, of: resultsOf(v.all, s.step.id) })).find(x => x.of.includes(one))
       if (s && accepted(s.s)) {
         if (this.keptOut(s.s)) why = { kept: true }
         else if (this.dropped(s.s)) why = { dropped: true }
@@ -343,7 +350,7 @@ class Landing {
         else continue
       }
       if (s) { from = s.title + (s.s.accepted && !why ? ' as it was before' : ''); waits = !s.s.accepted || !!why && !why.kept }
-      if (!names.some(x => x.from === from)) names.push({ from, waits, ...why })
+      if (!names.some(x => x.from === from)) names.push({ from, waits, ...(s ? { title: s.s.step.title, voyage: s.voyage, of: s.of } : {}), ...why })
     }
     return names
   }

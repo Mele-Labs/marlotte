@@ -25,6 +25,8 @@ test('a result says which files an earlier one has just the same, by the step he
   const few = (...titles) => plain(shown([{ title: 'Pick a tune', files: ['b.txt'] }, ...titles.map(title => ({ title, files: [] }))]))
   assert.match(few('X', 'Y'), /b\.txt is the same in “Pick a tune”, which you haven’t accepted\. A few lines are also in “X” and “Y”, which you haven’t accepted\. That doesn’t hold this one back\./)
   assert.match(few('X', 'Y', 'Z'), /A few lines are also in “X”, “Y” and “Z”, which you haven’t accepted\. That doesn’t hold this one back\./)
+  assert.match(few(undefined), /A few lines are also in work you haven’t accepted\. That doesn’t hold this one back\./)
+  assert.match(few(undefined, 'X'), /A few lines are also in “X” and other work, which you haven’t accepted\. That doesn’t hold this one back\./)
   assert.equal(few('X', 'Y', 'Z').match(/A few lines/g).length, 1)
   assert.doesNotMatch(shown(), /data-work-as/)
 })

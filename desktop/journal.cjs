@@ -19,7 +19,7 @@ const { planPage } = require('./ship-search.cjs')
 const { inForce } = require('./quiz.cjs'), { between } = require('./moved.cjs')
 const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
-const { shared, workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
+const { resultsOf, shared, workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
 const acceptance = require('./acceptance.cjs')
 const hold = require('./plan-hold.cjs')
 
@@ -301,7 +301,7 @@ function fold(voyage, brief, journal, check) {
       // Nothing is called accepted from a journal read in part.
       ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
       assignment: assignment(deciding(s.id), s) }
-  }), h => workOf(byId.get(h.entry)?.refs))
+  }), h => resultsOf(journal.all, byId.get(byId.get(h.entry)?.body.assignment)?.body.step))
   // Assignments that decide no step above: the step was retired, changed or assigned again, or
   // the brief left it out. Each keeps its record, and none counts toward a step. `step` is the
   // plan's step it was for, whose page has its handback as history: nobody accepts or sends that back any more.

@@ -419,7 +419,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // whether anyone is on it, so where Marlotte knows, that is what is shown.
     steps(slug, rows) {
       const v = voyages().find(v => v.slug === slug) ?? results().find(x => x.v.slug === slug)?.v
-      return !v ? rows : rows.map(row_ => {
+      return !v ? rows : rows.map(r => landing.noted(v, r)).map(row_ => {
         const s = v.steps.find(s => s.step.id === row_.id && (!v.shut || s.accepted && ins(s.word))), hand = s && stands(v, s), without = s && lacks(s), row = shownAs(row_, v, s)
         if (!hand) return without ? { ...row, lacks: without } : row
         const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'coming', 'under', 'clash', 'apart', 'left', 'taken', 'there', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
