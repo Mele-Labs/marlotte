@@ -60,11 +60,12 @@ function given(plan, made, steps = [], { wrong, wont }) {
 const place = { type: 'string', enum: ['step', 'question', 'find_out', 'wont'], description: 'step: that step handles it, and its outcome or a line says so. question: you asked them. find_out: that step finds out first. wont: wont says so.' }
 const text = description => ({ type: 'string', description }), STEP = text('The id of the step, which a new one needs then.')
 const rows = (description, properties, required, more) => ({ type: 'array', description, ...more, items: { type: 'object', properties, required, additionalProperties: false } })
-const line = (what, then) => ({ step: STEP, what: text(what), then: text(then) })
+// `list` is on a line that lines_dropped or lines_without_a_step gave, and only its own list takes it.
+const line = (list, what, then) => ({ step: STEP, what: text(what), then: text(then), list: { type: 'string', enum: [list] } })
 const input = {
   situations: rows('What can happen beside it working, and where each one ended. Leave it out for a small change.', { what: text('In a few words.'), ended: place, step: STEP }, ['what', 'ended']),
-  wrong: rows('“If something goes wrong”, under the steps. This is the whole list, for every step, and takes the place of the one there is. Leave it out to keep that, or give [] for none.', line('What happens.', 'What they keep, or can do next.'), ['step', 'what', 'then'], { maxItems: MOST }),
-  wont: rows('“What this won’t do”, the same way.', line('What it won’t do.', 'Why, or what to do instead.'), ['step', 'what', 'then'], { maxItems: MOST }),
+  wrong: rows('“If something goes wrong”, under the steps. This is the whole list, for every step, and takes the place of the one there is. Leave it out to keep that, or give [] for none.', line('wrong', 'What happens.', 'What they keep, or can do next.'), ['step', 'what', 'then'], { maxItems: MOST }),
+  wont: rows('“What this won’t do”, the same way.', line('wont', 'What it won’t do.', 'Why, or what to do instead.'), ['step', 'what', 'then'], { maxItems: MOST }),
 }
 // A step of voyage_plan, which takes one as voyage_read gives it.
 const mine = list => rows(`Its lines under ${list}, as voyage_read gives them. Leave it out to keep them.`, { what: { type: 'string' }, then: { type: 'string' } }, ['what', 'then'], { maxItems: MOST })

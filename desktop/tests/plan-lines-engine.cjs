@@ -129,6 +129,8 @@ test('plan lines against the Engine', { timeout: 300_000 }, async t => {
     const said = await write(v, { steps: [STEPS[0]] })
     assert.deepEqual([said.lines_dropped.map(l => l.what), kept(v)], [[LATE.what], [as('wont', NO)]])
     const other = await fm.use('voyage_plan', { voyage: v, wont: [{ ...NO, what: 'Texts' }] }); assert.deepEqual(other.lines_dropped, [{ list: 'wont', ...NO }])
+    // As it was given, a line can go back into its own list and no other.
+    await fm.refused('voyage_plan', { voyage: v, wrong: other.lines_dropped }, /list/); await fm.use('voyage_plan', { voyage: v, wont: other.lines_dropped }); assert.deepEqual(kept(v), [as('wont', NO)])
   })
   await t.test('a plan as long as voyage_plan takes can still be put on hold with the longest reason', async () => {
     const v = await voyage()
