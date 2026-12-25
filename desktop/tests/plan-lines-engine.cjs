@@ -119,6 +119,13 @@ async function firstNamed({ fm, me, voyage, write }) {
   const s = plan(v).body.steps[1]; assert.deepEqual([s.role, s.status, require('../acceptance.cjs').open(journal(v), require('../presses.cjs').book(host)).step(s)], ['engineer', 'done', true])
 }
 
+async function misread({ fm, voyage }) {
+  const v = await voyage(), ask = (...choices) => ({ voyage: v, questions: [{ question: 'Who may open it?', choices }] })
+  await fm.refused('quiz_ask', ask({ choice: 'You' }, { choice: 'The crew' }, { choice: 'All of the above' }), /own words, or ask each part.*Nothing was asked/)
+  await fm.refused('quiz_ask', ask({ choice: 'You' }, { choice: 'The crew', about: 'x'.repeat(90) }), /says far more than the others.*Nothing was asked/)
+  assert.ok(!journal(v).some(x => x.kind === 'decision')); await fm.use('quiz_ask', ask({ choice: 'You' }, { choice: 'You and the crew' }))
+}
+
 test('plan lines against the Engine', { timeout: 300_000 }, async t => {
   t.after(async () => { for (const stop of stops) stop(); await Promise.all(sessions.map(s => s.close())); engine?.kill('SIGKILL') })
   for (const d of [home, host]) fs.mkdirSync(d, { mode: 0o700 })
@@ -205,12 +212,7 @@ test('plan lines against the Engine', { timeout: 300_000 }, async t => {
     await fm.use('quiz_ask', { voyage: v, questions: [{ question: 'Who may open it?', choices: [{ choice: 'Only you' }, { choice: 'The crew too' }] }] })
     await fm.use('voyage_handoff', note)
   })
-  await t.test('a quiz whose choices could be misread is refused, and nothing is asked', async () => {
-    const v = await voyage(), ask = (...choices) => ({ voyage: v, questions: [{ question: 'Who may open it?', choices }] })
-    await fm.refused('quiz_ask', ask({ choice: 'You' }, { choice: 'The crew' }, { choice: 'All of the above' }), /own words, or ask each part.*Nothing was asked/)
-    await fm.refused('quiz_ask', ask({ choice: 'You' }, { choice: 'The crew', about: 'x'.repeat(90) }), /says far more than the others.*Nothing was asked/)
-    assert.ok(!journal(v).some(x => x.kind === 'decision')); await fm.use('quiz_ask', ask({ choice: 'You' }, { choice: 'You and the crew' }))
-  })
+  await t.test('a quiz whose choices could be misread is refused, and nothing is asked', () => misread({ fm, voyage }))
   await t.test('an app from before this keeps the lines, and one left without its step is hidden', { skip: !older && 'no older app was given' }, async () => {
     const then = require(join(older, 'tools-main.cjs')); stops.push(then.serve(at, { refresh: async () => {} }))
     const was = await session(then, at, claims['first-mate']), v = await voyage(); await write(v, { wrong: [LATE], wont: [NO] })

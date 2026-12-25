@@ -7,6 +7,8 @@ const fs = require('node:fs'), http = require('node:http'), path = require('node
 const electron = process.versions.electron ? require('electron') : null
 const main = name => require('../../../desktop/' + name + '.cjs')
 
+// The test addon is built with the owner's dialogue, which the app's own isn't.
+const asShipped = ({ NativeOwnerWatch: _, NativeDialogue: __, ...shipped }) => shipped
 async function run() {
   const { rows, catalogue, binary, atomic } = JSON.parse(fs.readFileSync(0, 'utf8'))
   const base = fs.mkdtempSync('/private/tmp/d21-crew-')
@@ -95,9 +97,7 @@ async function run() {
     Object.assign(process.env,{STRUCTURE_SMOKE_BASE:base,STRUCTURE_SMOKE_OPEN:'replay'})
     const lib = {exports:{}}
     process.dlopen(lib,path.resolve(__dirname,'../../../target/structure-smoke/debug/libmarlotte_structure_smoke.dylib'))
-    // The test addon is built with the owner's dialogue, which the app's own isn't.
-    const { NativeOwnerWatch: _, NativeDialogue: __, ...shipped } = lib.exports
-    main('crew-startup').checkAddon(shipped)
+    main('crew-startup').checkAddon(asShipped(lib.exports))
     const native = lib.exports.takeDesktop()
     const pinned = main('crew-state').stage({home,repo,ship})
     const window = () => Object.assign(new EventEmitter(),{isDestroyed:()=>false})
