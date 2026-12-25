@@ -1,7 +1,7 @@
 import { attention, names, type Need } from '../application/attention'
 import { escape as e } from '../design/ui'
 import { diamond } from './diamond'
-import { apartWords, askHere, askPress, askRow, askWord, restHTML } from './hand'
+import { apartWords, askHere, askPress, askRow, askWord, restHTML, together } from './hand'
 import { ago, when } from './when'
 
 // What waits may have changed since the one list was last read, so it has no number.
@@ -37,7 +37,8 @@ export function homeNeeds(slug?: string): string {
     const own = x.before && slug
       ? `<button type="button" id="seen-gone" data-quiz-press="records-seen" data-quiz-on="${e(slug)}" data-records-seen aria-describedby="home-need-${e(x.id)}">Dismiss</button>`
       : `<button type="button" id="home-open-${e(x.id)}" ${x.ask && askHere(x.ask) ? askPress(x.ask) : needOpens(x)}${i || x.ask?.apart?.discuss ? '' : ' class="primary"'} aria-describedby="home-need-${e(x.id)}">${x.ask ? e(askWord(x.ask)) : 'Open'}</button>`
-    const within = !!x.ask?.apart?.discuss
-    return `<li${x.ask ? ` data-need="${e(x.ask.entry!)}"` : ''}>${diamond}<div><p id="home-need-${e(x.id)}">${e(x.title)}</p>${x.ask?.apart ? (x.ask.apart.why ? `<p data-home-note>${e(apartWords(x.ask.apart))}</p>` : '') + restHTML(x.ask.apart, within ? own : '') : ''}<p data-home-note>${needNote(x)}</p>${x.before ? `<p data-home-note>This Mac has no record of what First mate was sent before ${e(when(x.before))}</p>` : ''}</div>${within ? '' : own}</li>`
+    const within = together(x.ask?.apart)
+    const note = `<p data-home-note>${needNote(x)}</p>`
+    return `<li${x.ask ? ` data-need="${e(x.ask.entry!)}"` : ''}>${diamond}<div><p id="home-need-${e(x.id)}">${e(x.title)}</p>${x.ask?.apart ? (x.ask.apart.why ? `<p data-home-note>${e(apartWords(x.ask.apart))}</p>` : '') + restHTML(x.ask.apart, within ? own : '', note) : note}${x.before ? `<p data-home-note>This Mac has no record of what First mate was sent before ${e(when(x.before))}</p>` : ''}</div>${within ? '' : own}</li>`
   }).join('')}</ul>${all.length > 2 ? `<button type="button" data-needs-all="${all.length}">Show all${on ? ' ' + n : ''}</button>` : ''}</section>`
 }

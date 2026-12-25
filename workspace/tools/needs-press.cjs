@@ -36,7 +36,7 @@ const seen = page => page.evaluate(() => ({ at: document.activeElement?.id || do
 // Where a revert leaves nothing to put in, First mate is the third, and only where there is a conversation with it.
 async function reverted(visit, step) {
   for (const width of [1440, 390]) {
-    const { ask, needs } = step('harbor', { press: 'there', on: 've_9', apart: { why: 'reverted', there: 've_9', leave: 've_9', discuss: 'Is it there?' } }), { page, context } = await visit({ needs, harbor: { asking: [ask], steps: [result(1)] } })
+    const { ask, needs } = step('harbor', { press: 'there', on: 've_9', apart: { why: 'reverted', there: 've_9', leave: 've_9', discuss: 'Is it there?' } }), one = result(1), { page, context } = await visit({ needs, harbor: { asking: [ask], steps: [{ ...one, status: 'done', accepted: true, assignment: { ...one.assignment, accepted: { ...by, acceptedBy: 'owner', own: true, judgment: 'Accepted.' } } }] } })
     await page.setViewportSize({ width, height: 900 })
     const li = page.locator('[data-home-needs] li'), of = async () => (await li.locator('button:visible').allInnerTexts()).join()
     check(`After a revert, without First mate there is no Discuss, at ${width}`, await of() === 'It’s there,Leave it out', await of())
@@ -45,14 +45,18 @@ async function reverted(visit, step) {
     await page.waitForFunction(() => !document.querySelector('[data-settling]'))
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reverted-${width}.png` })
     const drawn = at => page.locator(at).evaluate(li => { const box = x => x.getBoundingClientRect(), all = [...li.querySelectorAll('button')].filter(b => b.getClientRects().length && !b.closest('[data-talk-actions]')), under = Math.max(...[...li.querySelectorAll('p:not([data-leave-out])')].map(p => box(p).bottom))
-      return { filled: li.querySelectorAll('.primary').length, off: all.filter(b => b.disabled).length, tall: Math.min(...all.map(b => box(b).height)), under: all.every(b => box(b).top >= under), n: all.length, level: (d => { const line = document.createRange(); line.selectNodeContents(li.querySelector('p')); const { top, height } = line.getClientRects()[0], b = box(d.querySelector('svg') ?? d); return Math.abs(b.top + b.height / 2 - top - height / 2) })(li.querySelector('[data-diamond]')) } })
-    const well = x => x.n === 3 && !x.filled && !x.off && x.level <= 2 && (width > 390 || x.under && x.tall >= 44), home = await drawn('[data-home-needs] li')
-    check(`None of the three is the filled one, each can be pressed, the diamond is level with the first line${width > 390 ? '' : ', and all are under the words and 44 high'}, at ${width}`, well(home), home)
+      return { filled: li.querySelectorAll('.primary').length, off: all.filter(b => b.disabled).length, tall: Math.min(...all.map(b => box(b).height)), even: new Set(all.map(b => box(b).height)).size === 1, under: all.every(b => box(b).top >= under), n: all.length, level: (d => { const line = document.createRange(); line.selectNodeContents(li.querySelector('p')); const { top, height } = line.getClientRects()[0], b = box(d.querySelector('svg') ?? d); return Math.abs(b.top + b.height / 2 - top - height / 2) })(li.querySelector('[data-diamond]')) } })
+    const well = x => x.n === 3 && !x.filled && !x.off && x.level <= 2 && x.even && x.under && (width > 390 || x.tall >= 44), home = await drawn('[data-home-needs] li')
+    check(`None of the three is the filled one, each can be pressed, all are under the words and equally high, and the diamond is level with the first line, at ${width}`, well(home), home)
     await page.locator('nav [role=treeitem]', { hasText: 'Harbor map' }).evaluate(x => x.click())
     await page.waitForSelector('[data-needs] li button >> visible=true'); await page.waitForFunction(() => !document.querySelector('[data-settling]'))
+    const counts = await page.evaluate(() => ['nav', 'main'].map(x => /(\d+) needs? you/.exec(document.querySelector(x).innerText)?.[1] ?? 'none')); check(`and the sidebar and the Voyage say the same number, at ${width}`, new Set(counts).size === 1 && counts[0] !== 'none', counts)
     const inIt = await drawn('[data-needs] li:has([data-leave-out])')
     check(`and so in the Voyage, at ${width}`, well(inIt), inIt)
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reverted-voyage-${width}.png` })
+    if (process.env.SHOTS) { await page.evaluate(() => { document.documentElement.dataset.theme = 'midnight' }); await page.screenshot({ path: `${process.env.SHOTS}/reverted-voyage-${width}-midnight.png` }) }
+    const order = await page.evaluate(() => { const all = [...document.querySelectorAll('[data-needs] [data-leave-out] button')].filter(b => b.getClientRects().length); return all.every(b => b.tabIndex === 0) && all.map(b => b.innerText).join() })
+    check(`Tab reaches them in the order they stand in, at ${width}`, order === 'It’s there,Discuss with First mate,Leave it out', order)
     await context.close()
   }
 }
@@ -107,8 +111,8 @@ async function reverted(visit, step) {
     // Three answers, when Git can't tell: the usual one is the row's own, and the other two stand apart from each other under it.
     {
       const { ask, needs } = step('harbor', { press: 'there', apart: { why: 'rewritten', there: 've_9', bring: 've_9', leave: 've_9' } }), { page, context } = await visit({ needs, harbor: { asking: [ask], steps: [result(1)] } })
-      const answers = async list => { const row = page.locator(list + ' li', { hasText: 'can’t tell whether' }), of = await row.locator('button').allInnerTexts(), at = await row.locator('[data-leave-out] button').evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(); return [r.left, r.right, r.top] })); return { of, apart: at.length === 2 && at[0][2] === at[1][2] ? Math.round(at[1][0] - at[0][1]) : at } }
-      const right = s => s.of.slice().sort().join() === 'It’s there,Leave it out,Put it in' && s.apart === 8
+      const answers = async list => { const row = page.locator(list + ' li', { hasText: 'can’t tell whether' }), of = await row.locator('button').allInnerTexts(), at = await row.locator('[data-leave-out] button').evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(); return [r.left, r.right, r.top, r.height] })); return { of, apart: at.length === 3 && at.every(x => x[2] === at[0][2] && x[3] === at[0][3]) ? [1, 2].map(n => Math.round(at[n][0] - at[n - 1][1])).join() : at } }
+      const right = s => s.of.join() === 'It’s there,Put it in,Leave it out' && s.apart === '8,8'
       const home = await answers('[data-home-needs]'); check('What Git can’t tell has its three answers on Home, clear of each other', right(home), home)
       await Object.entries(ways).find(([w]) => !w.startsWith('Home'))[1](page, needs[0].id); await page.waitForFunction(() => document.activeElement?.id === 'open-s1-apart').catch(() => {})
       const voyage = await answers('[data-needs]:visible'); check('and in its Voyage', right(voyage), voyage)
