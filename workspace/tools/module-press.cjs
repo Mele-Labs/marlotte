@@ -484,7 +484,7 @@ async function leaving(page,item){
   await page.locator('[data-beside-toggle]:visible').click(); await page.locator('[data-beside-switch] [data-side=page]:visible').click(); assert.equal(await page.locator('header [data-note-start]:visible').count(),0) // The switch is there once First mate is beside it
   const bar=page.locator('[data-note-bar]'), over=async()=>{ await bar.waitFor(); await page.keyboard.press('Escape'); await bar.waitFor({state:'detached'}) }
   await page.evaluate(()=>window.__press.menu('search')); await page.locator('#palette-field').fill('Leave notes'); const row=page.locator('#palette-list [role=option]').first(); assert.match(await row.innerText(),/^Leave notes/); await row.click(); await over()
-  await page.locator('main h1:visible').first().click({button:'right'}); await item(/^Leave several notes/).click(); await over()
+  await page.locator('main section[data-now] h2:visible').first().click({button:'right'}); await item(/^Leave several notes/).click(); await over()
   await page.evaluate(()=>window.__press.menu('do:note')); await over()
 }
 
