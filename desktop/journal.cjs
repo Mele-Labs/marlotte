@@ -240,7 +240,7 @@ function fold(voyage, brief, journal, check) {
       // Who says the owner accepted this, with no press of theirs here.
       ...(claim && !(got?.own && got.covers) ? { claimed: source(claim) } : {}),
       // The Engine takes no send-back of this work any more.
-      ...(back && work.final(id) ? { final: true } : {}), ...(redo ? { redo } : {}),
+      ...(back && work.final(id) ? { final: true } : {}), ...(redo ? { redo, ...(work.result(step).why === 'plan' ? { stays: true } : {}) } : {}),
       // Accepted, and reported again since, or its step reworded: `asked` is what it was accepted for.
       ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(old ? { asked: { title: old.title, outcome: old.outcome, ...(old.lines ? { lines: old.lines } : {}) } } : {}) } } : {}),
     }
