@@ -12,7 +12,7 @@ module.exports = () => {
   const back = () => { const add = (kind, caller, body) => { journal = [...journal, row(journal.length + 1, kind, caller, body)]; return journal.at(-1).id }
     const assignment = add('assignment', 'agent:first-mate@marlotte', { step: 's1', holder: { role: 'engineer' } }), handback = add('handback', 'agent:engineer@marlotte', { assignment, outcome: 'It is said.' }); add('return', 'person:owner', { assignment, handback, reason: 'Louder.' }) }
   const connect = me => {
-    const h = require('../../handover.cjs').open({ every: () => [{ slug: 'tides', title: 'Tides', all: journal }], closed: () => false, pressed: x => x.id === 've_3' || x.kind === 'return', saw: () => [], goes: x => x.key === 'press' ? pressed : [], latest: () => presses, go: (key, step) => { pressed.push({ step, at: new Date().toISOString(), n: ++presses }) }, changed() {}, later: 0 })
+    const h = require('../../handover.cjs').open({ every: () => [{ slug: 'tides', title: 'Tides', all: journal }], closed: () => false, pressed: x => x.id === 've_3' || x.kind === 'return', saw: () => [], goes: x => x.key === 'press' ? pressed : [], latest: at => at ? pressed.filter(g => Date.parse(g.at) <= Date.parse(at)).length : presses, go: (key, step) => { pressed.push({ step, at: new Date().toISOString(), n: ++presses }) }, changed() {}, later: 0 })
     me.crew.onAssign = ({ step, role }) => { journal = [...journal, row(journal.length + 1, 'assignment', 'agent:first-mate@marlotte', { step, holder: { role } })] }
     me.s.join({ connect() {}, look() {}, follow() {}, card() {}, given() {} }, undefined, h)
     return h

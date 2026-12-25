@@ -179,7 +179,7 @@ function open(cfg, o) {
     r.unwritten = false
     try {
       const { project, folder, tree, direct, session, asked, held, readying, renewed, stopped, owed, late, ran, began, gone, started, changing, commands, limit, anew, recall: retell } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      await records.saveJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, stopped: stopped ?? null, owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, retell: !!retell, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      await records.saveJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, ...(r.unmarked ? {} : { stopped: stopped ?? null }), owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, retell: !!retell, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = r.unsavedSaid = false
     } catch {
       r.unsaved = true
@@ -200,7 +200,7 @@ function open(cfg, o) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
       Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), anew: kept.anew === true, recall: (kept.retell ?? kept.anew) === true, asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
-        stopped: Number.isSafeInteger(kept.stopped?.after) ? { after: kept.stopped.after } : undefined, unmarked: kept.stopped === undefined, readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
+        stopped: Number.isSafeInteger(kept.stopped?.after) ? { after: kept.stopped.after, ...(Number.isNaN(Date.parse(kept.stopped.at)) ? {} : { at: kept.stopped.at }) } : undefined, unmarked: kept.stopped === undefined, readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => (o?.who === 'role' || (o?.who === 'run' && /^ms_\w[\w-]*$/.test(o.first))) && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
         ...(!Number.isNaN(Date.parse(kept.started?.from)) && Array.isArray(kept.started.ids) ? { started: { from: kept.started.from, ids: kept.started.ids.filter(id => /^ms_\w[\w-]*$/.test(id)) } } : {}),
         // Known before Claude Code starts again, so the window can say what goes without what he attached.
@@ -357,7 +357,7 @@ function open(cfg, o) {
       r.placed = true
       restate(r)
       over(r, {})
-      earlier(r, i => carriedBy(r, i))
+      earlier(r, i => carriedBy(r, i), i => r.book.where(i.id))
       unfinished(r)
       if (unread) event(r, 'unread')
       // Before anything new is said.
@@ -519,7 +519,7 @@ function open(cfg, o) {
       write(r, { type: 'control_request', request_id: id, request })
     })
   }
-  const { askedBy, off, start, stop: halt, end, spoke, quiet, earlier } = require('./own-start.cjs')({ begin, leave, state, event, save, changed: () => changed(), wait, presses: () => handover ? handover.latest?.() ?? 0 : Number.MAX_SAFE_INTEGER })
+  const { askedBy, off, start, stop: halt, end, spoke, quiet, earlier } = require('./own-start.cjs')({ begin, leave, state, event, save, changed: () => changed(), wait, presses: at => handover ? handover.latest?.(at) ?? 0 : Number.MAX_SAFE_INTEGER })
   const unsettled = error => console.error('Crew role not settled:', error.message)
   // `win` is where the owner pressed. Without it nothing can be asked, and no role is taken that isn't held.
   async function begin(r, win) {
