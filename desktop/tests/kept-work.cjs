@@ -3,7 +3,7 @@
 // its branch, and what it has of other work is still told. With real Git, up to the project.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path')
-const { keep, reader, refTo, truly, under } = require('../work.cjs')
+const { keep, lost, reader, refTo, truly, under } = require('../work.cjs')
 const { world, repo, until, git, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
 
 const START = Array.from({ length: 12 }, (_, i) => `line ${i}\n`).join('')
@@ -89,6 +89,49 @@ test('with the project merged into the copy in between, only the crew’s own ch
 test('what the crew took out on top of its own commits is its doing', async () => {
   const r = setup('taken'); r.commit(A); const one = await r.kept(); r.commit({ 'a1.txt': null }); const two = await r.kept()
   assert.deepEqual([r.has(two, one), r.changed(two), await truly(r.project, two)], [true, ['a1.txt'], two])
+})
+
+test('work that was written over in part is named, and never followed, committed or not', async () => {
+  // Following any of these said that lines were there which aren't. The step's own next result still takes the place of the first.
+  for (const [how, over] of Object.entries({
+    'uncommitted': r => { r.write({ 'a.txt': 'alpha one\nput right\n' }) },
+    'amended': r => { r.write({ 'a.txt': 'alpha one\nput right\n' }); git(r.copy, 'commit', '-qa', '--amend', '-m', 'Again') },
+    'only one common line, uncommitted': r => { r.write({ 'a.txt': null, 'main.txt': edit(9, 'bravo here\n} else {') }) },
+  })) {
+    const r = setup('over ' + how), first = { 'a.txt': 'alpha one\nalpha two\n', 'main.txt': edit(2, 'alpha here\n} else {') }
+    if (how === 'amended') r.commit(first); else r.write(first)
+    const one = await r.kept(); over(r); const two = await r.kept()
+    assert.deepEqual([r.has(two, one), await under(r.project, two)], [false, [one]], how)
+  }
+})
+test('work moved and edited is named, and two new files that only begin alike aren’t', async () => {
+  const body = name => Array.from({ length: 8 }, (_, i) => `${name} ${i}\n`).join(''), head = "const test = require('node:test')\n"
+  for (const committed of [false, true]) {
+    const r = setup('moved ' + committed); r[committed ? 'commit' : 'write']({ 'a.js': head + body('alpha') }); const one = await r.kept()
+    if (committed) git(r.copy, 'reset', '-q', '--soft', 'main')
+    r.commit({ 'a.js': null, 'b.js': head + body('alpha') + 'more\n' }); assert.deepEqual(await under(r.project, await r.kept()), [one], String(committed))
+    r.fresh('second'); r.commit({ 'c.js': head + body('charlie') }); assert.deepEqual(await under(r.project, await r.kept()), [])
+  }
+})
+test('what the crew writes in a commit starts nothing, writes nothing and stops nothing', async () => {
+  const out = join(require('node:os').tmpdir(), 'kept-work-wrote-' + process.pid), r = setup('message'); r.commit(A); const one = await r.kept(); r.fresh('second')
+  const lines = ['Has some of --output=' + out, 'Has some of HEAD', 'Has some of ' + '0'.repeat(40), 'Has some of ' + git(r.project, 'rev-parse', 'main'), 'Took out some of --output=' + out, 'Took out some of ' + '0'.repeat(40), 'Made right from ' + one, 'Made right from --output=' + out, 'Made right from ' + '0'.repeat(40)]
+  for (const line of lines) { r.write(B); fs.appendFileSync(join(r.copy, 'n.txt'), 'n\n'); git(r.copy, 'add', '-A'); git(r.copy, 'commit', '-qm', 'Work reported to Marlotte', '-m', line) }
+  const said = git(r.copy, 'log', '--format=%H', '--grep=^Work reported', 'main..second').split('\n'), two = await r.kept()
+  // They are commits no Voyage knows of, and stand for no other.
+  assert.deepEqual([new Set(await under(r.project, two)), fs.existsSync(out)], [new Set(said), false])
+})
+test('no merge program that the project’s settings name is started while work is kept', async () => {
+  const r = setup('program'), ran = join(r.project, '..', 'program-ran'); fs.writeFileSync(join(r.project, '.git/info/attributes'), '*.txt merge=mine\n'); git(r.project, 'config', 'merge.mine.driver', `touch '${ran}'`)
+  r.commit({ 'main.txt': edit(2, 'alpha here') }); await r.kept(); fs.writeFileSync(join(r.project, 'main.txt'), edit(9, 'his')); git(r.project, 'commit', '-qam', 'His')
+  // The crew's own Git, as it was set up, does.
+  git(r.copy, 'merge', '-q', '-m', 'up', 'main'); assert.ok(fs.existsSync(ran)); fs.rmSync(ran); fs.writeFileSync(join(r.copy, 'main.txt'), edit(2, 'alpha here').replace('line 9\n', 'his\n')); git(r.copy, 'commit', '-qam', 'Both')
+  assert.deepEqual([r.changed(await r.kept()), fs.existsSync(ran)], [[], false])
+})
+test('work taken out on purpose in a commit isn’t lost, whatever came of the branch after', async () => {
+  const r = setup('purpose'); r.commit({ ...A, 'a3.txt': 'alpha three\n' }); const one = await r.kept(); r.commit({ 'a1.txt': null }); await r.kept()
+  git(r.copy, 'reset', '-q', '--soft', 'main'); git(r.copy, 'commit', '-qm', 'All'); const three = await r.kept()
+  git(r.project, 'merge', '-q', '--no-ff', '-m', 'in', three); assert.deepEqual([r.has(three, one), await lost(r.project, one, 'main')], [true, false])
 })
 
 // ---- Up to the project ----
@@ -185,4 +228,68 @@ test('told the commit as it was kept before and built without it, First mate is 
   w.does('s3', [refTo(await r.kept())]); await w.until(() => w.told('first-mate').some(t => t.includes('reported “Add sounds”')))
   const { text } = mate.thread.at(-1)
   assert.match(text, /aren’t in it/); assert.equal(commitIn(text, 'the accepted work on “Add snooze”'), right.slice(0, 12)); assert.ok(!text.includes(other.slice(0, 12)))
+})
+test('two commands added in the same place, each on its own new branch: the second is First mate’s to settle, and neither is lost', async () => {
+  const usage = name => ({ 'main.txt': START.replace('line 6\n', `line 6\n  ${name}(args) {\n    if (!args.length) return usage()\n    return ${name}Of(args[0])\n  },\n`) })
+  const tests = name => ({ 't.js': "const test = require('node:test')\n" + Array.from({ length: 6 }, (_, i) => `${name}Of ${i}\n`).join('') })
+  for (const files of [usage, tests]) for (const order of [['s1', 's2'], ['s2', 's1']]) for (const second of [undefined, wrongly]) {
+    const x = await two(`same place ${files.name} ${order} ${!!second}`, second, { a: files('next'), b: files('warn') }), { w, r } = x; w.crew['first-mate'].busy = undefined; w.accept(order[0]); await w.rest(); w.accept(order[1])
+    await w.until(() => w.told('first-mate').some(t => t.includes('clashes with the project')))
+    const has = read(r.project, 'main.txt') + read(r.project, 't.js'), placed = ['s1', 's2'].filter(id => w.hand(id).hand.placed)
+    assert.equal(placed.length, 1); assert.ok(has.includes(placed[0] === 's1' ? 'nextOf' : 'warnOf')); assert.equal(w.hand(placed[0] === 's1' ? 's2' : 's1').hand.state, 'clash')
+  }
+})
+test('a file an earlier step never committed, taken out by the next, is told once it comes in with the first', async () => {
+  for (const order of [['s1', 's2'], ['s2', 's1']]) {
+    const r = setup('took out ' + order), w = world({ steps: [ONE, TWO], project: r.project }), in_ = id => w.until(() => w.hand(id).hand?.placed); w.crew['first-mate'].busy = undefined; w.approve(); await w.go(); await until(() => w.told('engineer').length)
+    r.write({ 'a.js': 'alpha\n' }); w.report('s1', 'tides', [refTo(await r.kept())]); w.mark('s1', 'done'); r.commit({ 'a.js': null, 'c.js': 'c\n' })
+    w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.report('s2', 'tides', [refTo(await r.kept())]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
+    w.accept(order[0]); await in_(order[0]); await w.rest(); assert.deepEqual(w.told('first-mate').filter(t => t.includes('took out')), []); w.accept(order[1])
+    await w.until(() => w.told('first-mate').some(t => t.includes('took out work that is in the project'))); assert.deepEqual([w.hand('s1').hand.placed, w.hand('s2').hand.state], [true, 'clash'])
+    // Settled by hand, it is over.
+    git(r.project, 'rm', '-q', 'a.js'); git(r.project, 'commit', '-qm', 'Out'); await in_('s2')
+  }
+})
+test('moved by the owner’s own hand onto a commit kept wrongly, the project is seen to lack the first step’s work', async () => {
+  const x = await two('forwarded', wrongly), { w, r } = x; w.crew['first-mate'].busy = undefined
+  git(r.project, 'merge', '-q', '--ff-only', x.other); w.accept('s1'); await w.until(() => w.told('first-mate').some(t => t.includes('isn’t whole in the project'))); assert.equal(w.hand('s1').hand.placed, false)
+})
+// Pairs of steps made at random: SEEDS=<how many> and FIRST=<from which> for more of them, or one again.
+test('of any two steps, every accepted line is in the project or First mate was told', { timeout: 3_600_000 }, async () => {
+  const FIRST = Number(process.env.FIRST ?? 1), SEEDS = Number(process.env.SEEDS ?? 24), came = {}
+  const COMMON = ['} else {', 'return null', '  },', "const test = require('node:test')"]
+  async function pair(seed) {
+    let x = seed * 2654435761 % 4294967296
+    const rnd = n => { x = (Math.imul(x ^ x >>> 15, 0x2c1b3c6d) + 0x9e3779b9) >>> 0; return (x >>> 8) % n }, pick = list => list[rnd(list.length)]
+    const r = setup('seed ' + seed), files = ['main.txt', 'new.js', 'other.js'], text = () => Object.fromEntries(files.map(f => [f, read(r.copy, f)])), all_ = dir => files.map(f => read(dir, f) ?? '').join('')
+    const step = name => {
+      for (let i = 0; i <= rnd(3); i++) {
+        const f = pick(files), was = (read(r.copy, f) ?? '').split('\n').slice(0, -1), at = f === 'main.txt' ? pick([2, 3, 6, 10]) : rnd(was.length + 1)
+        const block = Array.from({ length: 1 + rnd(4) }, (_, k) => rnd(3) ? `${name} ${i}.${k}` : pick(COMMON)); block.push(`${name} ${i}.end`)
+        was.splice(Math.min(at, was.length), rnd(3) ? 0 : 1 + rnd(3), ...block); r.write({ [f]: was.join('\n') + '\n' })
+      }
+    }
+    const own = (now, was, name) => [...new Set(now.split('\n'))].filter(l => l.startsWith(name) && !was.includes(l + '\n'))
+    const w = world({ steps: [ONE, TWO], project: r.project }), mate = w.crew['first-mate'], told = () => w.told('first-mate').filter(t => /clashes with|isn’t whole|took out/.test(t)); mate.busy = undefined
+    w.approve(); await w.go(); await until(() => w.told('engineer').length)
+    const committed = rnd(2), way = pick(['fresh', 'on', 'on', 'squashed', 'reset']); step('alpha'); if (committed) r.commit({}); const a = all_(r.copy), one = await r.kept()
+    if (way === 'fresh' || way === 'reset') { git(r.copy, 'add', '-A'); git(r.copy, 'stash', '-q'); if (way === 'fresh') git(r.copy, 'checkout', '-q', '-b', 'second', 'main'); else git(r.copy, 'reset', '-q', '--hard', 'main') }
+    const before = way === 'fresh' || way === 'reset' ? '' : a
+    step('bravo'); if (rnd(3) === 0 && way === 'on' && read(r.copy, 'new.js')) r.write({ 'new.js': null })
+    if (way === 'squashed') { git(r.copy, 'reset', '-q', '--soft', 'main'); git(r.copy, 'add', '-A'); git(r.copy, 'commit', '-qm', 'All') } else if (rnd(2)) { git(r.copy, 'add', '-A'); git(r.copy, 'commit', '-qm', 'B', '--allow-empty') }
+    const b = all_(r.copy), two = await r.kept(), order = pick([['s1', 's2'], ['s2', 's1']])
+    w.report('s1', 'tides', [refTo(one)]); w.mark('s1', 'done'); w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.report('s2', 'tides', [refTo(two)]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
+    const still = ids => ids.every(id => ['clash', 'apart', 'under'].includes(w.hand(id).hand?.state) || w.hand(id).hand?.placed)
+    w.accept(order[0]); await w.until(() => still(order.slice(0, 1))); await w.rest(150); w.accept(order[1]); await w.until(() => still(order) && !order.some(id => w.hand(id).hand.state === 'under')); await w.rest(500)
+    const project = all_(r.project), says = `seed ${seed}: ${committed ? 'committed' : 'uncommitted'}, ${way}, ${order}, told ${told()}`
+    const mine = own(a, '', 'alpha'), theirs = own(b, a, 'bravo'), took = before ? mine.filter(l => !b.includes(l + '\n')) : []
+    // What the second step took out of commits its own branch still has is its doing, and is shown with it.
+    const shown = took.filter(() => committed && way === 'on'), lacks = [...mine, ...theirs].filter(l => !shown.includes(l) && !took.includes(l) && !project.includes(l + '\n'))
+    if (!told().length) assert.deepEqual([lacks, took.filter(l => !shown.includes(l)), shown.filter(l => project.includes(l + '\n'))], [[], [], []], says)
+    came[told().length ? 'told' : 'both in'] = (came[told().length ? 'told' : 'both in'] ?? 0) + 1
+    fs.rmSync(r.project, { recursive: true, force: true })
+  }
+  const seeds = Array.from({ length: SEEDS }, (_, i) => FIRST + i), wrong = []
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let s; (s = seeds.shift()) !== undefined;) await pair(s).catch(error => wrong.push(`seed ${s}: ${error.message}`)) }))
+  if (process.env.SEEDS) console.log(came); assert.deepEqual(wrong, []); assert.ok(SEEDS < 24 || came.told && came['both in'], JSON.stringify(came))
 })

@@ -398,12 +398,12 @@ test('a message isn’t written down as answered before the answer is, so with t
   } finally { hooks.beforeSaved = undefined; await me.close() }
 })
 
-test('a picture pasted again as the last message with it is done is still there, killed after any write', { timeout: 120_000, skip: real && 'counts the stand-in’s writes' }, async () => {
+// Return can come before the box is written down, too. Each way is a test of its own, so a slow disk has the whole limit for each.
+for (const typed of [true, false]) test(`a picture pasted again as the last message with it is done is still there, killed after any write, ${typed ? 'with the box written down' : 'sent at once'}`, { timeout: 120_000, skip: real && 'counts the stand-in’s writes' }, async () => {
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   const ended = []
-  let n, died
-  // Return can come before the box is written down, too.
-  for (const typed of [true, false]) for (n = 0, died = true; died; n++) {
+  let n = 0
+  for (let died = true; died; n++) {
     const name = `pasted-again-${typed ? 'typed' : 'sent'}-${n}`
     let me = await session(name)
     const drafts = path.join(me.dir, 'own-drafts-v1/drafts.json'), pictures = path.join(me.dir, 'own-pictures-v1')
@@ -427,7 +427,9 @@ test('a picture pasted again as the last message with it is done is still there,
       if (typed) await me.s.typed.keep('first-mate', { text: 'Second', pictures: [again] })
       whole()
       await me.s.act({ role: 'first-mate', action: 'send', text: 'Second', pictures: [again] }, {}, true)
-      for (let t = 0; t < 400 && !me.died && (me.page().state !== 'idle' || me.page().items.some(i => i.sending || i.queued)); t++) await wait(10)
+      const busy = () => !me.died && (me.page().state !== 'idle' || me.page().items.some(i => i.sending || i.queued))
+      for (const end = Date.now() + 30_000; busy() && Date.now() < end;) await wait(10)
+      assert.ok(!busy(), `killed after ${n}: the second message was still on its way after 30 seconds`)
       await me.settled()
       whole()
       died = !n || !!me.died
@@ -444,7 +446,7 @@ test('a picture pasted again as the last message with it is done is still there,
       ended.push(box.text ? 'box' : line.length ? line[0].stuck ?? (line[0].unsent ? 'unsent' : 'sent') : 'none')
     } finally { hooks.beforeSaved = hooks.onSaved = undefined; await me.close() }
   }
-  for (const how of ['box', 'not-sent', 'unsent', 'sent']) assert.ok(ended.includes(how), `killed with it ${how}: ${ended}`)
+  for (const how of [...(typed ? ['box'] : []), 'not-sent', 'unsent', 'sent']) assert.ok(ended.includes(how), `killed with it ${how}: ${ended}`)
   // Once both are answered, no picture is kept.
-  assert.deepEqual(fs.readdirSync(path.join(base, `host-pasted-again-sent-${n - 1}`, 'own-pictures-v1')), [])
+  assert.deepEqual(fs.readdirSync(path.join(base, `host-pasted-again-${typed ? 'typed' : 'sent'}-${n - 1}`, 'own-pictures-v1')), [])
 })

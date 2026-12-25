@@ -5,7 +5,7 @@
 // What they accepted is followed until it is in or they leave it out, also when its Voyage closes or the plan drops its step.
 const fs = require('node:fs')
 const { cite } = require('./marks.cjs')
-const { workOf, git, holds, lost, under, stopGit, trueOf, truly } = require('./work.cjs')
+const { workOf, git, holds, lost, mergeTree, under, undone, stopGit, trueOf, truly } = require('./work.cjs')
 const { merge, mend, halfway, skipped, branchOf, Held } = require('./merge.cjs')
 const { line, name, who, when, keyOf } = require('./planned.cjs')
 
@@ -174,7 +174,9 @@ class Landing {
       const brought = mine ? await changedIn(dir, by + '^1', by) : [], files = brought.length ? brought : await this.own(dir, x)
       const whole = await alike(dir, its, tip, files)
       // Git has it in the history, and its files never came with it.
-      if (!whole && by && !mine && await lost(dir, its, by)) return set({ lost: { files, tip } })
+      if (!whole && await lost(dir, its, tip)) return set({ lost: { files, tip } })
+      const back = await undone(dir, its, tip, this.results().map(x => x.sha))
+      if (back.length) return set({ lost: { files: back, tip, back: true } })
       const there = whole || await alike(dir, came, tip, files), gone = there ? undefined : await takenOut(dir, its, tip, came, made?.commit, files)
       if (gone) return gone.unsure ? set({ asks: true, kept: gone.by }) : tells({ out: true, kept: gone.by })
       return tells({ in: true, ...(there ? {} : { changed: true }), ...(mine && made.also ? { also: made.also } : {}) })
@@ -201,8 +203,7 @@ class Landing {
   async also(dir, x, commit) {
     const names = [], from = commit + '^1', brings = await under(dir, await truly(dir, x.sha))
     for (const y of this.results().filter(y => brings.includes(y.sha) && this.saidThere(y.s))) {
-      const read = out => out.split('\0').filter(Boolean)
-      const [tree, ...clash] = await git(dir, ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', from, await truly(dir, y.sha)]).then(read, error => { if (error.code !== 1 || !error.stdout) throw error; return read(error.stdout) })
+      const { tree, clash } = await mergeTree(dir, from, await truly(dir, y.sha))
       const back = new Set(await changedIn(dir, from, tree)), now_ = new Set(await changedIn(dir, from, commit))
       if ((await this.own(dir, y)).some(f => back.has(f) && now_.has(f) && !clash.includes(f))) names.push(`“${name(y.s.step.title)}”`)
     }
@@ -315,8 +316,8 @@ class Landing {
   // What clashes is First mate's to settle, and never in the project.
   clashes(v, s) {
     const last = s.accepted && this.log && this.came(s), sha = trueOf(workOf(s.back?.refs)), at = this.placed.get(workOf(s.back?.refs))
-    if (last?.how === 'clash' && (at?.in === false || at?.lost) && !this.outs(s.word)) void this.tell(v, keyOf('clash', s.word.id, last.at), `“${name(s.step.title)}” ${at.lost ? 'isn’t whole in' : 'clashes with'} the project`,
-      `The owner accepted this step, and ${at.lost ? 'Git has it in the project’s history, but files it changed came without what it did there' : 'Marlotte couldn’t put it into the project, which is as it was'}.\n\n${cite(at.lost ? 'Files that it changed' : 'Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n ? s.n + ', ' : ''}id ${name(s.step.id)}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: ${at.lost ? `bring your copy up to the project, put the work back with “git diff ${sha}^1 ${sha} | git apply --3way”, as merging it does nothing, keep what each was for, commit that,` : 'merge both of these there, keep what each was for, commit the merge,'} and run the project’s tests. ${v.shut ? 'The Voyage isn’t open any more, so open it again with voyage_brief first. ' : ''}${s.dropped ? 'The plan no longer has this step, so put it back with voyage_plan first. ' : ''}Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
+    if (last?.how === 'clash' && (at?.in === false || at?.lost) && !this.outs(s.word)) void this.tell(v, keyOf('clash', s.word.id, last.at), `“${name(s.step.title)}” ${at.lost?.back ? 'took out work that is in' : at.lost ? 'isn’t whole in' : 'clashes with'} the project`,
+      `The owner accepted this step, and ${at.lost?.back ? 'it is in the project. In the crew’s copy it had taken out work of an earlier step, and that work came in with the earlier step' : at.lost ? 'Git has it in the project’s history, but files it changed came without what it did there' : 'Marlotte couldn’t put it into the project, which is as it was'}.\n\n${cite(at.lost?.back ? 'Files where that is back' : at.lost ? 'Files that it changed' : 'Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n ? s.n + ', ' : ''}id ${name(s.step.id)}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: ${at.lost?.back ? 'bring your copy up to the project, see in the accepted work what those files were to be, take out what isn’t to stay, commit that,' : at.lost ? `bring your copy up to the project, put the work back with “git diff ${sha}^1 ${sha} | git apply --3way”, as merging it does nothing, keep what each was for, commit that,` : 'merge both of these there, keep what each was for, commit the merge,'} and run the project’s tests. ${v.shut ? 'The Voyage isn’t open any more, so open it again with voyage_brief first. ' : ''}${s.dropped ? 'The plan no longer has this step, so put it back with voyage_plan first. ' : ''}Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
   }
   // What a commit would bring in besides its own that the owner hasn't accepted, by name. An earlier result of a step is
   // settled by the accepted one that took its place, when that is brought in with it.

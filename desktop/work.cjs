@@ -21,8 +21,12 @@ const IMAGES = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.gif': 'gif', 
 const KEPT = 'Work reported to Marlotte'
 const FIRST = 'Everything changed in this copy so far.'
 const JOINED = 'Where the reported work began'
-// In the message of a kept commit: other kept work that its files have a part of, and the one it was made from (truly).
-const PART = 'Has some of ', FROM = 'Made right from '
+// In the message of a kept commit: other kept work that its files have a part of, work that was taken out on the same branch
+// without the copy's history showing it, that branch, and the one it was made from (truly).
+const PART = 'Has some of ', TOOK = 'Took out some of ', BRANCH = 'On the branch ', FROM = 'Made right from '
+const lineOf = (body, what) => body.find(l => l.startsWith(what))?.slice(what.length)
+// The crew can write a message like ours, so only a whole commit id is taken from one.
+const idsOf = (body, what) => body.filter(l => l.startsWith(what)).map(l => l.slice(what.length)).filter(id => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id))
 
 const refTo = sha => ({ kind: 'url', id: 'marlotte:work/' + sha })
 const workOf = refs => (refs ?? []).map(r => r.kind === 'url' ? REF.exec(r.id)?.[1] : undefined).find(Boolean)
@@ -36,11 +40,11 @@ const AS_NAMED = { GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null',
 
 // Those under way, so the app can stop what hangs before it goes.
 const running = new Set(), stopGit = () => { for (const child of running) child.kill() }
-function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024, at } = {}) {
+function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024, at, set = [] } = {}) {
   return new Promise((resolve, reject) => { const child = execFile('/usr/bin/git', ['-c', 'advice.graftFileDeprecated=false', '-C', dir, ...args], {
     encoding, timeout: 60_000, maxBuffer: limit,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.userInfo().homedir, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1',
-      ...AS_NAMED,
+      ...AS_NAMED, ...(set.length ? { GIT_CONFIG_COUNT: String(+AS_NAMED.GIT_CONFIG_COUNT + set.length), ...Object.fromEntries(set.flatMap(([key, value], i) => { const n = +AS_NAMED.GIT_CONFIG_COUNT + i; return [['GIT_CONFIG_KEY_' + n, key], ['GIT_CONFIG_VALUE_' + n, value]] })) } : {}),
       GIT_AUTHOR_NAME: 'Marlotte', GIT_AUTHOR_EMAIL: 'marlotte@localhost', GIT_COMMITTER_NAME: 'Marlotte', GIT_COMMITTER_EMAIL: 'marlotte@localhost',
       ...(at ? { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } : {}),
       ...(index ? { GIT_INDEX_FILE: index } : { GIT_OPTIONAL_LOCKS: '0' }) },
@@ -50,13 +54,18 @@ function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024, at
 
 // Whether `commit` is in the history of `tip`. Neither when one of them isn't there.
 const holds = (dir, commit, tip) => git(dir, ['merge-base', '--is-ancestor', commit, tip]).then(() => true, () => false)
+// Two commits put together, in no folder: the tree, and the files that clash, by name. A merge program that the project's own
+// settings name isn't started. Git's own takes its place.
+async function mergeTree(dir, a, b) {
+  const names = (await git(dir, ['config', '--null', '--name-only', '--get-regexp', '^merge\\..*\\.driver$']).catch(() => '')).split('\0').filter(Boolean)
+  const read = out => { const [tree, ...clash] = out.split('\0'); return { tree, clash: [...new Set(clash.filter(Boolean))] } }
+  // It ends with 1 when files clash, and still names the tree and the files.
+  return git(dir, ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', a, b], { set: [...new Set(names)].map(name => [name, '/usr/bin/git merge-file --marker-size=%L %A %O %B']) })
+    .then(read, error => { if (error.code !== 1 || !error.stdout) throw error; return read(error.stdout) })
+}
 // What was last kept with the project's work put into it, as the project has it wherever the two meet.
 async function together(folder, last, from, index, at) {
-  let tree, clash = []
-  const read = out => { const [id, ...names] = out.split('\0'); tree = id; clash = [...new Set(names.filter(Boolean))] }
-  const args = ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', last, from]
-  // It ends with 1 when files clash, and still names the tree and the files.
-  await git(folder, args).then(read, error => { if (error.code !== 1 || !error.stdout) throw error; read(error.stdout) })
+  let { tree, clash } = await mergeTree(folder, last, from)
   if (clash.length) {
     await git(folder, ['read-tree', tree], { index })
     for (const name of clash) {
@@ -69,7 +78,7 @@ async function together(folder, last, from, index, at) {
 }
 
 // ---- What a copy still has of what was kept for it ----
-const about = async (dir, sha) => { const [, parents, name, at, ...body] = (await git(dir, ['log', '-1', '--format=%H%n%P%n%s%n%ct +0000%n%b', sha])).split('\n'); return { parents: parents.split(' '), name, at, body } }
+const about = async (dir, sha) => { const [, parents, name, at, ...body] = (await git(dir, ['log', '-1', '--format=%H%n%P%n%s%n%ct +0000%n%b', '--end-of-options', sha])).split('\n'); return { parents: parents.split(' '), name, at, body } }
 // The commit the crew's copy was at when this was kept, and the kept commit it follows, if any.
 const ownOf = one => one.parents[1] ?? one.parents[0]
 async function before(dir, one) {
@@ -77,53 +86,92 @@ async function before(dir, one) {
   if (last?.name === JOINED) { sha = last.parents[0]; last = await about(dir, sha) }
   return last?.name === KEPT ? sha : undefined
 }
+const NONE = /^0+$/, EMPTY = /^(e69de29bb2d1d6434b8b29ae775ad8c2e48c5391|473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813)$/
+// Each file that differs, as it is in both.
 const changes = async (dir, a, b) => {
-  const out = (await git(dir, ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-commit-id', a, b])).split('\0'), files = new Map()
-  for (let i = 0; i + 1 < out.length; i += 2) files.set(out[i + 1], out[i].split(' ')[3])
+  const out = (await git(dir, ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', '--no-commit-id', a, b])).split('\0'), files = new Map()
+  for (let i = 0; i + 1 < out.length; i += 2) { const [was, now, old, id] = out[i].slice(1).split(' '); files.set(out[i + 1], { was, now, old, id }) }
   return files
 }
+// The lines that one file lost for another and those it got, with where they were. No program or setting has a say in it.
+async function lines(dir, a, b) {
+  const out = await git(dir, ['diff', '-U0', '--inter-hunk-context=0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', a, b], { encoding: 'latin1' }), gone = new Map(), come = new Map()
+  let from = 0, to = 0, left = 0, right = 0
+  for (const l of out.split('\n')) {
+    const at = !left && !right && /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l)
+    if (at) { from = +at[1]; left = +(at[2] ?? 1); to = +at[3]; right = +(at[4] ?? 1) }
+    else if (left && l[0] === '-') { gone.set(from++, l.slice(1)); left-- }
+    else if (right && l[0] === '+') { come.set(to++, l.slice(1)); right-- }
+  }
+  return { gone, come }
+}
+const text = mode => mode.startsWith('100')
+// Whether `tree` has all that `kept` changed since `base`: each file is as it made it, or has every line it wrote, in place, and
+// none of those it took out. Lines put between are no matter. Anything less isn't proof.
+async function all(dir, base, kept, tree) {
+  const now = await changes(dir, kept, tree)
+  for (const [path, k] of await changes(dir, base, kept)) {
+    const t = now.get(path)
+    if (!t) continue
+    if (NONE.test(k.id) || NONE.test(t.id) || !text(k.now) || k.was !== k.now && t.now !== k.now || !text(t.now)) return false
+    if (k.id === t.id) continue
+    const since = await lines(dir, k.id, t.id), took = NONE.test(k.old) ? undefined : await lines(dir, k.old, k.id)
+    if (!took || !text(k.was) ? since.gone.size : [...since.gone.keys()].some(n => took.come.has(n)) || [...since.come.values()].some(l => [...took.gone.values()].includes(l))) return false
+  }
+  return true
+}
 // Whether `tree` has anything of what `kept` changed since `base`: a file as it made it, wherever that is now, or a line it
-// wrote. Where it only took lines away, one of those that is gone.
+// wrote. In a new file of another name, where it was moved and edited, it takes half of what it wrote: many files begin alike.
+// Where it only took lines away, one of those that is gone.
 async function shares(dir, base, kept, tree) {
-  const theirs = await changes(dir, base, kept), now = await changes(dir, base, tree), ids = new Set(now.values()), gone = id => /^0+$/.test(id)
-  for (const [path, id] of theirs) if (gone(id) ? now.get(path) === id : ids.has(id)) return true
-  const lines = async (at, path) => new Set((await git(dir, ['cat-file', 'blob', `${at}:${path}`], { encoding: 'latin1', limit: SIZE }).catch(() => '')).split('\n').map(l => l.trim()).filter(l => /[a-z0-9\x80-\xff]/i.test(l)))
-  for (const [path, id] of theirs) if (!gone(id) && now.has(path) && !gone(now.get(path))) {
-    const [was, made, has] = [await lines(base, path), await lines(kept, path), await lines(tree, path)], wrote = [...made].filter(l => !was.has(l))
-    if (wrote.length ? wrote.some(l => has.has(l)) : [...was].some(l => !made.has(l) && !has.has(l))) return true
+  const theirs = await changes(dir, base, kept), now = await changes(dir, base, tree), ids = new Set([...now.values()].map(f => f.id).filter(id => !EMPTY.test(id)))
+  for (const [path, f] of theirs) if (NONE.test(f.id) ? now.get(path)?.id === f.id : now.get(path)?.id === f.id || ids.has(f.id)) return true
+  const known = new Map(), read = async id => {
+    if (!known.has(id)) known.set(id, new Set(NONE.test(id) ? [] : (await git(dir, ['cat-file', 'blob', id], { encoding: 'latin1', limit: SIZE }).catch(() => '')).split('\n').map(l => l.trim()).filter(l => /[a-z0-9\x80-\xff]/i.test(l))))
+    return known.get(id)
+  }
+  const fresh = [...now].filter(([, f]) => NONE.test(f.old) && text(f.now))
+  for (const [path, f] of theirs) if (!NONE.test(f.id) && text(f.now)) {
+    const was = await read(f.old), made = await read(f.id), wrote = [...made].filter(l => !was.has(l)), same = now.get(path)
+    if (same && !NONE.test(same.id)) {
+      const has = await read(same.id)
+      if (wrote.length ? wrote.some(l => has.has(l)) : [...was].some(l => !made.has(l) && !has.has(l))) return true
+    }
+    for (const [name, other] of wrote.length ? fresh : []) if (name !== path) { const has = await read(other.id); if (wrote.filter(l => has.has(l)).length * 2 >= wrote.length) return true }
   }
   return false
 }
 // Whether a copy at `own` with the files `tree` still has the work of `kept`: `follows` when what is made there may go on
-// from it, and `some` when any of it is there. What was committed is still there while the copy's own history has it, and
-// what was changed on top of that is the crew's own doing. Of the rest the files tell: all of it must be there, though it may be
-// written anew in its place. A branch made anew has none, and one that was amended, rebased or squashed has it.
+// from it. The copy's own history proves it for what was committed, and what was changed on top of that is the crew's own doing.
+// For the rest the files must have all of it. `some` says that they have any, and `its` is the commit the copy still has where only
+// what was never committed isn't all there.
 async function still(dir, kept, own, tree, base) {
   if (await holds(dir, kept, own)) return { follows: true, some: true }
-  const its = ownOf(await about(dir, kept)), met = base ?? await git(dir, ['merge-base', its, own]).catch(() => undefined)
+  const its = ownOf(await about(dir, kept)), met = await git(dir, ['merge-base', its, own]).catch(() => undefined)
   if (!met) return { follows: false, some: false }
-  if (!(await changes(dir, met, kept)).size) return { follows: true, some: true }
-  const some = await shares(dir, met, kept, tree)
-  if (!some || met === its) return { follows: some, some, its: met === its ? its : undefined }
-  // Put into these files once more, it would add nothing.
-  const [all] = (await git(dir, ['merge-tree', '--write-tree', '--no-messages', '-X', 'ours', `--merge-base=${met}^{tree}`, `${tree}^{tree}`, `${kept}^{tree}`])).split('\n')
-  return { follows: all === await git(dir, ['rev-parse', `${tree}^{tree}`]), some }
+  if (await all(dir, met, kept, tree)) return { follows: true, some: true }
+  return { follows: false, some: await shares(dir, base ?? met, kept, tree), its: met === its ? its : undefined }
 }
 // The commit of these files that follows what the copy still has, of what was `kept` for it, newest first, and otherwise
-// begins `from` the project. What it has only a part of is named in its message.
-async function follow(dir, { kept, own, tree, from, index, at, say = [] }) {
+// begins `from` the project. What it has only a part of is named in its message, and so is what was taken out on the
+// same `branch`, where the copy's history doesn't show that: it was never committed, or its commits were written anew.
+async function follow(dir, { kept, own, tree, from, index, at, branch, say = [] }) {
   let last, start
+  const past = []
   for (const one of kept) {
-    const { follows, its } = await still(dir, one, own, tree)
+    const { follows, some, its } = await still(dir, one, own, tree)
     if (follows) { last = one; break }
-    // What was committed is still there, and what was only in its files isn't.
     start ??= its
+    if ((its || some) && (!branch || [undefined, branch].includes(lineOf((await about(dir, one)).body, BRANCH)))) past.push(one)
   }
-  const parts = []
-  for (const one of kept) if (one !== last && !(last && await holds(dir, one, last)) && (await still(dir, one, own, tree, last && await holds(dir, last, one) ? last : undefined)).some) parts.push(PART + one)
+  const parts = [], said = last ? idsOf((await git(dir, ['log', '-40', '--first-parent', '--format=%b', last])).split('\n'), TOOK) : []
+  for (const one of kept) if (one !== last && !(last && await holds(dir, one, last))) {
+    if ((await still(dir, one, own, tree, last && await holds(dir, last, one) ? last : undefined)).some) parts.push(PART + one)
+    if (past.includes(one) && !said.includes(one)) parts.push(TOOK + one)
+  }
   const on = last ? await truly(dir, last) : start ?? from
   const base = await holds(dir, from, on) ? on : !last && await holds(dir, on, from) ? from : await together(dir, on, from, index, at)
-  const more = [...(!last && base === from ? [FIRST] : []), ...parts, ...say]
+  const more = [...(!last && base === from ? [FIRST] : []), ...parts, ...(branch ? [BRANCH + branch] : []), ...say]
   return git(dir, ['commit-tree', tree, '-p', base, ...(own === base || own === last ? [] : ['-p', own]), '-m', KEPT, ...(more.length ? ['-m', more.join('\n')] : [])], { at })
 }
 // A kept commit as it should have been made. Those made before this was looked at may follow work that their files don't
@@ -140,7 +188,7 @@ async function truly(dir, sha) {
     if (await truly(dir, last) !== last || !(await still(dir, last, own, sha)).follows) {
       const kept = [], room = fs.mkdtempSync(join(os.tmpdir(), 'marlotte-work-'))
       for (let x = last; x; x = await before(dir, await about(dir, x))) kept.push(x)
-      try { right = await follow(dir, { kept, own, tree: await git(dir, ['rev-parse', sha + '^{tree}']), from: await git(dir, ['merge-base', own, one.parents[0]]), index: join(room, 'joined'), at: one.at, say: [FROM + sha] }) } finally { fs.rmSync(room, { recursive: true, force: true }) }
+      try { right = await follow(dir, { kept, own, tree: await git(dir, ['rev-parse', sha + '^{tree}']), from: await git(dir, ['merge-base', own, one.parents[0]]), index: join(room, 'joined'), at: one.at, branch: lineOf(one.body, BRANCH), say: [FROM + sha] }) } finally { fs.rmSync(room, { recursive: true, force: true }) }
     }
   }
   made.set(sha, right)
@@ -148,13 +196,35 @@ async function truly(dir, sha) {
 }
 // The same, once it was looked at.
 const trueOf = sha => made.get(sha) ?? sha
-// Whether accepted work that came into the project with the merge `by` was lost there: that merge brought a commit that
-// follows it and doesn't have it.
-async function lost(dir, sha, by) {
-  const other = (await about(dir, by)).parents[1], one = other && await about(dir, other)
-  return !!one && one.name === KEPT && other !== sha && !(await still(dir, sha, ownOf(one), other)).follows
+// Whether accepted work that is in the history of `tip` was lost on the way: a kept commit there follows it, or what followed it,
+// and doesn't have what it follows. What the crew took out on top of its own commits wasn't lost.
+async function lost(dir, sha, tip) {
+  const since = (await git(dir, ['log', '--ancestry-path', '--format=%H %s', `${sha}..${tip}`])).split('\n').filter(l => l.endsWith(' ' + KEPT)).map(l => l.split(' ')[0])
+  for (const one of since) {
+    const it = await about(dir, one), last = await before(dir, it)
+    if (last && (last === sha || await holds(dir, sha, last)) && !(await still(dir, last, ownOf(it), one)).follows && !(await still(dir, sha, ownOf(it), one)).follows) return true
+  }
+  return false
 }
-
+// The files where a step took out work of an earlier one, and that work came into the project all the same, with that
+// earlier one. `accepted` has the commits that were accepted.
+async function undone(dir, sha, tip, accepted) {
+  const files = new Set()
+  for (const one of idsOf((await about(dir, sha)).body, TOOK).filter(one => accepted.includes(one))) {
+    if (!await holds(dir, await truly(dir, one), tip)) continue
+    const now = await changes(dir, one, tip), here = await changes(dir, one, sha)
+    for (const [path, f] of await changes(dir, ownOf(await about(dir, one)), one)) {
+      const mine = here.get(path), theirs = now.get(path)
+      if (!mine) continue
+      // As the earlier one made it, or nothing to compare by line.
+      if (!theirs || NONE.test(mine.id) && !NONE.test(theirs.id)) { files.add(path); continue }
+      if ([f, mine, theirs].some(x => NONE.test(x.id) || !text(x.now))) continue
+      const made = NONE.test(f.old) ? undefined : await lines(dir, f.old, f.id), took = await lines(dir, f.id, mine.id), left = await lines(dir, f.id, theirs.id), back = new Set(left.come.values())
+      if ([...took.gone.keys()].some(n => (!made || made.come.has(n)) && !left.gone.has(n)) || made && [...took.come.values()].some(l => [...made.gone.values()].includes(l) && !back.has(l))) files.add(path)
+    }
+  }
+  return [...files]
+}
 
 // The commit that holds the copy as it is now. Nothing when `folder` isn't a copy of its own: what the
 // owner changed in their own folder can't be told from what the crew did.
@@ -172,7 +242,8 @@ async function keep(folder, project) {
     // Those that were left behind each have a ref of their own beside it, so Git never clears them.
     const left = (await git(folder, ['for-each-ref', '--format=%(refname)', ref + '--*'])).split('\n').filter(Boolean)
     const older = last ? (await git(folder, ['log', '-40', '--first-parent', '--format=%H %s', last, ...left, '--not', tip])).split('\n').filter(l => l.endsWith(' ' + KEPT)).map(l => l.split(' ')[0]) : []
-    const sha = await follow(folder, { kept: last ? [...new Set([last, ...older])] : [], own, tree, from, index: join(temporary, 'joined') })
+    const branch = await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => 'none')
+    const sha = await follow(folder, { branch, kept: last ? [...new Set([last, ...older])] : [], own, tree, from, index: join(temporary, 'joined') })
     if (last && !await holds(folder, last, sha)) await git(folder, ['update-ref', `${ref}--${last}`, last])
     // Moved only from where it was read, so two at once can't lose one.
     await git(folder, ['update-ref', ref, sha, last || '0'.repeat(sha.length)])
@@ -235,16 +306,17 @@ function reader(projects) {
 // with no commit of the crew's since the one before it.
 async function under(dir, tip) {
   const log = async (...of) => (await git(dir, ['log', '-z', '--format=%H%x01%P%x01%s%x01%b', ...of, '--not', 'HEAD'])).split('\0').map(l => l.split('\x01')).filter(l => l[0])
-  // One made right is named as the one the crew reported.
-  const said = (body, what) => body.split('\n').filter(l => l.startsWith(what)).map(l => l.slice(what.length)), as = (sha, body) => said(body, FROM)[0] ?? sha
-  const coming = await log(tip), comes = new Set(coming.map(([sha]) => sha)), kept = coming.filter(([, , name]) => name === KEPT), itself = kept.filter(([sha]) => sha === tip).map(([sha, , , body]) => as(sha, body))
-  const found = new Set(kept.filter(([sha]) => sha !== tip).map(([sha, , , body]) => as(sha, body)))
+  const said = (body, what) => idsOf(body.split('\n'), what), here = sha => git(dir, ['cat-file', '-e', sha + '^{commit}']).then(() => true, () => false)
+  // One made right is named as the one the crew reported, once that is seen to be so.
+  const as = async (sha, body) => { for (const one of said(body, FROM)) if (await here(one) && await truly(dir, one) === sha) return one; return sha }
+  const coming = await log(tip), comes = new Set(coming.map(([sha]) => sha)), kept = coming.filter(([, , name]) => name === KEPT), itself = await Promise.all(kept.filter(([sha]) => sha === tip).map(([sha, , , body]) => as(sha, body)))
+  const found = new Set(await Promise.all(kept.filter(([sha]) => sha !== tip).map(([sha, , , body]) => as(sha, body))))
   for (const [sha, parents, name] of await log('--glob=refs/marlotte/work/*')) {
     const [last, own] = parents.split(' ')
     if (name === KEPT && !comes.has(sha) && own && comes.has(own) && !await holds(dir, own, last)) found.add(sha)
   }
   // What it has only a part of isn't in its history.
-  for (const part of new Set(kept.flatMap(([, , , body]) => said(body, PART)))) if (!await holds(dir, await truly(dir, part), 'HEAD')) found.add(part)
+  for (const part of new Set(kept.flatMap(([, , , body]) => said(body, PART)))) if (await here(part) && (await about(dir, part)).name === KEPT && !await holds(dir, await truly(dir, part), 'HEAD')) found.add(part)
   return [...found].filter(sha => sha !== tip && !itself.includes(sha))
 }
 // Files that a result not yet accepted has just as an earlier one of another step has them, which isn't accepted either: named
@@ -261,4 +333,4 @@ function shared(steps) {
   return steps
 }
 
-module.exports = { AS_NAMED, git, holds, keep, lost, reader, under, refTo, shared, stopGit, trueOf, truly, workOf }
+module.exports = { AS_NAMED, git, holds, keep, lost, mergeTree, reader, under, undone, refTo, shared, stopGit, trueOf, truly, workOf }
