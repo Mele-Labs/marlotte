@@ -111,7 +111,8 @@ test('two versions wait for his answer: his goes over the one he was told of, or
 test('an Engine that isn’t answering leaves the change unsaved, and closing says so', async () => {
   const { of, sets, saves } = await opened()
   of.change(tall(of.now(), 'p', 100)); await sets[0].go({ state: 'unavailable' })
-  assert.equal(of.standing(), 'unsaved'); assert.equal(await of.close(), false); of.mine('voyage'); assert.equal(sets[1].x.base, 0); await saves(1, 1); assert.equal(await of.close(), true)
+  assert.equal(of.standing(), 'unsaved'); const closed = of.close(); assert.equal(sets.length, 2, 'closing tries it once more')
+  await sets[1].go({ state: 'unavailable' }); assert.equal(await closed, false); of.mine('voyage'); assert.equal(sets[2].x.base, 0); await saves(2, 1); assert.equal(await of.close(), true)
 })
 test('what the Engine wasn’t there for goes again when it answers', async () => {
   const { of, lists, sets, saves } = await opened()

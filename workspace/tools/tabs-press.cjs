@@ -95,8 +95,9 @@ part('Plan', async browser => {
   const long = [...unstarted, ...Array.from({ length: 40 }, (_, i) => ({ id: 'x' + i, title: 'Later step ' + (i + 1), status: 'queued', ...by }))]
   const journal = { ...base, steps: long, decisions: [], quiz: { approval: plan } }
   const s = await voyage(browser, { journal }), { page } = s
-  check('A plan to approve is marked on Plan, and Overview leads to it', (await s.tabs()).includes('Plan 1 needs you') && /First mate wrote a plan\. It waits for you\./.test(await s.text('[data-now]')), await s.tabs())
-  await page.locator('[data-now] button', { hasText: 'Read the plan' }).click()
+  check('A plan to approve is marked on Plan, and Overview leads to it', (await s.tabs()).includes('Plan 1 needs you') && /The plan 44 steps, starting with/.test((await s.text('[data-needs]')).replace(/\s+/g, ' ')), [await s.tabs(), await s.text('[data-needs]')])
+  check('and says so there once: no second line under Now, and none of its steps', !/wrote a plan/.test(await s.text('.journey[data-journal]')) && !await page.locator('.journey article[data-step] >> visible=true').count())
+  await page.locator('[data-needs] button', { hasText: 'Read the plan' }).click()
   await page.locator('[data-approve]').waitFor()
   // It comes after the last step, so all of them have been in sight.
   const inView = () => page.evaluate(() => { const r = document.querySelector('[data-approve-yes]').getBoundingClientRect(), last = [...document.querySelectorAll('[data-plan] [data-step]')].at(-1).getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, last.height > 0 && last.top >= 0 && last.bottom <= r.top, Math.round(last.bottom), Math.round(r.top), Math.round(r.bottom), innerHeight] })

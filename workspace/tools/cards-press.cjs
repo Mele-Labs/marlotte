@@ -121,7 +121,7 @@ async function fades(s, name, file) {
   await s.shot(file + '-7-scrolled')
 }
 
-;pieces(6, 1271, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 1285, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
@@ -270,14 +270,14 @@ async function fades(s, name, file) {
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click()
         await page.waitForSelector('[data-journal] #journal-title')
         await seen('the Voyage', 'voyage')
-        check(`apart ${width}: with no plan, it says First mate has questions first, one press away`, /First mate has questions for you before it plans\. Answer 3 questions/.test(await text(page.locator('[data-now]'))), await text(page.locator('[data-now]')))
+        check(`apart ${width}: with no plan, First mate’s questions are said once, one press away`, /First mate has 3 questions.*Answer/.test(await text(page.locator('.journey [data-needs]'))) && !/before it plans/.test(await text(page.locator('.journey[data-journal]'))), await text(page.locator('.journey[data-journal]')))
         await tab(page, 'questions')
         await seen('its Questions', 'questions')
         await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'Go through them' }).click()
         for (const n of [1, 2]) { await seen(`the Sitting, ${n} of 2`, 'sitting-' + n); if (n < 2) await page.locator('[data-sit=later]').click() }
         await page.locator('[data-sit=close]').click()
         await tab(page, 'overview')
-        await page.locator('[data-now] [data-open-quiz]').click()
+        await page.locator('.journey [data-needs] #open-quiz').click()
         await page.waitForSelector('#quiz-title')
         await seen('the quiz', 'quiz')
         check(`apart ${width}: no errors`, !s.errors.length, s.errors)
@@ -308,8 +308,8 @@ async function fades(s, name, file) {
         s.j.plan(HERE, steps); await s.show()
         check(`no plan ${width}: the plan opens in its own tab`, await page.locator('[data-voyage-views] [data-view=plan][aria-current=page]').count() === 1 && await page.locator('[data-approve-yes]').first().isVisible())
         await tab(page, 'overview')
-        check(`no plan ${width}: with one, none of it is left`, /First mate wrote a plan\. It waits for you\. Read the plan/.test(await text(plan)) && !/no plan yet/.test(await text(plan)), await text(plan))
-        await plan.locator('[data-voyage-tab=plan]').click(); check(`no plan ${width}: and it is one press away`, /Draw three versions/.test(await text(page.locator('[data-plan]'))))
+        check(`no plan ${width}: with one, none of it is left`, /The plan.*Read the plan/.test(await text(page.locator('.journey [data-needs]'))) && !/no plan yet|wrote a plan/.test(await text(page.locator('.journey[data-journal]'))), await text(page.locator('.journey[data-journal]')))
+        await page.locator('.journey [data-needs] button', { hasText: 'Read the plan' }).click(); check(`no plan ${width}: and it is one press away`, /Draw three versions/.test(await text(page.locator('[data-plan]'))))
         check(`no plan ${width}: no errors`, !s.errors.length && !!said, s.errors)
       } finally { await s.close() }
     })

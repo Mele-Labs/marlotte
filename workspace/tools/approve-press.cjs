@@ -41,14 +41,13 @@ async function sized(browser, width, height, theme) {
     await s.go('home'); await page.waitForTimeout(300)
     check(of + 'Home has the way to the plan, and no Approve', !(await presses(page)).length && /plan to approve/i.test(await text(page.locator('main'))), await text(page.locator('main')))
     await open(); await side('page'); await tab('overview')
-    check(of + 'Overview has two other things waiting, and the way to the plan', /Needs you 2 .*The plan 1 step, “.*” Open .*Which harbour|Needs you 2 .*The plan 12 steps, starting with “.*” Open .*Which harbour is first/.test(await text(page.locator('.journey').first())), await text(page.locator('.journey').first()))
-    const lies = async () => { const [all, r] = [(await presses(page)).filter(x => !/^Plan for/.test(x.says)), await row(page)]; return [all, r, !all.length || whole(all) && !!r && (n > 1 || r[0] >= 0 && r[1] <= r[2])] }
-    const over = await lies(); check(of + 'an Approve on screen there has its step on screen', over[2] && (!over[0].length || over[1][0] >= 0 && over[1][1] <= over[1][2]), over)
+    check(of + 'Overview has two other things waiting, and the way to the plan', /Needs you 2 .*The plan 1 step, “.*” Read the plan .*Which harbour|Needs you 2 .*The plan 12 steps, starting with “.*” Read the plan .*Which harbour is first/.test(await text(page.locator('.journey').first())), await text(page.locator('.journey').first()))
+    // The plan is on its own tab, so Overview has its row and nothing to approve.
+    const row1 = page.locator('.journey [data-open-waiting=plan]')
+    check(of + 'no steps and no Approve there, only that way', !await page.locator('.journey [data-plan], .journey [data-approve-yes]').count() && await row1.count() === 1, [await page.locator('.journey [data-plan], .journey [data-approve-yes]').count(), await row1.count()])
     await s.shot(name + '-overview')
-    await page.locator('.journey [data-approve-yes]').scrollIntoViewIfNeeded(); await page.waitForTimeout(200)
-    const down = await lies(); check(of + 'and gone to, it lies under the steps and says what it is of', down[0].length === 1 && down[2] && down[1][4] <= 0, down)
-    await s.shot(name + '-overview-approve')
-    await tab('plan'); const left = await empty(page); check(of + 'opening Plan from there leaves no empty space in the box', left === 0, left)
+    await row1.click(); await page.waitForTimeout(400); check(of + 'and it opens the plan', await page.locator('[data-voyage-views] [data-view=plan][aria-current=page]').count() === 1 && !!await row(page), await text(page.locator('.journey').first()))
+    const left = await empty(page); check(of + 'opening it from there leaves no empty space in the box', left === 0, left)
     await s.shot(name + '-plan-after-overview'); await page.locator('main').evaluate(x => { x.scrollTop = 0 }); await page.waitForTimeout(200)
     const top = (await presses(page)).filter(x => !/^Plan for/.test(x.says)), first = await row(page)
     check(of + 'on the Plan tab the first step is on screen, and any Approve there says what it is of', !!first && first[0] >= 0 && first[1] <= Math.min(first[2], first[3]) && (!top.length || whole(top)), [top, first])
@@ -95,8 +94,8 @@ async function sized(browser, width, height, theme) {
     await s.shot(name + '-changes')
     await tab('questions'); put([...plan(n, 'Light it at dusk'), { ...steps[0], title: 'Ring two bells' }]); await s.show(); await page.waitForTimeout(300)
     const away = await pill(page); check(of + 'from another tab the way to it is said', away[0] && !away[1], away)
-    await tab('overview'); const back = await pill(page); check(of + 'and not on Overview, where the plan is', !back[0], back)
-    await page.locator('.journey [data-approve]').scrollIntoViewIfNeeded(); await tab('plan'); if (await page.locator('.journey [data-approve-see]').count()) { await page.locator('.journey [data-approve-see]').click(); await page.waitForTimeout(300) }
+    await tab('overview'); const back = await pill(page); check(of + 'and not on Overview, where its row is', !back[0], back)
+    await tab('plan'); if (await page.locator('.journey [data-approve-see]').count()) { await page.locator('.journey [data-approve-see]').click(); await page.waitForTimeout(300) }
     const spare = await empty(page); check(of + 'nor is any room left in the box', spare === 0, spare)
     await tab('overview'); await side('talk'); s.add({ kind: 'you', text: 'Fine by me' }); await s.mate('working'); s.add({ kind: 'role', text: 'Then press Approve.' }); await s.mate('idle'); await s.show()
     const card = await to(); check(of + 'and so does First mate’s card', card.length > 0 && card.every(x => x.changes > 0 && /Ring two bells/.test(x.says)), card.length ? card : await text(page.locator('[data-beside]')))

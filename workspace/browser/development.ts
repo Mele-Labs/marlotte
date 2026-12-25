@@ -2517,7 +2517,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const asker = (event.target as Element).closest<HTMLButtonElement>('button[data-open-asker]')
       if (asker) return void crew?.visit(asker.dataset.openAsker!)
       const waiting = (event.target as Element).closest<HTMLButtonElement>('button[data-open-waiting]'), w = waiting && waitingIn(lastView).find(w => w.key === waiting.dataset.openWaiting)
-      if (waiting) return void (w && showWaiting(w))
+      if (waiting) return void (w && (waiting.textContent === 'Read the plan' ? go({ view: 'plan' }, 'journal-plan') : showWaiting(w))) // To read, it starts at the first step.
       // A handback's Open, in Needs you or the Sitting, opens its step, where it is judged.
       const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
       if (named && port.journal) {
@@ -3489,7 +3489,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       startVoyage: port.journal && port.followNew ? startVoyage : undefined,
       cards: port.journal ? { quiz: port.quiz, words, ...startingHost, open: slug => void openListed(slug),
         // Beside the Voyage's own page, or a block of it.
-        beside: slug => !root.hasAttribute('data-beside-only') && (root.hasAttribute('data-beside-on') || !!pane.querySelector('[data-own]')) && !pane.hidden && ['overview', 'plan'].includes(place.view) && shownSlug() === slug,
+        beside: slug => (!root.hasAttribute('data-beside-only') && (root.hasAttribute('data-beside-on') || !!pane.querySelector('[data-own]')) && !pane.hidden && place.view in tabNames && shownSlug() === slug) ? place.view : undefined,
         voyage: (slug, goal) => {
           const v = lastView?.state === 'ready' ? lastView : null, r = v?.voyages?.find(x => x.slug === slug)
           return r && voyageWide(v!, r, !!v!.sitting && freshRead(v!), goal)

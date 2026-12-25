@@ -40,7 +40,7 @@ async function waiting(scene, at, one) {
     const card = page.locator('.journey [data-work]')
     await fresh('Build something really cool. Now.'); await s.mate('working'); await create()
     s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: quiz.map(q => q.question) }); await s.mate('idle'); await s.show(); await side('page')
-    await page.locator('.journey [data-open-quiz]').click(); await page.waitForTimeout(300)
+    await page.locator('.journey [data-needs] #open-quiz').click(); await page.waitForTimeout(300)
     for (let i = 0; i < 3; i++) { await page.locator('.journey [data-quiz-choice]').first().click(); await page.locator('.journey [data-quiz-answer]').click(); await page.waitForTimeout(350) }
     check(at + 'the last answer given in Questions, the same card is there, counting', await lit(page) === 'questions' && await card.count() === 1 && /Sending your answers to First mate/.test(await text(card)) && await card.locator('[data-work-time]').isVisible(), await here())
     const sent = await here(); check(at + 'nothing says First mate has them yet, and each answer is there once', !/First mate has them/.test(sent) && quiz.every(q => sent.split(q.question).length === 2), sent)
@@ -52,7 +52,9 @@ async function waiting(scene, at, one) {
     s.j.plan(NEW, steps); s.did('voyage_plan', { voyage: NEW, steps }, { voyage: NEW, revision: 1, steps }); await s.mate('idle'); await s.show(); await page.waitForTimeout(300)
     check(at + 'and the plan opens in its tab when it comes', await lit(page) === 'plan' && await page.locator('.journey [data-approve-yes]').isVisible(), [await lit(page), await here()])
     await s.shot(at.slice(0, -2) + '-plan-came')
-    await side('talk'); const way = await blends(page, '[data-beside] [data-own-quiz] [data-quiz-foot]'); check(at + '“Read the plan” in the conversation lies on the card’s own colour', way[0], way)
+    // Beside the Voyage it would only lead to what is there, so the conversation has it once it is alone.
+    const alone = page.locator('[data-side=talk]'); if (await alone.isVisible()) { await alone.click(); await page.waitForTimeout(300) } else await side('talk')
+    const way = await blends(page, '[data-beside] [data-own-quiz] [data-quiz-foot]'); check(at + '“Read the plan” in the conversation lies on the card’s own colour', way[0], way)
   })
   await scene('stopped before First mate has begun', async ({ s, page, fresh, side, here }) => {
     s.run.state = 'starting'; await fresh('Build something really cool. Now.'); const card = page.locator('.journey [data-work]'), stop = card.locator('[data-work-stop]')

@@ -43,7 +43,8 @@ const saidOf = (q: QuizQuestion, a: { pick?: number; words: string }) => [a.pick
 type Of = { slug: string; title: string }
 // The same quiz where First mate asked it, in the conversation. `at` starts each of its ids, as the Voyage's own page
 // can be open too. `fixed` are answers that can't be changed there any more.
-export type QuizCard = { at: string; fixed?: number[] }
+// `beside` its own Voyage, which has the way to the plan.
+export type QuizCard = { at: string; fixed?: number[]; beside?: true }
 const track = (z: Asked, at: number, given: (i: number) => boolean) => z.questions.length > 1 ? `<span data-quiz-track aria-hidden="true">${z.questions.map((_, k) => `<span${k === at ? ' data-now' : given(k) ? ' data-given' : ''}></span>`).join('')}</span>` : ''
 const keycap = ' <kbd data-keycap aria-hidden="true">⌘↵</kbd>'
 
@@ -133,7 +134,7 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard,
   // In the conversation it folds as soon as the last one is answered: what comes of it has its own card. Not while they
   // have a change they haven't sent.
   const stuck = !!z.unrecorded || !!z.unsent || z.told === 'unproved' || given.some(i => (z.answers[i] as { state: string }).state === 'refused')
-  const way = card && z.approval?.open ? `<button type="button" data-to-plan="${e(slug)}" data-voyage-row="way" data-slug="${e(slug)}">Read the plan</button>` : ''
+  const way = card && !card.beside && z.approval?.open ? `<button type="button" data-to-plan="${e(slug)}" data-voyage-row="way" data-slug="${e(slug)}">Read the plan</button>` : ''
   const quiet = card && !stuck && !unsaved.length
   const more = [z.held?.length ? `On hold: ${z.held.map(worded).join(', ')}.` : '', z.behind ? 'First mate hasn’t changed the plan since.' : ''].filter(Boolean).join(' ')
   if (quiet && !begun.length) {

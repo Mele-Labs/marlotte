@@ -41,9 +41,16 @@ export function doing(h: Holder, split = false, here: (on: On) => boolean | unde
   return resting.has(r.status) && !elsewhere ? 'rest' : 'unknown'
 }
 
+// How a Voyage stands, where Now or its steps say so right under the goal.
+export const UNPLANNED = 'Not planned yet', saidUnder = ['Being planned', 'Not started', UNPLANNED]
 // With nothing under way and nothing next there is no Now. Where he put the block himself, it says this.
 export function nobodyNow(known: boolean, working: boolean, waits: number, accepted: boolean): string {
   const words = !known ? 'What is under way isn’t known now.' : working ? 'First mate is working on this Voyage now.'
     : 'Nobody is working.' + (waits ? ` ${waits === 1 ? '1 thing needs' : `${waits} things need`} you.` : accepted ? ' Every step is accepted.' : '')
   return `<section data-now data-idle="${words}" hidden></section>`
 }
+
+// Home shows this many Voyages of one Mission, and its page has them all. Those with the lowest `rank` come first, and
+// those alike stay in their order.
+export const FEW = 3
+export const firstOf = <T>(all: readonly T[], most: number, rank: (one: T) => number): T[] => most >= all.length ? [...all] : [...all].sort((a, b) => rank(a) - rank(b)).slice(0, most)

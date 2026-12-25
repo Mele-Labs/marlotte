@@ -58,26 +58,30 @@ const named = (c: OwnCard, i: OwnTool) => c.title ?? (str(i.input.title) || unde
 // With the Voyage open beside the conversation the plan is read and approved there, so here it is a line with the way to it. Once the
 // owner has answered it in words, or pressed Approve with words unsent, the whole card is here: Approve stands only
 // under the steps it approves.
-function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] = [], on?: 'beside' | 'said'): string {
+function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] = [], on?: 'beside' | 'said', view?: string): string {
   const { steps, page, approval } = c.plan!, n = steps.length
   const list = `<ol>${steps.map(s => `<li><span>${worded(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${worded(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
   const link = page ? `<button type="button" data-own-link data-in-app="marlotte:page/${e(page)}">Read the plan’s Page</button>` : ''
   const head = `Plan for ${e(unmarked(c.title!))}`, count = `${n} step${n === 1 ? '' : 's'}`
   const whole = on === 'said' && !place?.seen && !approval?.kept && !approval?.missed && !approval?.refused && !place?.said
   if (on && planAsks(approval) && !place?.changing && (!place?.unsaid || place.seen) && !c.lost && !whole) {
-    return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong><small>${place?.seen ? 'This plan changed' : `${count}, for you to approve`}</small></p><button type="button" data-quiz-open="${e(c.voyage)}" data-quiz-plan-first>Read the plan</button></section>`
+    return `<section data-own-plan data-own-brief aria-label="${head}"><p><strong>${head}</strong><small>${place?.seen ? 'This plan changed' : `${count}, for you to approve`}</small></p>${view === 'plan' ? '' : `<button type="button" data-quiz-open="${e(c.voyage)}" data-quiz-plan-first>Read the plan</button>`}</section>`
   }
   const body = planSettled(approval) ? `<details data-own-fold><summary><strong>${head}</strong><small>${worded(!c.lost && onNow(steps) || `Approved · ${count}`)}</small>${icon('chev')}</summary><div>${list}${link}</div></details>`
     : `<p><strong>${head}</strong></p>${list}${link}`
   return `<section data-own-plan aria-label="${head}">${body}${c.lost ? away(c) : approvalHTML(approval, steps, c.voyage, place, at)}${keptHTML(kept.filter(k => !k.question))}</section>`
 }
-function quiz(c: OwnCard, at: string, place: QuizPlace, kept: KeptWords[] = []): string {
+// On that Voyage's own Questions they are answered there, with what is being saved and what
+// wasn't, so here is one line. Not while they change an answer here.
+function quiz(c: OwnCard, at: string, place: QuizPlace, kept: KeptWords[] = [], view?: string): string {
+  const waiting = c.quiz?.answers?.filter(a => !a).length ?? 0
+  if (view === 'questions' && waiting && place.from === undefined && !c.lost && !c.back && !c.left && !kept.length) return `<section data-own-quiz data-own-brief aria-label="Quiz for ${e(unmarked(c.title!))}"><p><strong>${waiting === 1 ? '1 question' : `${waiting} questions`}</strong><small>On the Questions tab</small></p></section>`
   // With words of theirs on it, a question is named there and not twice.
   const other = (q?: string[]) => { const rest = q?.filter(x => !kept.some(k => k.question === x)); return rest?.length ? rest : undefined }, back = other(c.back), left = other(c.left)
   const said = (q: string[], one: string, many: string) => note(`${q.length === 1 ? one : many} ${q.map(x => `“${worded(x)}”`).join(' ')}`)
   return `<section data-own-quiz aria-label="Quiz for ${e(unmarked(c.title!))}">${back ? said(back, 'First mate took back this question:', 'First mate took back these questions:') : ''}
     ${keptHTML(kept.filter(k => k.question), c.quiz, c.fixed)}
-    ${c.quiz ? quizHTML(c.quiz, { ...place, begun: kept.filter(k => k.question) }, { slug: c.voyage, title: c.title! }, !!c.lost, { at, fixed: c.fixed }) : ''}
+    ${c.quiz ? quizHTML(c.quiz, { ...place, begun: kept.filter(k => k.question) }, { slug: c.voyage, title: c.title! }, !!c.lost, { at, fixed: c.fixed, ...(view ? { beside: true } : {}) }) : ''}
     ${left ? said(left, 'This was still open when the Voyage closed:', 'These were still open when the Voyage closed:') : ''}
     ${c.quiz || c.back || c.left ? '' : note('First mate’s questions aren’t in this Voyage.')}</section>`
 }
@@ -85,16 +89,19 @@ function quiz(c: OwnCard, at: string, place: QuizPlace, kept: KeptWords[] = []):
 // What is under the last line they can see, and the way to it.
 export const belowHTML = (what?: 'quiz' | 'plan') => `<button type="button">${what === 'quiz' ? 'First mate has questions' : what === 'plan' ? 'Your plan is ready' : 'New below'}${icon('chevd')}</button>`
 
-export type CardPlace = { at: string; voyage?: string; quiz: QuizPlace; plan?: ApprovalPlace; on?: 'beside' | 'said'; page?: string; kept?: KeptWords[] }
+// `view` is the tab of the card's own Voyage that is open beside the conversation.
+export type CardPlace = { at: string; voyage?: string; quiz: QuizPlace; plan?: ApprovalPlace; on?: 'beside' | 'said'; view?: string; page?: string; kept?: KeptWords[] }
 // `voyage` is Home's own card of it.
-export function ownCardHTML(i: OwnTool, parts: readonly CardPart[], { at, voyage, quiz: asks, plan: by, on, page, kept }: CardPlace): string {
+export function ownCardHTML(i: OwnTool, parts: readonly CardPart[], { at, voyage, quiz: asks, plan: by, on, view, page, kept }: CardPlace): string {
   const c = i.card, body = (part: CardPart) => {
     if (part === 'page') return `<button type="button" data-own-page data-in-app="marlotte:page/${e(pageOf(i))}">${icon('page')}<span><strong>${e(page ?? 'Page')}</strong><small>${own(i) === 'page_make' ? 'New Page' : 'Page changed'}</small></span>${icon('chev')}</button>`
+    // Its scene, its name and its goal are right beside this.
+    if (part === 'voyage' && voyage && view && !c!.lost) return note(own(i) === 'voyage_create' ? 'Started this Voyage' : 'Updated this Voyage')
     if (part === 'voyage' && voyage) return voyage + away(c!)
     if (part === 'voyage' && c!.state !== 'gone') return note(named(c!, i) ? `Voyage <strong>${e(unmarked(named(c!, i)!))}</strong>` : 'A Voyage') + note(c!.lost ? 'Marlotte’s Engine isn’t answering.' : 'Getting it from the Engine')
     if (c!.state === 'gone') return gone({ ...c!, title: named(c!, i) })
     if (c!.unread || c!.state === 'reading') return note(c!.lost ? 'This can’t be shown until Marlotte’s Engine answers.' : part === 'quiz' ? 'Getting First mate’s questions' : 'Getting the plan')
-    return part === 'quiz' ? quiz(c!, at, asks, kept) : c!.plan ? plan(c!, at, by, kept, on) : note('This Voyage has no plan.')
+    return part === 'quiz' ? quiz(c!, at, asks, kept, view) : c!.plan ? plan(c!, at, by, kept, on, view) : note('This Voyage has no plan.')
   }
   // Of a Voyage that is gone, once is enough.
   return (c?.state === 'gone' && parts[0] !== 'page' ? parts.slice(0, 1) : parts).map(body).join('')
