@@ -69,6 +69,5 @@ window.show = (n, form) => { window.now = card(n, form); window.sheet = openShee
       await page.close()
     }
   } catch (error) { check('ran to the end', false, String(error.stack)) } finally { await browser.close() }
-  console.log(`${results.filter(Boolean).length}/${results.length}`)
-  process.exit(results.every(Boolean) ? 0 : 1)
+  require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)
 })()
