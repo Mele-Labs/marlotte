@@ -7,8 +7,8 @@ const pkg = require('./package.json')
 const { silent } = pkg
 
 // Opened from the Dock, with a folder, an Engine and updates of its own. `mine` is what that gave once it is open.
-const installed = pkg.installed ? require('./installed.cjs') : undefined
-let mine, logFile, plan
+let installed, mine, logFile, plan
+if (pkg.installed) installed = require('./installed.cjs')
 // The small window until the first one is up. AGAIN is how Try again opens the app.
 let small; const AGAIN = '--again'
 
