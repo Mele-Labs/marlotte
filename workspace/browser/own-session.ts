@@ -6,7 +6,7 @@ import { released } from './released'
 import { sends } from '../application/preferences'
 import { quietHints } from './hints'
 import { longQuotes } from './long-quotes'
-import { MOMENT, renew, settled, wrote } from './settles'
+import { MOMENT, carry, renew, settled, wrote } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { answeredIn, belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/waits'
@@ -70,7 +70,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const edge = () => { const top = scroller.getBoundingClientRect().top; return { top: top + head.offsetHeight + 16, foot: top + scroller.clientHeight - 16 } }
   // Where the page is, and the furthest it can go.
   const noted = () => { last = scroller.scrollTop; most = scroller.scrollHeight - scroller.clientHeight }
-  const move = (by: number) => { scroller.scrollTop += by; noted() }
+  const move = (by: number) => { carry(scroller, scroller.scrollTop + by); noted() }
   // On to the newest line, wherever they are now.
   // Once a command is played it follows that command instead, so its output and its Stop stay in view.
   let watched: HTMLElement | undefined
@@ -177,7 +177,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     held = undefined
     // Nor while they answer a question here, which would move under them.
     if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
-    scroller.scrollTop = scroller.scrollHeight
+    carry(scroller, scroller.scrollHeight)
     noted()
   }
 

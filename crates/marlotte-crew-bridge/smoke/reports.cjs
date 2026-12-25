@@ -30,7 +30,8 @@ async function call(op, input, key, as) {
 }
 async function start() {
   engine = spawn(fleetd, { env: { HOME: base, MARLOTTE_FLEET_HOME: at('engine') }, stdio: 'ignore' })
-  for (let i = 0; i < 250; i++) {
+  // The first start of a program just copied can take macOS several seconds on a busy Mac.
+  for (let i = 0; i < 1000; i++) {
     try { await send('{}', { 'content-type': 'application/json', 'content-length': 2 }); return } catch { await new Promise(r => setTimeout(r, 20)) }
   }
   throw Error('the disposable Engine did not answer')
