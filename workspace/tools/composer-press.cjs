@@ -47,7 +47,7 @@ const standIn = ({ models }) => {
   }
   p.tell('own')
 }
-;pieces(4, 808, process.env.COMPOSER_ONLY, async takes => {
+;pieces(4, 836, process.env.COMPOSER_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
@@ -391,6 +391,29 @@ const standIn = ({ models }) => {
       s = await start({ width, theme })
       await s.field.evaluate(f => { for (let n = 0; n < 22; n++) { const d = new DataTransfer(); d.setData('text/plain', 'x'.repeat(601) + n); f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) } }); await s.rest()
       check(`the box stops at 20 and says so, ${s.at}`, await s.seen('[data-own-piece]') === 20 && /can carry 20/.test(await s.box.locator('[data-own-feedback]').innerText()), await s.seen('[data-own-piece]')); await s.close()
+
+      // ---- A picture shows once it is kept ----
+      const paste = () => s.field.evaluate(f => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0))], 'sketch.png', { type: 'image/png' })); f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })
+      const pictured = async kept => { s = await start({ width, theme })
+        await s.page.evaluate(kept => { window.offlineVoyage.crew.own.draft.picture = async () => 'a'.repeat(64) + '.png'; window.unsentHost = async what => { if (what !== 'keep') return; await window.held; return kept } }, kept)
+        await s.field.fill('Like this one'); await s.rest(); await s.page.evaluate(() => { window.held = new Promise(go => { window.release = go }) }); await paste(); await s.rest(); await s.rest() }
+      const sends = async () => (await s.own()).filter(r => r.action === 'send'), shown = () => s.seen('[data-own-piece=picture]')
+      await pictured(true)
+      check(`a picture isn't shown before the box's record names it, ${s.at}`, await shown() === 0 && await s.page.evaluate(() => window.__press.drafted.pictures?.length === 1), await shown())
+      await s.field.press('Enter'); await s.rest()
+      const early = (await sends()).length; await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
+      const late = await sends(); check(`Return pressed before it shows waits, and takes it along, ${s.at}`, early === 0 && late.length === 1 && late[0].text === 'Like this one' && late[0].pictures?.[0]?.name === 'sketch.png' && await shown() === 0 && await s.field.inputValue() === '', [early, late, await shown()]); await s.close()
+      await pictured(true); await s.field.press('Enter'); await s.field.press('Enter'); await s.page.keyboard.type(' and more'); await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
+      check(`pressed twice it goes once, and words typed meanwhile stay, ${s.at}`, (await sends()).length === 1 && /and more/.test(await s.field.inputValue()), [await sends(), await s.field.inputValue()]); await s.close()
+      await pictured(true); await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
+      check(`kept, it is shown and says nothing more, ${s.at}`, await shown() === 1 && await s.box.locator('[data-own-piece=picture]').innerText() === '', await shown()); await s.close()
+      await pictured(false); await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
+      check(`one whose save fails is shown and says so beside it, ${s.at}`, await shown() === 1 && /^This one can’t be kept/.test(await s.box.locator('[data-own-piece=picture]').innerText()), await s.box.innerText()); await s.shot('picture-unkept')
+      await s.field.press('Enter'); await s.rest()
+      check(`and it can still be sent, ${s.at}`, (await sends())[0]?.pictures?.[0]?.src?.startsWith('data:image/png'), await sends()); await s.close()
+      s = await start({ width, theme }); await s.field.fill('Like this one')
+      await s.page.evaluate(() => { FileReader.prototype.readAsDataURL = function () { setTimeout(() => this.onerror(), 200) } }); await paste(); await s.field.press('Enter'); await s.page.waitForTimeout(400)
+      check(`with one that can't be read nothing goes, and the box says why, ${s.at}`, !(await sends()).length && await s.field.inputValue() === 'Like this one' && /^Not sent: a picture couldn’t be attached/.test(await s.box.locator('[data-own-feedback]').innerText()), await s.box.innerText()); await s.close()
 
       // ---- Pieces ----
       s = await start({ width, theme })
