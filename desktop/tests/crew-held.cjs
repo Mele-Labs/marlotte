@@ -128,6 +128,22 @@ for (const stop of ['held', 'before', 'marked', 'written', 'answered', 'over']) 
   } finally { await b.quit(); await b.kill() }
 })
 
+test('what a held one is written with is known to bring-wrote.cjs, and is the owner’s', async () => {
+  const s = setup('form'), a = s.open(), { since, unknown } = require('../bring-wrote.cjs')
+  await running(a)
+  await a.act({ action: 'send', text: 'scenario quiet' })
+  await idle(a)
+  for (const local of [false, true]) assert.equal((await a.act({ action: 'hold', text: words, local, generation: 'g1' })).ok, true)
+  await a.quit()
+  await a.kill()
+  assert.deepEqual(s.kept().map(p => p.local), [undefined, true])
+  const file = 'fixture.crew-hosts/marlotte/own-drafts-v1/drafts.json', at = { profile: 'Profile', crew: 'fixture.crew-hosts/marlotte' }, had = fs.readFileSync(s.file), { at: _, ...boxes } = JSON.parse(had)
+  assert.equal(unknown(file, had), false)
+  const now = sent => ({ [file]: Buffer.from(JSON.stringify({ at: 1, ...boxes, engineer: { ...boxes.engineer, sent } })) })
+  assert.deepEqual(since(now(s.kept()), { [file]: had }, at), [], 'written again with another time')
+  assert.equal(since(now(s.kept().map(({ local, ...p }) => p)), { [file]: had }, at).length, 1, 'whose it is for is compared')
+})
+
 test('a file of them that can’t be read is set aside, and the host says where it is, once', async () => {
   const s = setup('damaged'), a = s.open()
   await running(a)

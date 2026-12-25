@@ -239,12 +239,22 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 | Revision and environment | The change that added this note, macOS 27.0, Git 2.54.0 |
 | Recheck when | A clash after a squash is met often in use |
 
+### Kept work that claimed what its files didn't have
+
+| Field | Record |
+|---|---|
+| Applies to | `follow`, `truly` and `lost` in `desktop/work.cjs`, `inside` and `gone` in `desktop/landing.cjs` |
+| Observed | Seen in the packaged app with a real crew, and repeated in clones. Kept work always followed the last commit kept for the copy, also where the crew had begun a new branch from the project. Git then took the earlier step's work for removed: once both were in, that step's work was gone and Git called it merged. `desktop/tests/kept-work.cjs` holds what is made now, records made that way before, and work already lost |
+| Interpretation | Kept work follows only what the copy still has. A commit made wrongly before is never merged itself: the same files go in as a commit that claims only what they have, always the same one, so nothing is written down. Work an earlier merge lost goes to First mate as a clash. Whether files still have a result is read from their lines, so two steps that write the same new line at the same path in one copy are taken to share work, and the later one waits. A part that was both moved and edited isn't recognised |
+| Revision and environment | The change that added this note, macOS 27.0, Git 2.54.0. It uses `git merge-tree` with `-X` and trees for `--merge-base`, which older versions of Git lack |
+| Recheck when | A step waits for one it has nothing of, or the app has to run with an older Git |
+
 ### Unaccepted work that can still come in with a later step
 
 | Field | Record |
 |---|---|
-| Applies to | `under` and `shared` in `desktop/work.cjs` |
-| Observed | Run by the delivery review in throwaway projects. A later step is held when it carries an earlier result's kept commit or its last crew commit. It isn't when the earlier work was squashed or picked into a new copy, when only the first of several commits came along, or when the earlier step is on hold or was reported with no files kept |
+| Applies to | `follow`, `under` and `shared` in `desktop/work.cjs` |
+| Observed | Run by the delivery review in throwaway projects. A later step is held when it carries an earlier result's kept commit or its last crew commit. In the same copy it is also held when the files have a line or a file of the earlier result, however its branch was rewritten. It isn't when the earlier work was squashed or picked into another copy, when only the first of several commits came along to another copy, or when the earlier step is on hold or was reported with no files kept |
 | Interpretation | Git's history doesn't show these, so nothing is guessed. Where a file is line for line the same as in an earlier result that isn't accepted, the later result says so before the owner accepts it. That leaves out pictures, and results too long to show whole |
 | Revision and environment | `d4bad17b`, macOS 27.0, Git 2.54.0 |
 | Recheck when | One is met in use |

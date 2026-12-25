@@ -28,6 +28,7 @@ function place(t) {
   fs.writeFileSync(bin + '/marlotte-update', `#!/bin/sh
 echo "$1" >> '${dir}/asked'
 if [ "$1" = launch ]; then echo "{\\"launch\\":\\"$(cat '${dir}/launch' 2>/dev/null || echo normal)\\"}"; exit; fi
+if [ "$1" = confirm ] && [ -e '${dir}/fails' ]; then rm '${dir}/fails'; echo '{"error":"busy"}'; exit 1; fi
 if [ "$1" = status ] || [ "$1" = confirm ]; then echo '{"kept":[]}'; exit; fi
 echo "{\\"ahead\\":\\"$(head -1 '${dir}/says')\\"}"
 [ "$(wc -l < '${dir}/says')" -lt 2 ] || { sed 1d '${dir}/says' > '${dir}/part'; mv '${dir}/part' '${dir}/says'; }
@@ -138,4 +139,22 @@ test('a build that only answers later is confirmed then, once', async t => {
   assert.equal(confirmed(), 1)
   await mine.stop(true)
   assert.equal(confirmed(), 1)
+})
+test('a confirm that fails once is tried again, while it is open and at the quit', { timeout: 30_000 }, async t => {
+  t.mock.method(setup, 'project', () => {})
+  t.mock.method(setup, 'crew', () => ({ state: {} }))
+  for (const [what, more, open] of [['while it is open', { start: null, answers: true }, true], ['at the quit', {}, false]]) {
+    const at = place(t), said = []
+    fs.writeFileSync(path.join(at.dir, 'launch'), 'pending'); fs.writeFileSync(path.join(at.dir, 'fails'), '')
+    delete require.cache[require.resolve('../installed.cjs')]
+    installed = require('../installed.cjs')
+    at.start('clear')
+    const mine = await installed.open(at.pkg, { fork: () => keeper({ open: {}, stop: ENDED, ...more }), say: line => said.push(line), tell() {}, gone() {}, doing() {} }), confirms = () => at.asked().filter(line => line === 'confirm').length
+    const up = mine.up(async () => true)
+    // At the quit the first copy isn't made yet, and never is.
+    if (open) { await up; assert.equal(confirms(), 2, what) } else up.catch(() => {})
+    await mine.stop(true)
+    assert.deepEqual([confirms(), fs.existsSync(path.join(at.dir, 'fails'))], [2, false], what)
+    assert.equal(said.filter(line => /was not confirmed: /.test(line)).length, 0, 'it was, in the end')
+  }
 })

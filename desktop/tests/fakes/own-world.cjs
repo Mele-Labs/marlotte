@@ -34,6 +34,7 @@ process.env.SHELL = '/bin/sh'
 // An app killed the moment it has written a file: nothing it does after that reaches the disk, the Engine or Claude Code.
 const records = require('../../private-files.cjs'), saveJson = records.saveJson, gates = new Set()
 let onSaved, beforeSaved
+const { unknown } = require('../../bring-wrote.cjs'), odd = new Set()
 // What is on its way to the disk or the Engine.
 let going = 0
 const goes = fn => async (...args) => { going++; try { return await fn(...args) } finally { going-- } }
@@ -43,6 +44,8 @@ records.saveJson = goes(async (file, value) => {
   // What it was given to write, whatever changes while it is held.
   value = JSON.parse(JSON.stringify(value))
   await beforeSaved?.(file, value)
+  // Every file that these tests have the app write is in a form that bring-wrote.cjs knows. A field that is new belongs there too.
+  if (unknown(file, Buffer.from(JSON.stringify(value)))) odd.add(`${path.relative(base, file)}: ${JSON.stringify(value)}`)
   await saveJson(file, value)
   onSaved?.(file)
   if (gate && gate.left > 0 && file.includes(gate.at) && --gate.left === 0) { gate.die(path.basename(file)); throw Error('Killed') }
@@ -52,7 +55,7 @@ const crewOf = require('./own-crew.cjs')
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What `reports.list` in crew-runtime.cjs gives, by the session's name.
 const all = [], crews = new Map(), comments = new Map()
-after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }) })
+after(async () => { for (const s of all) await s.close(); provider?.close(); fs.rmSync(base, { recursive: true, force: true }); assert.deepEqual([...odd], [], 'bring-wrote.cjs doesn’t know this form') })
 async function session(name, picks = project, tools) {
   await ready
   const dir = path.join(base, 'host-' + name)

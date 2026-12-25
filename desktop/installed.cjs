@@ -143,8 +143,8 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
     message.error === undefined ? asked?.resolve(message.result) : asked?.reject(Object.assign(Error(message.error), { plain: message.plain, slow: message.slow }))
   })
   let ending = false, whole = false, shown = false, broke = false, confirming
-  // Once, however it comes to it.
-  const confirm = () => confirming ??= updater(own.update, ['confirm', ...data])
+  // Once, however it comes to it. One that failed is tried again.
+  const confirm = () => confirming ??= updater(own.update, ['confirm', ...data]).catch(error => { confirming = undefined; throw error })
   keeper.on('exit', code => {
     for (const { reject } of waiting.values()) reject(Error(GONE))
     waiting.clear()
@@ -164,7 +164,7 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
     ending = true
     keeper?.kill()
     // Quit before the first copy was made: the window was up and the last copy is whole, so the build works all the same.
-    if (kept && serves && answered && shown && !broke && launch.launch === 'pending') await confirm().catch(error => say(`The new build was not confirmed: ${error.message}`))
+    if (kept && serves && answered && shown && !broke && launch.launch === 'pending') await confirm().catch(() => confirm()).catch(error => say(`The new build was not confirmed: ${error.message}`))
     return !!kept
   })()
   // Whatever stops it here, the Engine doesn't stay behind.
@@ -188,9 +188,13 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
         for (const one of kept.notes ?? []) tell(one, () => ask('closed', one.id).catch(error => say(`An alert will be shown again: ${error.message}`)))
         await ask('start')
         if (launch.launch !== 'pending') return
-        while (!stopping && !broke) {
-          if (await answers() && await ask('answers') && !stopping && !broke) return confirm()
-          await new Promise(go => setTimeout(go, 1000))
+        for (let wait = 1000, failed; !stopping && !broke;) {
+          if (await answers() && await ask('answers') && !stopping && !broke) try { return await confirm() } catch (error) {
+            if (!failed) say(`The new build was not confirmed, and is asked again: ${error.message}`)
+            failed = true
+            wait = Math.min(wait * 2, 60_000)
+          }
+          await new Promise(go => setTimeout(go, wait))
         }
       },
       /** A page crashed. What it does after that says nothing for this build. */
