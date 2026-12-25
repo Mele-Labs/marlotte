@@ -22,7 +22,7 @@ exports.quits = async ({ start, check, width, theme }) => {
   check(`words that can't be saved are said so, ${s.at}`, await under() === 'Marlotte can’t keep these words on this Mac. Copy them before you quit.', await under())
   await pastePicture(s.field); await s.rest(); await s.rest()
   check(`with a picture in it, it is the message that can't, and the picture says nothing, ${s.at}`, await beside() === '' && await under() === WHOLE, [await beside(), await under()]); await s.shot('message-unkept')
-  check(`and a quit asks first, ${s.at}`, await quits() === 'false,true')
+  check(`and a quit asks first, about the words and the picture, ${s.at}`, await quits() === 'false,[true,{"pictures":1,"of":"First mate"}]', await quits())
   await disk({ file: true, box: true })
   check(`once it can be saved, a quit saves it and doesn't ask, ${s.at}`, await quits() === 'true,false' && await under() === '' && await beside() === '', [await under(), await beside()]); await s.close()
   s = await start({ width, theme }); await disk({ file: true, box: false }); await s.field.fill('Like this one'); await s.rest(); await s.field.fill(''); await s.rest()

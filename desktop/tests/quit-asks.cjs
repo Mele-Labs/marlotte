@@ -22,14 +22,16 @@ async function quit(unkept, { crew = [], ...how } = {}) {
   return asked
 }
 const box = (message, detail) => ({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0, message, detail })
-const WORDS = box('Quit without your latest words?', 'Marlotte can’t save them. Copy them out first, or they are lost.')
+const WORDS = box('Quit without your latest words?', 'Marlotte hasn’t saved them. Copy them out first, or they may be lost.')
 
 test('each question names what would be lost, and Cancel is what Return and Escape press', async () => {
   assert.deepEqual(await quit(true), [WORDS])
-  assert.deepEqual(await quit([{ pictures: 1, of: 'First mate' }]), [box('Quit without your picture?', 'It’s in First mate’s message box and wasn’t sent. Marlotte can’t save it.')])
-  assert.deepEqual(await quit([{ pictures: 2, of: 'First mate' }]), [box('Quit without your pictures?', 'They’re in First mate’s message box and weren’t sent. Marlotte can’t save them.')])
-  assert.deepEqual(await quit([{ pictures: 1, of: 'First mate' }, { pictures: 1, of: 'Engineer' }]), [box('Quit without your pictures?', 'They’re in First mate’s and Engineer’s message boxes and weren’t sent. Marlotte can’t save them.')])
+  assert.deepEqual(await quit([{ pictures: 1, of: 'First mate' }]), [box('Quit without your picture?', 'It’s in First mate’s message box and wasn’t sent. Marlotte hasn’t saved it, so it may be lost.')])
+  assert.deepEqual(await quit([{ pictures: 2, of: 'First mate' }]), [box('Quit without your pictures?', 'They’re in First mate’s message box and weren’t sent. Marlotte hasn’t saved them, so they may be lost.')])
+  assert.deepEqual(await quit([{ pictures: 1, of: 'First mate' }, { pictures: 1, of: 'Engineer' }]), [box('Quit without your pictures?', 'They’re in First mate’s and Engineer’s message boxes and weren’t sent. Marlotte hasn’t saved them, so they may be lost.')])
   assert.deepEqual(await quit(['Home']), [box('Quit without saving how you arranged Home?', 'What isn’t saved opens as it was saved last.')])
+  assert.deepEqual(await quit([true, { pictures: 1, of: 'First mate' }]), [box('Quit without your latest words and picture?', 'Marlotte hasn’t saved them. Copy the words out first, or they may be lost. The picture is in First mate’s message box and wasn’t sent.')])
+  assert.deepEqual(await quit([true, { pictures: 1, of: 'First mate' }, { pictures: 2, of: 'Engineer' }]), [box('Quit without your latest words and pictures?', 'Marlotte hasn’t saved them. Copy the words out first, or they may be lost. The pictures are in First mate’s and Engineer’s message boxes and weren’t sent.')])
   // Kept after all, there is nothing to ask, and nothing is closed.
   assert.deepEqual(await quit(false), [])
 })

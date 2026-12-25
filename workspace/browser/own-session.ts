@@ -1,4 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
+import type { Unsaved } from './closing-waits'
 import { boxRecord, pictures } from './own-pictures'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
@@ -1065,7 +1066,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       void show()
     },
     // What is in the box and isn't on this Mac. Closing tries once more.
-    unkept() { const n = record.unkept(); return typeof n === 'number' && n ? { pictures: n, of: page?.title ?? name } : !!n },
+    unkept(): Unsaved[] { const { words, pictures } = record.unkept(); return [...(words ? [true as const] : []), ...(pictures ? [{ pictures, of: page?.title ?? name }] : [])] },
     close: record.close,
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(), toRun: async (id: string) => { await read(); plays.to(id) },

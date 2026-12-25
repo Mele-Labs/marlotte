@@ -1,4 +1,4 @@
-import { closingWaits } from './closing-waits'
+import { closingWaits, unsaved, type Unsaved } from './closing-waits'
 import { moduleActions } from './module-actions'
 import type { DeckPort } from './deck'
 import type { ReportsPort } from './reports'
@@ -100,7 +100,7 @@ declare global {
       beside?: { read(): Promise<number | undefined>; save(width: number): Promise<boolean>; changed(fn: (width: number) => void): () => void }
     }
     prepareClose(): Promise<boolean>
-    unkept(): boolean | { pictures: number; of: string }[] | ('Home' | 'this Voyage' | 'the sidebar')[]
+    unkept(): boolean | Unsaved[]
     turnsInto(): [string, string, boolean][]
     canDiscuss(): boolean; canComment(): boolean
   }
@@ -1077,8 +1077,8 @@ function capture() {
   save()
 }
 const waits = closingWaits(root)
-// Whether there are words that this Mac could not keep, or only the pictures or the arrangements this names.
-window.unkept = () => dirty || waits.lost() || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || (crew?.unkept() ?? false) || (at => at.length > 0 && at)([...(homeBlocks?.unkept() ? ['Home' as const] : []), ...(blocks?.unkept() ? ['this Voyage' as const] : []), ...(side?.unkept() ? ['the sidebar' as const] : [])])
+// Whether there are words that this Mac could not keep, or the pictures or the arrangements this names.
+window.unkept = () => unsaved([dirty, waits.lost(), pages?.unkept(), journey?.unkept(), actions?.unkept(), ...(crew?.unkept() ?? []), homeBlocks?.unkept() && 'Home', blocks?.unkept() && 'this Voyage', side?.unkept() && 'the sidebar'])
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 Object.assign(window, { canDiscuss: () => pages?.asks() ?? false, canComment: () => pages?.comments() ?? false })
@@ -5123,7 +5123,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
   const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
-  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), unkept: () => { const all = [...talks.values()].map(t => t.unkept()); return all.includes(true) || (at => at.length > 0 && at)(all.flatMap(u => typeof u === 'object' ? u : [])) }, close: () => Promise.all([...talks.values()].map(t => t.close())), write, showWork: () => showWork(talk(firstMate), side), work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), toRun: (name: string, id: string) => visit(name).then(() => talk(name).toRun(id)), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), unkept: () => [...talks.values()].flatMap(t => t.unkept()), close: () => Promise.all([...talks.values()].map(t => t.close())), write, showWork: () => showWork(talk(firstMate), side), work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), toRun: (name: string, id: string) => visit(name).then(() => talk(name).toRun(id)), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

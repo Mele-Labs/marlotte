@@ -2,6 +2,12 @@
 // under main's own for a page that says nothing (PATIENCE in desktop/closing.cjs), which can't say what would be lost.
 export const LIMIT = 4000
 type Closing = Promise<unknown> | undefined
+export type Unsaved = true | { pictures: number; of: string } | 'Home' | 'this Voyage' | 'the sidebar'
+// What the window would lose: true for words alone, or a list of what there is. An arrangement isn't told beside words.
+export function unsaved(all: (Unsaved | false | undefined)[]): boolean | Unsaved[] {
+  const words = all.includes(true), rest = all.filter(x => typeof x === 'object' || !words && typeof x === 'string') as Unsaved[]
+  return words ? !rest.length || [true, ...rest] : rest.length > 0 && rest
+}
 export function closingWaits(root?: HTMLElement, limit = LIMIT) {
   let lost = false, turn = 0, wroteIn: Element | null = null
   return {

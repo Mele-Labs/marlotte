@@ -4,7 +4,7 @@
 // a disk that works, one that fails and one that never answers. What the window then says is unsaved, and what the quit
 // asks. The real parts are workspace/browser/own-pictures.ts, closing-waits.ts and desktop/leave-asks.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
-const { pictures, boxRecord } = require('../../workspace/browser/own-pictures.ts'), { closingWaits, LIMIT } = require('../../workspace/browser/closing-waits.ts'), leaveAsks = require('../leave-asks.cjs')
+const { pictures, boxRecord } = require('../../workspace/browser/own-pictures.ts'), { closingWaits, unsaved, LIMIT } = require('../../workspace/browser/closing-waits.ts'), leaveAsks = require('../leave-asks.cjs')
 const never = () => new Promise(() => {}), soon = (x, ms = 5) => new Promise(go => setTimeout(go, ms, x))
 const answers = { works: x => soon(x), fails: () => soon(false), throws: () => soon().then(() => { throw Error('disk') }), silent: never }
 globalThis.FileReader = class { readAsDataURL(f) { setTimeout(() => { this.result = 'data:' + f.name; f.bad ? this.onerror() : this.onload() }, 5) } }
@@ -23,7 +23,7 @@ function messageBox({ disk = 'works', file = 'works', read = true, of = 'First m
     const one = (async () => { b.pressing = true; const ok = await main(); b.pressing = false; if (ok) { b.text = ''; b.images = []; b.record.forget() } void b.record.keep(); next?.() })().finally(() => b.presses.delete(one))
     b.presses.add(one)
   }
-  b.unkept = () => { const n = b.record.unkept(); return typeof n === 'number' && n ? { pictures: n, of } : !!n }
+  b.unkept = () => { const { words, pictures } = b.record.unkept(); return [...(words ? [true] : []), ...(pictures ? [{ pictures, of }] : [])] }
   return b
 }
 // The window with these boxes, quit: what main then asks, or nothing when it just closes.
@@ -31,10 +31,9 @@ async function quit(...boxes) {
   const waits = closingWaits(undefined, 150), at = Date.now()
   await waits.all([], () => undefined, boxes.map(b => b.record.close()))
   assert.ok(Date.now() - at < 1000, 'one limit for all of it')
-  const all = boxes.map(b => b.unkept())
-  return leaveAsks([waits.lost() || all.includes(true) || all.filter(Boolean)])?.message
+  return leaveAsks([unsaved([waits.lost(), ...boxes.flatMap(b => b.unkept())])])?.message
 }
-const WORDS = 'Quit without your latest words?', PICTURE = 'Quit without your picture?'
+const WORDS = 'Quit without your latest words?', PICTURE = 'Quit without your picture?', BOTH = 'Quit without your latest words and picture?'
 
 test('words just typed', async () => {
   for (const [disk, asks] of [['works'], ['fails', WORDS], ['throws', WORDS], ['silent', WORDS]]) {
@@ -45,7 +44,7 @@ test('words just typed', async () => {
 })
 
 test('a picture that doesn’t show yet, by itself and with words', async () => {
-  for (const text of ['', 'Like this']) for (const [disk, asks] of [['works'], ['fails', text ? WORDS : PICTURE], ['throws', text ? WORDS : PICTURE], ['silent', text ? WORDS : PICTURE]]) {
+  for (const text of ['', 'Like this']) for (const [disk, asks] of [['works'], ['fails', text ? BOTH : PICTURE], ['throws', text ? BOTH : PICTURE], ['silent', text ? BOTH : PICTURE]]) {
     const b = messageBox({ disk }); if (text) b.type(text)
     b.paste('one'); assert.equal(b.images.length, 0)
     assert.equal(await quit(b), asks, disk + ' ' + text)
@@ -74,12 +73,11 @@ test('one that can’t be read is no reason to stay', async () => {
 test('a Return main hasn’t answered', async () => {
   for (const [main, disk, asks] of [['works', 'works'], ['works', 'fails'], ['fails', 'works'], ['fails', 'fails', WORDS], ['throws', 'works', WORDS], ['silent', 'works', WORDS], ['fails', 'silent', WORDS]]) {
     const b = messageBox({ disk }); b.type('Hello'); b.press(() => answers[main](true)); b.presses.forEach(p => p.catch(() => {}))
-    assert.equal(b.unkept(), true, 'until it is answered it isn’t said to be safe')
+    assert.deepEqual(b.unkept(), [true], 'until it is answered it isn’t said to be safe')
     assert.equal(await quit(b), asks, `main ${main}, disk ${disk}`)
   }
-  // With only a picture in it.
-  const b = messageBox(); b.paste('one'); await soon(0, 60); b.press(never)
-  assert.equal(await quit(b), PICTURE)
+  // With only a picture in it, and with both.
+  for (const [text, asks] of [['', PICTURE], ['Hello', BOTH]]) { const b = messageBox(); if (text) b.type(text); b.paste('one'); await soon(0, 60); b.press(never); assert.equal(await quit(b), asks) }
   // A Return that is taken lets the next one go, and that is waited for too.
   const c = messageBox({ disk: 'fails' }); c.type('One')
   c.press(() => soon(true), () => { c.type('Two'); c.press(() => soon(false)) })
@@ -102,12 +100,15 @@ test('an earlier no doesn’t stop the next quit', async () => {
 test('pictures in two boxes are added up, and each box is named', async () => {
   const one = messageBox({ file: 'fails' }), two = messageBox({ file: 'fails', of: 'Engineer' }); one.paste('a'); two.paste('b')
   await quit(one, two)
-  const all = [one.unkept(), two.unkept()]
-  assert.deepEqual(leaveAsks([all]), { message: 'Quit without your pictures?', detail: 'They’re in First mate’s and Engineer’s message boxes and weren’t sent. Marlotte can’t save them.' })
-  assert.deepEqual(leaveAsks([[all[0]]]), { message: PICTURE, detail: 'It’s in First mate’s message box and wasn’t sent. Marlotte can’t save it.' })
-  assert.equal(leaveAsks([[all[0]], [all[0]]]).detail, 'They’re in First mate’s message box and weren’t sent. Marlotte can’t save them.')
-  two.text = 'Hello'; assert.equal(two.unkept(), true)
-  assert.equal(leaveAsks([true, all]).message, WORDS)
+  const all = [...one.unkept(), ...two.unkept()]
+  assert.deepEqual(leaveAsks([all]), { message: 'Quit without your pictures?', detail: 'They’re in First mate’s and Engineer’s message boxes and weren’t sent. Marlotte hasn’t saved them, so they may be lost.' })
+  assert.deepEqual(leaveAsks([[all[0]]]), { message: PICTURE, detail: 'It’s in First mate’s message box and wasn’t sent. Marlotte hasn’t saved it, so it may be lost.' })
+  assert.equal(leaveAsks([[all[0]], [all[0]]]).detail, 'They’re in First mate’s message box and weren’t sent. Marlotte hasn’t saved them, so they may be lost.')
+  // Words in one box and pictures in both, or in another window: neither hides the other.
+  two.text = 'Hello'; assert.deepEqual(two.unkept(), [true, { pictures: 1, of: 'Engineer' }])
+  const both = { message: 'Quit without your latest words and pictures?', detail: 'Marlotte hasn’t saved them. Copy the words out first, or they may be lost. The pictures are in First mate’s and Engineer’s message boxes and weren’t sent.' }
+  assert.deepEqual(leaveAsks([unsaved([...one.unkept(), ...two.unkept()])]), both); assert.deepEqual(leaveAsks([true, all]), both)
+  assert.deepEqual([unsaved([true, 'Home']), unsaved([true, false, all[0], 'Home']), unsaved([false, undefined]), unsaved(['Home', all[0]])], [true, [true, all[0]], false, ['Home', all[0]]])
   assert.equal(leaveAsks([['Home', 'this Voyage'], ['Home']]).message, 'Quit without saving how you arranged Home and this Voyage?')
   assert.equal(leaveAsks([false, false]), undefined)
 })

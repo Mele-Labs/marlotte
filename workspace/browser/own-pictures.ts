@@ -90,12 +90,12 @@ export function boxRecord(o: { draft(): OwnDraft; save(now: OwnDraft): Promise<b
       await keep()
       o.failing()
     },
-    // What in the box would be gone if the app closed now: words and all, or only this many pictures. Until main has
+    // What in the box would be gone if the app closed now: words, and this many pictures. Until main has
     // answered a press, nothing says that it has it.
-    unkept(): boolean | number {
+    unkept() {
       const now = o.draft(), was: Partial<OwnDraft> = kept ? JSON.parse(kept) : {}, words = (d: Partial<OwnDraft>) => JSON.stringify({ ...d, pictures: undefined })
-      if ((now.text.trim() || now.pieces?.length) && (o.held() || words(now) !== words(was))) return true
-      return arriving().length + o.images().filter(p => o.held() || !p.file || !was.pictures?.some(x => x.file === p.file)).length
+      return { words: !!(now.text.trim() || now.pieces?.length) && (o.held() || words(now) !== words(was)),
+        pictures: arriving().length + o.images().filter(p => o.held() || !p.file || !was.pictures?.some(x => x.file === p.file)).length }
     },
   }
 }
