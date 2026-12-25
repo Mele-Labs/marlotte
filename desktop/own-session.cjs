@@ -517,9 +517,9 @@ function open(cfg, o) {
     })
   }
   async function start(r, win) {
-    // One that began by itself can ask nothing, so a press waits for it and then asks.
-    if (win && r.starting && !r.asks) await r.starting.catch(() => {})
-    if (!r.starting) { r.asks = !!win; r.starting = begin(r, win).finally(() => { r.starting = undefined }) }
+    // One that began by itself can ask nothing, so a press waits for it and then asks. One the owner stopped is over first.
+    if (r.starting && (r.halt || win && !r.asks)) await r.starting.catch(() => {})
+    if (!r.starting) { r.halt = false; r.asks = !!win; r.starting = begin(r, win).finally(() => { r.starting = undefined }) }
     return r.starting
   }
   // `win` is where the owner pressed. Without it nothing can be asked, and no role is taken that isn't held.
@@ -547,8 +547,9 @@ function open(cfg, o) {
     try {
       how = await agent.launch({ env: mine, home, dir: cfg.dir, keep: [dirname(cfg.key), cfg.key], session: r.session, copy: tree ? r.tree : undefined, instructions: instructions(r.name, r.title), mode: r.asked.mode, model: r.asked.model, thinking: r.asked.effort })
     } catch (error) { console.error(error); return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
-    const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; return save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; return save(r) } })
-    if (seat.refused) { how.forget(); return failed(seat.refused) }
+    const seat = r.halt ? { refused: 'stopped' } : await o.roles.take(r.name, { off: () => r.halt, win, held: r.held, keep: held => { r.held = held; return save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; return save(r) } })
+    if (r.halt && !seat.refused) await seat.started(null).then(() => seat.end()).catch(error => console.error('Crew role not settled:', error.message))
+    if (r.halt || seat.refused) { how.forget(); return r.halt ? false : failed(seat.refused) } // nothing is awaited from here to the spawn
     // A reply offered under the claim before this one may have said so meanwhile.
     r.lost = r.toolless = false
     r.trouble = undefined
@@ -1340,7 +1341,7 @@ function open(cfg, o) {
   // The first press ends the turn and keeps the session. Another, while that is still going on, ends
   // the program. The next message carries on from there.
   async function stop(r) {
-    if (r.state === 'starting' || r.cutting) { await leave(r); return { ok: true } }
+    if (r.state === 'starting' || r.cutting) { if (r.child) await leave(r); else { r.halt = true; state(r, 'off') } return { ok: true } }
     if (!working(r)) return { refused: 'state' }
     r.cutting = true
     r.rev = ++revision

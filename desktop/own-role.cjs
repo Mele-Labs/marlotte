@@ -99,8 +99,8 @@ function roles({ ship, native, engine, show, check, submit }) {
     finally { if (card?.ticket && !used) await native.cancel(card.ticket) }
   }
   // Readies the role for one process. `held` is what `keep` was last given, and `readying` what `mark`
-  // was. Resolves to {refused}, or to the claim and what to do with the process once there is one.
-  async function take(name, { win, held, keep, readying, mark = () => {} }) {
+  // was. `off` says whether the owner has stopped this start. Resolves to {refused}, or to the claim and what to do with the process once there is one.
+  async function take(name, { win, held, keep, readying, mark = () => {}, off }) {
     check()
     // The app stopped partway through this, or the Engine did. Its program waits to be told its role is held, so it never ran.
     if (readying) {
@@ -124,7 +124,7 @@ function roles({ ship, native, engine, show, check, submit }) {
     }
     let handle
     await mark(true)
-    try { handle = await hosting.prepare({ ship, role: name, ...LABELS, resume: !!saved, move: false, ...(saved ? { saved } : {}) }) } catch { return { refused: 'role' } }
+    try { handle = await hosting.prepare({ ship, role: name, ...LABELS, resume: !!saved, move: false, off, ...(saved ? { saved } : {}) }) } catch { return { refused: 'role' } }
     if (handle.refused) { await mark(false); return { refused: 'still-running' } }
     const { claim, request } = handle
     let group, ended
