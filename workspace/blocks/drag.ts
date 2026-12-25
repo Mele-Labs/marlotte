@@ -7,6 +7,8 @@ export type Drag = { by: 'pointer' | 'keys'; copying: boolean; rest: Arrangement
 type Box = { left: number; right: number; top: number; bottom: number }
 type Given = {
   by: Drag['by']; copying: boolean; one: boolean; id: string; el: HTMLElement; grid: HTMLElement; line: HTMLElement; scroller: HTMLElement
+  // How much of its foot something stands over.
+  covered: number
   // Why it can't be copied, said on the copy before it is let go.
   refused?: string
   // The arrangement without the block, and where the block stands in it. A copy leaves the block in.
@@ -51,7 +53,10 @@ export function drag(on: Given): Drag {
     // A column too slim for it, in a row with no more to give, sends it past the row.
     if (!c.room) return { in: 'row', row: y > (row.top + row.bottom) / 2 ? r + 1 : r }
     const above = c.blocks.filter(b => y > (b.box.top + b.box.bottom) / 2).at(-1)
-    return { in: 'column', row: r, column: c.n, at: above ? above.at + 1 : 0 }
+    const at = above ? above.at + 1 : 0
+    // Over or under all of a row as wide as the page looks the same as a row of its own, which can then be sized by itself.
+    if (!on.one && row.columns.length === 1 && !rest[r][0].width && (!above || above === c.blocks.at(-1))) return { in: 'row', row: above ? r + 1 : r }
+    return { in: 'column', row: r, column: c.n, at }
   }
   function draw(spot: Spot) {
     line.hidden = !copying && same(spot, on.start)
@@ -107,7 +112,7 @@ export function drag(on: Given): Drag {
     // The whole width stays in the window, and the top, where it says what it is doing.
     const left = within(stood.left + x - on.pointer!.clientX, AIR, innerWidth - stood.width - AIR), top = within(stood.top + y - on.pointer!.clientY, AIR, innerHeight - EDGE)
     copy!.style.transform = `translate(${left - stood.left}px, ${top - stood.top}px)`
-    const view = scroller.getBoundingClientRect(), up = view.top + EDGE - y, down = y - (view.bottom - EDGE)
+    const view = scroller.getBoundingClientRect(), up = view.top + EDGE - y, down = y - (view.bottom - on.covered - EDGE)
     if (up > 0 || down > 0) scroller.scrollTop += up > 0 ? -Math.min(up, EDGE) / 5 : Math.min(down, EDGE) / 5
     if (on.refused) return
     const at = base()

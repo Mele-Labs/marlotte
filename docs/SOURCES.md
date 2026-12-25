@@ -56,8 +56,10 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [Workspace refinements](design/workspace-refinements.md) | Owner directions and regression cases, design ledger v23 | PR05 and Study 06. Presentation treatments remain candidates. Ship Design Library awaits a dedicated study. |
 | [Desktop composition](design/desktop-composition.md) | Engineering guidance applying design ledger v25 to v28; decides nothing | How the desktop app's shell and Voyage overview reach the approved target, in which pull request, and what stays open |
 | [Goal to result](design/goal-to-result/README.md) | Proposed | A clickable design, with sample data, for giving First mate a goal, approving the plan, following the work and accepting the result or sending it back |
+| [Planning for more than the happy path](design/planning-depth/README.md) | Proposed | How First mate plans for what goes wrong, with a paper test on three goals and a prototype of the plan. The lists, the checks and the instructions are built |
 | [Files and other live blocks in a Page](design/page-blocks/README.md) | Proposed | A clickable design, with sample data, for showing a Ship's file in a Page with its lines, changes, suggestions and branch, and which other live blocks to add |
 | [Decisions](design/decisions/README.md) | Proposed | A clickable design, with sample data, for finding, making, changing and keeping up a Ship's decisions |
+| [Any agent](design/any-agent/README.md) | Proposed | What Claude Code and Codex can each do for a conversation, the one boundary both sit behind, and the order of the work |
 | [A role's page](design/role-setup/README.md) | Proposed | A clickable design, with sample data, for setting up a crew role: its look, its brief, what it may do, and what makes it review something |
 | [Conversation composition](design/conversation-composition.md) | Owner-approved direction, design ledger v24 | Shared alignment, composer placement, reading, feedback, rhythm and comparative evidence. Execution activity styling is separate. |
 | [Art direction and visual coherence](design/art-direction/Marlotte-Art-Direction.md) | Accepted direction, 14 Dec 2026, design ledger v22 | AD01–AD08 govern curated artwork and freedom to mix packs. Six comparison images are evidence only. |
@@ -80,7 +82,11 @@ Some design specs cite code, assets and review records under `crates/marlotte/` 
 | [scripts/bundle-app](../scripts/bundle-app) | Builds the app bundle |
 | [scripts/check-guidance](../scripts/check-guidance) | Checks this map and the charter |
 | [scripts/check-engine-deps](../scripts/check-engine-deps) | Checks the crate boundaries. Its header lists what it cannot see |
+| [scripts/check-packed-files](../scripts/check-packed-files) | Checks that the desktop app packs every file it can load. `scripts/check-engine-deps` runs it. Its header lists what it cannot see |
+| [scripts/check-limits](../scripts/check-limits) | Holds files and functions to [limits.json](../limits.json). Its header lists what it cannot see |
+| [scripts/check-native](../scripts/check-native) | Runs the four short checks of the app against a real Engine, and names each result |
 | [scripts/heavy](../scripts/heavy) | Runs one heavy command at a time across the worktrees on a Mac |
+| [scripts/lane](../scripts/lane) | Gives a build the heavy turn, and a walk of the app a place beside it |
 
 ## Code provenance
 

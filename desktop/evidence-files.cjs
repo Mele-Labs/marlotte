@@ -7,6 +7,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const { extname, isAbsolute, join, sep } = require('node:path')
 const { execFile } = require('node:child_process')
+const { AS_NAMED } = require('./work.cjs')
 
 const SIZE = 1024 * 1024, PATCH = 2 * 1024 * 1024, LINES = 4000
 // Shown by the Mac's own app for them. Anything else that isn't text has nothing to open it here.
@@ -42,7 +43,7 @@ function open(repo, openPath) {
     return new Promise(done => {
       const child = execFile('/usr/bin/git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'log.showRoot=true', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', ...args], {
         cwd: root, encoding: 'utf8', timeout: 10000, maxBuffer: limit,
-        env: { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' },
+        env: { ...AS_NAMED, PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' },
       }, (error, out) => done(!error ? { out } : error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? { out, cut: true } : null))
       child.stdin.on('error', () => {})
       child.stdin.end(input ?? '')

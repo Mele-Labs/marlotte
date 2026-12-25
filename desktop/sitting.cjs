@@ -5,7 +5,8 @@
 //
 // The renderer names only what it answers and the owner's words. This host
 // builds the whole input from the record it read, and refuses anything that is
-// not one of the three shapes below, whatever asks for it. The caller is
+// not one of the three shapes below, whatever asks for it. (Closing a
+// Voyage and opening it again is recorded by voyage-close.cjs.) The caller is
 // person:owner, asserted: the Engine takes this app's word for who it is (K6).
 //
 // Commit before acknowledging. Each action gets its idempotency key and is
@@ -25,7 +26,7 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const decisionText = require('./decision-text.cjs')
 const acceptance = require('./acceptance.cjs')
-const presses = require('./presses.cjs')
+const presses = require('./presses.cjs'), { owner, late, answerable, settling } = presses
 const { QUESTION, still } = require('./plan-approval.cjs')
 
 const CALLER = 'person:owner'
@@ -89,7 +90,7 @@ class Offline extends Error {}
 class Unknown extends Error {}
 // The owner's words don't fit in one record. Nothing was written down or sent.
 class TooLong extends Error { constructor() { super('Too long') } }
-// The result pressed on isn't the one there is now, so nothing was taken.
+// The result pressed on isn't the one there is now, or its step is done `again`, so nothing was taken.
 class Moved extends Error {}
 // An answer that couldn't be written down, so it wasn't taken.
 class Unsaved extends Error {}
@@ -115,8 +116,6 @@ function fit(input) {
   }
   return cut(lo)
 }
-// Decisions name who they wait on in free text. The owner, or a person caller, is the owner.
-const owner = w => w === 'owner' || (typeof w === 'string' && w.startsWith('person:'))
 // `field` is the input field a bad_input names.
 class Refusal extends Error { constructor(code, message, field) { super(message); this.code = code; this.field = field } }
 // Each op at the one version this host was built for. A reply under any other is not believed.
@@ -156,11 +155,13 @@ const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
   // An answer from the card says which option is chosen, by number, or null for none. Beside an
   // option, the words may be empty.
+  const result = ['accept', 'return'].includes(r?.action)
   const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
   // An accept or a send-back says which result was on the page, and an answer about a plan which plan.
-  const on = r?.action !== 'answer' && Object.hasOwn(r ?? {}, 'handback'), plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
-  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(on ? ['handback'] : []), ...(plan ? ['plan'] : [])]))
-  need((!on || id(r.handback)) && (!plan || id(r.plan)))
+  const plan = r?.action === 'answer' && Object.hasOwn(r, 'plan')
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : []), ...(plan ? ['plan'] : []), ...(result ? ['handback'] : [])]))
+  need(!result || id(r.handback))
+  need(!plan || id(r.plan))
   need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))
   need(id(r.target) && (text(r[WORD[r.action]], WORDS) || (picks && r.pick !== null && r.answer === '')))
   return r
@@ -184,9 +185,9 @@ function open(binding, { read, changed }) {
   // Cut off by a stop, the last line would spoil the next.
   if (kept && !kept.endsWith('\n')) try { records.append(proofs, '') } catch { /* known until the app stops */ }
   const book = presses.parse(kept)
-  // Nothing pressed here was on record when the app opened.
-  const blank = !kept
-  const keep = line => { book.add(line); try { records.append(proofs, line) } catch { /* known until the app stops */ } }
+  const blank = !kept // nothing pressed here was on record when the app opened
+  const add = presses.adds(proofs)
+  const keep = line => { book.add(line); try { add(line) } catch { /* known until the app stops */ } }
   if (!book.telling()) keep(presses.TOLD)
   const prove = a => {
     const entry = { key: a.key, body: a.input.body }, target = presses.targetOf(a.input)
@@ -195,13 +196,12 @@ function open(binding, { read, changed }) {
     // One an older build held goes from this one, so it counts from here, even when that build kept its proof.
     if (!book.told(entry)) keep(JSON.parse(presses.proof(entry)))
   }
+  const lets = presses.lets(book, keep, line => { add(line); book.add(line) })
   const save = actions => {
     check()
     records.writeJson(file, { version: 1, actions })
     unsaved = false
   }
-  // Sent, and may still reach the journal though it no longer counts: found stale, or cut off by a stop.
-  const late = a => a.tried && (a.state === 'stale' || a.reason === 'interrupted')
   // Nothing found `sending` at the start is sent by itself: the press may never have been taken, or the send
   // may have landed or been refused, and that not been written down. It is looked up, then shown as not recorded.
   // It stays `sending` on disk until it has been looked up, however often the app stops before that.
@@ -238,7 +238,8 @@ function open(binding, { read, changed }) {
   save(actions)
   // Held by a build that kept no proof, they were still pressed here.
   for (const a of actions) prove(a)
-  let busy = Promise.resolve(), looking
+  // `flying` is the one being sent. Once `left`, nothing else is.
+  let busy = Promise.resolve(), looking, flying, left = false
   // How often each was looked up, and what had settled its target, in which journal by its newest entry, when each was last checked.
   const looked = new WeakMap(), checked = new WeakMap()
 
@@ -247,7 +248,7 @@ function open(binding, { read, changed }) {
     const at = new Date().toISOString(), next = new Map(changes.map(([a, change]) => [a, { ...a, ...change, at }]))
     save(actions.map(a => next.get(a) ?? a))
     for (const [a, n] of next) Object.assign(a, n)
-    for (const a of next.keys()) changed(a.state)
+    for (const a of next.keys()) changed(a.state, a.input.voyage)
   }
   const update = (action, change) => write([[action, change]])
   // How a try ended without its answer recorded. If that can't be written down either, it is
@@ -256,7 +257,7 @@ function open(binding, { read, changed }) {
     try { write(changes) } catch {
       unsaved = true
       for (const [a, change] of changes) Object.assign(a, change, { at: new Date().toISOString() })
-      for (const [a] of changes) changed(a.state)
+      for (const [a] of changes) changed(a.state, a.input.voyage)
     }
   }
 
@@ -288,7 +289,7 @@ function open(binding, { read, changed }) {
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
     // Given out again since, so what was reported for it is history.
     const work = acceptance.open(all, book)
-    if (x.kind === 'assignment' && work.deciding(x.body.step)?.id !== t) return { waits: false }
+    if (x.kind === 'assignment' && (work.deciding(x.body.step)?.id !== t || work.redo(work.plan?.body.steps.find(s => s.id === x.body.step) ?? {}))) return { waits: false }
     const waiting = x.kind === 'assignment' && back &&
       // The Engine takes no send-back once anything of the assignment was accepted.
       (action.input.kind === 'return' ? !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y))
@@ -317,15 +318,6 @@ function open(binding, { read, changed }) {
     [action, { state: 'recorded', reason: undefined, entry: entry.id, seq: entry.seq }]]
   }
 
-  // What the journal shown says settled the target of one shown as not recorded: its own send may have landed.
-  const settling = (a, view) => {
-    if (!(a.state === 'refused' || (late(a) && a.reason !== 'earlier_recorded')) || a.input.voyage !== view?.voyage?.slug) return
-    if (a.input.kind === 'decision') return view.decisions.some(d => d.entry === a.target && owner(d.waiting)) ? undefined : 'closed'
-    const x = answerable(view, a.target)
-    if (!x?.handback) return 'gone'
-    return x.accepted?.own || (a.input.kind === 'return' && x.final) ? 'accepted' : x.handback.returned ? 'returned' : x.handback.entry !== a.handback ? x.handback.entry : undefined
-  }
-
   // An answer that may still reach the journal late is only looked up, never sent again, and only so often,
   // then once more each time the journal, or what settled its target, changes while it is settled. One the journal doesn't have then was settled by someone else.
   // It waits outside the queue, so it never holds up a press.
@@ -346,7 +338,7 @@ function open(binding, { read, changed }) {
         if (due) checked.set(a, { how, through: view.voyage.through })
         if (gone && a.state === 'refused') end([a, { state: 'stale', reason: undefined }])
         // The view stops saying it is being checked.
-        else if (due && a.tried && last?.how !== how) changed()
+        else if (due && a.tried && last?.how !== how) changed(a.state, a.input.voyage)
       } catch {}
     }
   }
@@ -355,6 +347,7 @@ function open(binding, { read, changed }) {
   // unknown action is first looked up by its key, so nothing is recorded twice. So is
   // an earlier answer to the same question that was sent and then found stale.
   async function deliver(action) {
+    if (left) return
     const before = action.state
     let sent = false
     try {
@@ -372,11 +365,13 @@ function open(binding, { read, changed }) {
         return end(...landed(a, found, action))
       }
       const { waits, reason } = await current(action)
+      if (left) return
       if (!waits) return end([action, { state: 'stale', reason }])
       // Never sent before it is written down. `unsaved` says that is why it waits, not a check that failed.
       try { update(action, { state: 'sending', tried: true, reason: undefined }) }
       catch { return end([action, { state: 'unchecked', reason: 'unsaved' }]) }
       sent = true
+      flying = action
       const result = await call(binding, 'voyage.record', action.input, action.key)
       need(id(result.id) && Number.isSafeInteger(result.seq))
       write(landed(action, result))
@@ -394,11 +389,9 @@ function open(binding, { read, changed }) {
       else if (e instanceof Refusal) end([action, { tried: undefined, ...(e.code === 'already_superseded' || (action.input.kind === 'return' &&
         (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))) ? { state: 'stale' } : { state: 'refused', reason: e.code }) }])
       else end([action, { state: 'unknown' }])
-    }
+    } finally { if (flying === action) flying = undefined }
   }
 
-  // The assignment a step's page offers: the one deciding the step.
-  const answerable = (view, target) => view?.steps?.map(x => x.assignment).find(a => a?.entry === target)
   const serial = fn => (busy = busy.then(fn, fn))
 
   return {
@@ -410,6 +403,7 @@ function open(binding, { read, changed }) {
       const r = request(raw)
       const shownBack = answerable(view, r.target)?.handback?.entry
       const row = view?.steps?.find(s => s.assignment?.entry === r.target)
+      if (r.action !== 'answer' && answerable(view, r.target)?.redo) throw new Moved('again')
       const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state) &&
         !(a.state === 'recorded' && a.input.kind !== 'decision' && (a.handback !== shownBack || reworded(a, row))))
       if (first) return first.key
@@ -430,7 +424,9 @@ function open(binding, { read, changed }) {
           body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
-        if (r.handback !== undefined && r.handback !== a?.handback?.entry) throw new Moved()
+        // Given out again since the page was drawn, or handed back again.
+        const replaced = !a && view.earlier?.some(x => x.assignment?.entry === r.target && x.assignment.replaced)
+        if (replaced || (a?.handback && r.handback !== a.handback.entry)) throw new Moved()
         // Only the owner's own press closes a result to them.
         need(a?.handback && !a.accepted?.own && !a.handback.returned && !(r.action === 'return' && a.final))
         if (r.action === 'accept' && row?.title) step = acceptance.asks(row)
@@ -455,7 +451,8 @@ function open(binding, { read, changed }) {
       try { save([...next, action]) } catch { try { save(actions) } catch { unsaved = true } throw new Unsaved() }
       actions = [...next, action]
       prove(action)
-      changed()
+      if (input.kind === 'acceptance') lets.letIn(action.key, input.voyage) // never for one an older build kept
+      changed(action.state, input.voyage)
       void serial(() => deliver(action))
       return action.key
     },
@@ -470,13 +467,18 @@ function open(binding, { read, changed }) {
       return looking ??= sent.then(() => look(view)).finally(() => { looking = undefined })
     },
     idle: () => Promise.all([busy, looking]),
+    // Marlotte closes without waiting for what is under way. The one being sent may land, so the next start looks it up. The
+    // others pressed since this start are held: each was pressed, and goes once the Engine answers, after the same check.
+    leave() {
+      left = true
+      const waiting = actions.filter(a => a.state === 'sending' && a !== flying && !stopped(a))
+      try { if (waiting.length) write(waiting.map(a => [a, { state: 'held' }])) } catch { unsaved = true }
+    },
     // Whether this entry is a press made in this app, word for word, and what was on show at it. Any program on this
     // Mac can record as the owner.
-    pressed: book.pressed,
-    saw: book.saw,
-    blank,
-    // Whether it was made in a build that would have told First mate.
-    told: book.told,
+    pressed: book.pressed, saw: book.saw,
+    lets, blank, prove,
+    told: book.told, // whether it was made in a build that would have told First mate
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
     view(view) {

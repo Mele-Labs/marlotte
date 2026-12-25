@@ -1,0 +1,77 @@
+#!/bin/sh
+# Builds Marlotte.app, the desktop app that is installed, with one command. It installs nothing and uses no network.
+#
+#     scripts/heavy scripts/package-app <out dir>
+#
+# <out dir> gets Marlotte.app, its zip and the manifest that offers it. The app opens one folder, fixed as it is built:
+#
+#     MARLOTTE_APP_HOME=desktop       ~/Library/Application Support/Marlotte Desktop, release builds. The default. It needs
+#                                     the crew bridge's `owner-desktop` feature, which the owner has not approved yet.
+#     MARLOTTE_APP_HOME=<name>        /private/tmp/d21-crew-<name>, for tests: debug builds that open no other folder,
+#                                     and an updater that takes only what the same throwaway certificate signed
+#
+#     MARLOTTE_BUILD                  local-<number>-<sha7>. Without it, this checkout's own commit
+#     MARLOTTE_COMMIT                 the full commit
+#     MARLOTTE_APP_PROJECT            the project of the Ship, for `desktop` (default: this repository's main checkout)
+#     MARLOTTE_SIGN_IDENTITY          the certificate's SHA-1. Without one the app is signed by nobody: it can be installed
+#                                     by hand, and is never offered as an update
+#     MARLOTTE_SIGN_KEYCHAIN          the keychain that holds it, when it isn't in the usual ones
+#     MARLOTTE_CHECKED, _CHANGES      files that scripts/offer-build writes: the checks that passed, and what is new
+#     MARLOTTE_APP_DRIVEN=1           for tests: never shows a window, and is driven from outside
+#     MARLOTTE_APP_OWN                for tests: the stand-in for Claude Code. Without one, no conversation starts
+#     D3_INPUTS                       the verified offline packaging inputs (scripts/d3-c2/README.md)
+set -eu
+[ $# -eq 1 ] || { sed -n '2,6p' "$0" >&2; exit 64; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+fail() { echo "package-app: $*" >&2; exit 1; }
+mkdir -p "$1"
+out=$(cd "$1" && pwd -P)
+[ -z "$(ls -A "$out")" ] || fail "$out is not empty"
+: "${D3_INPUTS:?D3_INPUTS is required: see scripts/d3-c2/README.md}"
+commit=${MARLOTTE_COMMIT:-$(git -C "$root" rev-parse HEAD)}
+build=${MARLOTTE_BUILD:-local-$(git -C "$root" rev-list --count "$commit")-$(printf %.7s "$commit")}
+[ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] || fail "this checkout is not at $commit"
+signer=$(printf %s "${MARLOTTE_SIGN_IDENTITY:-}" | tr 'A-F' 'a-f')
+case $signer in *[!0-9a-f]*) fail "MARLOTTE_SIGN_IDENTITY is a certificate's SHA-1" ;; esac
+[ -z "$signer" ] || [ ${#signer} -eq 40 ] || fail "MARLOTTE_SIGN_IDENTITY is a certificate's SHA-1"
+ship=marlotte own=claude
+where=${MARLOTTE_APP_HOME:-desktop}
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS MARLOTTE_THROWAWAY_SIGNER
+export RUSTFLAGS="--cfg crew_messaging"
+case $where in
+desktop)
+    base="$HOME/Library/Application Support/Marlotte Desktop" home=Fleet
+    project=${MARLOTTE_APP_PROJECT:-$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")}
+    feature=owner-desktop kind=release release=--release
+    [ -z "${MARLOTTE_APP_DRIVEN:-}" ] || fail "only a throwaway build is driven from outside" ;;
+*[!a-z0-9]* | "") fail "MARLOTTE_APP_HOME is desktop, or a short name for a throwaway one" ;;
+*)
+    base="/private/tmp/d21-crew-$where" home=fixture project="$base/project"
+    feature=disposable-desktop kind=debug release=
+    # With no certificate it takes no update at all.
+    export MARLOTTE_THROWAWAY_SIGNER="${signer:-0000000000000000000000000000000000000000}"
+    # Never the Claude Code of the person whose Mac this is.
+    own=${MARLOTTE_APP_OWN:-/usr/bin/false} ;;
+esac
+to="$root/target/package-app"
+cargo build --quiet --offline --locked $release --target-dir "$to" --manifest-path "$root/Cargo.toml" -p marlotte-engined -p marlotte-cli
+cargo build --quiet --offline --locked $release --target-dir "$to" --manifest-path "$root/Cargo.toml" -p marlotte-delivery --bin marlotte-update
+export MARLOTTE_BRIDGE_HOME="$base/$home" MARLOTTE_BRIDGE_SHIP="$ship" MARLOTTE_BRIDGE_REPO="$project"
+for part in --lib --example=desktop-enrollment; do
+    cargo build --quiet --offline --locked $release --target-dir "$to/addon" --manifest-path "$root/crates/marlotte-crew-bridge/addon/Cargo.toml" --features "$feature" "$part"
+done
+work=$(mktemp -d /private/tmp/d21-pack-XXXXXX)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+mkdir -m 700 "$work/parts"
+for part in marlotte-fleetd marlotte marlotte-update; do cp "$to/$kind/$part" "$work/parts/"; done
+cp "$to/addon/$kind/examples/desktop-enrollment" "$work/parts/"
+cp "$to/addon/$kind/libmarlotte_crew_addon.dylib" "$work/parts/crew_bridge.node"
+(cd "$root" && python3 -B -c 'import sys; sys.path.insert(0, "scripts/d3-c2"); import inputs; from pathlib import Path; inputs.materialize(Path(sys.argv[1]), Path(sys.argv[2]))' "$D3_INPUTS" "$work/tools")
+stock=6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/electron-v45.7.0-darwin-arm64.zip
+BASE="$base" HOME_NAME="$home" SHIP="$ship" PROJECT="$project" OWN="$own" BUILD="$build" COMMIT="$commit" SIGNER="$signer" OUT="$out" WORK="$work" node -e '
+const fs = require("node:fs"), e = process.env, read = (file, none) => file ? JSON.parse(fs.readFileSync(file)) : none
+fs.writeFileSync(e.WORK + "/spec.json", JSON.stringify({ parts: e.WORK + "/parts", work: e.WORK, out: e.OUT, build: e.BUILD, commit: e.COMMIT,
+  checked: read(e.MARLOTTE_CHECKED), changes: read(e.MARLOTTE_CHANGES, []), identity: e.SIGNER || "-", signer: e.SIGNER || null, keychain: e.MARLOTTE_SIGN_KEYCHAIN, driver: e.MARLOTTE_APP_DRIVEN,
+  target: { base: e.BASE, home: e.HOME_NAME, profile: "Profile", ship: e.SHIP, repo: e.PROJECT, own: e.OWN } }))'
+STOCK_ZIP="$D3_INPUTS/$stock" PACK_TOOLS="$work/tools" node "$root/desktop/package-app.mjs" "$work/spec.json"

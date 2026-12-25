@@ -175,15 +175,25 @@ impl DesktopHost {
 
     /// Authenticated, read-only preflight. No credentials, catalogue or
     /// diagnostic strings cross the native boundary. Recheck per launch.
-    pub async fn check_desktop(&self) -> Result<(), Outcome> {
-        use marlotte_engine_api::{CatalogueList, NoInput};
+    ///
+    /// `Ok(false)` when no answer came: nothing was decided, and it may be asked again. Any answer
+    /// but the right one is an error, and stays one.
+    pub async fn check_desktop(&self) -> Result<bool, Outcome> {
+        use marlotte_engine_api::{Call, CatalogueList, NoInput};
+        use marlotte_engine_client::ClientError::{NotAnswering, Starting, Unreachable};
         self.verify()?;
-        let (catalogue, _) = self.app.call::<CatalogueList>(&NoInput {}, None).await?;
+        // The client has a limit of its own.
+        let asked = Call::of::<CatalogueList>(&NoInput {});
+        let reply = match self.app.client.call(asked).await {
+            Err(NotAnswering(_) | Starting(_) | Unreachable(_)) => return Ok(false),
+            reply => reply.map_err(|_| Outcome::Offline)?,
+        };
+        let (catalogue, _) = Approvals::decode::<CatalogueList>(reply)?;
         self.verify()?;
         if !desktop_catalogue(&catalogue.operations) {
             return Err(Outcome::ReviewRequired);
         }
-        Ok(())
+        Ok(true)
     }
 
     pub fn interrupted(
@@ -412,5 +422,57 @@ mod desktop_tests {
             ops.last_mut().unwrap().result_schema = serde_json::Value::Null;
             assert!(!desktop_catalogue(&ops), "wrong result {name}");
         }
+    }
+}
+
+/// Slow is no answer, and an answer that says no is never asked for again.
+#[cfg(test)]
+mod check_tests {
+    use super::structure::tests::{stand_in, Base, TOKEN};
+    use super::Outcome;
+    use marlotte_engine_api::catalogue;
+    use serde_json::{json, Value};
+    use std::{io::Read, os::unix::net::UnixListener};
+
+    fn reply(result: Value, id: &str) -> Value {
+        json!({ "ok": true, "result": result, "receipt": {
+            "id": "rc_1", "op": "catalogue.list", "v": 1, "at": "2026-12-24T00:00:00Z", "outcome": "ok", "owner_channel": "file",
+            "caller": { "kind": "person", "id": id, "via": "socket", "authenticated": true },
+        } })
+    }
+    async fn check(base: &Base) -> Result<bool, Outcome> {
+        let host = base.host(base.client().with_owner_token(TOKEN));
+        host.check_desktop().await
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_is_not_there_or_says_nothing_has_not_answered() {
+        let base = Base::new();
+        assert_eq!(check(&base).await, Ok(false), "no Engine");
+        let base = Base::new();
+        let listener = UnixListener::bind(base.home().join("fleet.sock")).unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // Reads until the client gives up.
+            let _ = stream.read_to_end(&mut Vec::new());
+        });
+        assert_eq!(check(&base).await, Ok(false), "a silent Engine");
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_answers_wrongly_is_refused() {
+        let less = json!({ "operations": [] });
+        for (what, said) in [
+            ("an older Engine", reply(less, "owner")),
+            ("another caller", reply(json!(catalogue()), "someone")),
+            ("no reply of an Engine", json!({ "hello": "there" })),
+        ] {
+            let base = Base::new();
+            stand_in(&base.home(), move || said.clone());
+            assert!(check(&base).await.is_err(), "{what}");
+        }
+        let base = Base::new();
+        stand_in(&base.home(), || reply(json!(catalogue()), "owner"));
+        assert_eq!(check(&base).await, Ok(true));
     }
 }

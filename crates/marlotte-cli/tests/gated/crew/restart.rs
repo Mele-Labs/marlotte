@@ -234,7 +234,8 @@ fn wait_through(pair: &Pair, fate: impl Fn(&str, usize) -> Fate + Sync, during: 
                             (&engine).read_exact(&mut byte).unwrap();
                             head.push(byte[0]);
                         }
-                        (&client).write_all(&head).unwrap();
+                        // The wait may have reached its limit and gone.
+                        let _ = (&client).write_all(&head);
                     }
                 }
             }

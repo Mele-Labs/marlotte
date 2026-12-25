@@ -5,7 +5,7 @@
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path'), { createHash, randomUUID } = require('node:crypto')
 const { spawn, execFileSync } = require('node:child_process')
-const { open, asks } = require('../acceptance.cjs')
+const { open, returned, asks } = require('../acceptance.cjs')
 const journal = require('../journal.cjs')
 const out = fs.mkdtempSync(join(require('node:os').tmpdir(), 'acceptance-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
@@ -48,6 +48,8 @@ test('a step is in the hands of whoever was given it, until they hand it back, a
   assert.deepEqual([of(), of(running), of(running, given), of(running, given, back)], [[], [], [E], []], 'and nothing else of them')
   const no = e('return', { assignment: given.id, handback: back.id, reason: 'Again' }, { caller: OWNER })
   assert.deepEqual(of(running, given, back, no), [], 'sent back, nobody has started it again')
+  const newer = e('handback', { assignment: given.id, outcome: '4' })
+  assert.deepEqual([[running, given, back], [running, given, back, no], [running, given, back, no, newer], [running, given, back, no, plan(2, 'waiting')]].map(all => returned(open(all))), [0, 1, 0, 0], 'and the list says so')
   const done = plan(2, 'done'), anew = plan(3, 'running')
   assert.deepEqual([of(running, given, back, done), of(running, given, back, done, anew), of(running, given, back, done, anew, e('handback', { assignment: given.id, outcome: '4' }))], [[], [E], []])
   assert.deepEqual(of(running, given, plan(4, 'running', { outcome: 'A list' })), [], 'given out for what the step no longer asks')
@@ -57,7 +59,7 @@ test('a step is in the hands of whoever was given it, until they hand it back, a
   for (const status of ['waiting', 'queued', 'held', 'failed', 'done']) assert.deepEqual(of(plan(1, status), given), [], status)
 })
 
-const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN', timeout: 60_000 }, fn)
+const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN, the Engine that WALK=acceptance scripts/check-conversation builds', timeout: 60_000 }, fn)
 let engine, base
 after(() => { engine?.kill('SIGKILL'); if (base) fs.rmSync(base, { recursive: true, force: true }) })
 const wait = ms => new Promise(go => setTimeout(go, ms))
@@ -69,7 +71,10 @@ async function accepted() {
     fs.mkdirSync(join(base, 'home'), { mode: 0o700 })
     fs.copyFileSync(join(bin, 'marlotte'), join(base, 'cli')); fs.chmodSync(join(base, 'cli'), 0o700)
     engine = spawn(join(bin, 'marlotte-fleetd'), { env: { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: join(base, 'home') }, stdio: 'ignore' })
-    for (let i = 0; i < 200 && !fs.existsSync(join(base, 'home/fleet.sock')); i++) await wait(50)
+    // A freshly copied one can take long to start on a busy Mac. One that ended is said to have.
+    const up = () => fs.existsSync(join(base, 'home/fleet.sock'))
+    for (let i = 0; i < 900 && !up() && (engine.exitCode ?? engine.signalCode) === null; i++) await wait(50)
+    if (!up()) { const { exitCode, signalCode } = engine; engine.kill(); engine = undefined; throw Error('The Engine didn’t start: ' + (exitCode ?? signalCode ?? 'no answer in 45 s')) }
   }
   const cli = join(base, 'cli'), home = join(base, 'home'), voyage = V + ++made, state = join(base, 'state' + made)
   fs.mkdirSync(state, { mode: 0o700 })
@@ -102,7 +107,7 @@ async function accepted() {
   const choose = async slug => { await port.refresh(); return handlers['journal-choose'](null, slug) }
   // As First mate's conversation joins, with nothing given yet.
   const talk = () => port.rulings.connect({ asking: () => [], delivered: () => undefined, since: () => undefined, load() {} })
-  const w = { home, cli, talk, choose, port: () => port, act: action => handlers['sitting-act'](null, action), record, report, plan, state, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
+  const w = { home, cli, talk, choose, quiz: r => handlers['quiz-act'](null, r), port: () => port, act: action => handlers['sitting-act'](null, action), record, report, plan, state, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
   assert.equal(await press('accept', { judgment: 'Accepted.', handback: first }), true)
   assert.equal(said(await see()), true)
   return w
@@ -116,7 +121,26 @@ function said(v) {
   for (const same of v.steps.length > 1 ? [all, one] : [[...all, ...one]]) assert.equal(new Set(same).size, 1, JSON.stringify(same) + page + step)
   return all[0]
 }
-const lookAt = async w => { const v = await w.see(), html = screens.stepHTML(v, 's'); return { v, html, step: words(html), page: words(screens.journalHTML(v)), home: words(screens.homeHTML(v)) } }
+// The Voyage's own tabs that tell of its steps, beside a step's page.
+const tabs = v => words([screens.journalHTML(v), screens.planHTML(v), screens.resultsHTML(v)].join(' | '))
+const lookAt = async w => { const v = await w.see(), html = screens.stepHTML(v, 's'); return { v, html, step: words(html), page: tabs(v), home: words(screens.homeHTML(v)) } }
+
+real('they close it and open it again, over a restart, and the Engine has all of it as it was', async () => {
+  const w = await accepted(), press = async action => { const { voyage } = await w.see(); return w.quiz({ action, voyage: w.voyage, question: String(voyage.through) }) }
+  const before = w.entries().length
+  assert.equal(await press('close'), true)
+  await w.start()
+  const closed = await w.see()
+  assert.deepEqual([closed.voyage.status, closed.voyage.title, closed.voyage.goal, closed.closed.by, closed.closed.outside], ['done', 'Count the notes', 'A number', 'owner', undefined])
+  assert.equal(await press('close'), true, 'closed already')
+  assert.equal(await press('reopen'), true)
+  const again = await w.see()
+  assert.deepEqual([again.voyage.status, again.closed, said(again)], ['open', undefined, true])
+  assert.deepEqual(w.entries().slice(before).map(x => [x.kind, x.caller, x.body.status]), [['voyage', 'person:owner', 'done'], ['voyage', 'person:owner', 'open']])
+  assert.deepEqual(require('../presses.cjs').book(w.state).shuts().map(({ at, ...x }) => x), [{ key: w.entries().at(-1).key, voyage: w.voyage, action: 'reopen' }], 'kept for First mate')
+  w.report('There are 5.')
+  assert.equal(await press('close'), 'changed', 'a newer result waits for them')
+})
 
 for (const [name, change] of [['newer', w => w.report('There are 4.')], ['edited', w => w.report('There are 4.', w.first)]])
   real(`a ${name} result is shown in full as changed since they accepted, and waits again, over a restart`, async () => {
@@ -142,7 +166,7 @@ for (const [name, change] of [['newer', w => w.report('There are 4.')], ['edited
     assert.equal(await w.press('accept', { judgment: 'Accepted.', handback: now }), true)
     const after = await lookAt(w)
     assert.equal(said(after.v), true)
-    assert.match(after.page, /Accepted There are 4\. Accepted by you/)
+    assert.match(after.page, /Accepted 1 Step 1, Count E Engineer There are 4\. Accepted by you/)
   })
 real('new work for a step they accepted, as First mate reports it, waits as changed and can be sent back', async () => {
   const w = await accepted()
@@ -211,7 +235,7 @@ real('a finished result in a Voyage that isn’t open needs them, until it is se
   assert.equal(await w.choose(w.voyage), true)
   assert.equal(words(screens.homeHTML(await w.see())).match(/Review step 2, Tell the harbour/g).length, 1)
 })
-for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 'Count A number', 'Count the words A number'], ['outcome', { outcome: 'A list' }, 'Count A number', 'Count A list']])
+for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 'Count', 'Count the words'], ['outcome', { outcome: 'A list' }, 'Count A number', 'Count A list']])
   real(`with its ${name} changed, a step they accepted waits for them again, with the old words and the new`, async () => {
     const w = await accepted(), step = v => v.steps[0]
     w.plan(change)
@@ -237,6 +261,37 @@ for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 
     assert.equal(await w.press('accept', { judgment: 'Accepted.', handback: w.first }), true)
     assert.equal(said(await w.see()), true)
   })
+
+real('a result whose step changed is shown with no Accept while the change waits for them, and the plan is all that needs them', async () => {
+  const { QUESTION } = require('../plan-approval.cjs'), w = await accepted(), AGAIN = 'Once you approve the plan, this will be done again.'
+  const change = more => { const plan = w.plan({ status: 'waiting', ...more }); w.record('decision', { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested', waiting_on: 'owner' }, { by: 'agent:first-mate', refs: [{ kind: 'url', id: plan }] }) }
+  change({ title: 'Count twice' })
+  const { v, html, step, home } = await lookAt(w), results = words(screens.resultsHTML(v))
+  assert.equal(v.steps[0].assignment.redo, 'plan'); assert.equal(said(v), false)
+  for (const text of [step, results]) { assert.equal(text.split(AGAIN).length, 2, text); assert.match(text, /There are 3\./); assert.match(text, /Changed after you accepted it/) }
+  assert.doesNotMatch(html + screens.resultsHTML(v), /data-sitting-action="(accept|return)"|data-return-open/)
+  assert.doesNotMatch(home, /Review step 1, Count twice/); const row = v.voyages.find(r => r.slug === w.voyage); assert.deepEqual([row.changed, row.finished], [undefined, undefined])
+  // Pressed on a page from before that, it is refused with the reason, and nothing is recorded.
+  const count = w.entries().length
+  for (const more of [{ judgment: 'Accepted.' }, { reason: 'Shorter' }]) assert.equal(await w.press(more.reason ? 'return' : 'accept', { ...more, handback: w.first }), 'again')
+  assert.equal(w.entries().length, count)
+  // Put back as it was, it is accepted as before.
+  w.plan(); assert.equal(said(await w.see()), true)
+})
+
+real('above Accept, a step with other words than its result was made for says so once, and one done again or that will count again says that', async () => {
+  const SINCE = 'This step changed after the work was assigned.'
+  for (const change of [{ title: 'Count twice' }, { outcome: 'A list' }]) {
+    const w = await accepted(); w.plan(change); const v = await w.see()
+    for (const html of [screens.stepHTML(v, 's'), screens.resultsHTML(v)]) { assert.equal(words(html).split(SINCE).length, 2, words(html)); assert.ok(html.indexOf(SINCE) < html.indexOf('data-sitting-action="accept"')) }
+  }
+  const w = await accepted(); w.plan({ status: 'waiting' }); const v = await w.see(), as = (more, html = v => screens.resultsHTML(v)) => words(html({ ...v, steps: [{ ...v.steps[0], assignment: { ...v.steps[0].assignment, ...more } }] }))
+  // One that counts again hasn't changed since they accepted it, so nothing says it has.
+  for (const html of [screens.resultsHTML, v => screens.stepHTML(v, 's'), screens.journalHTML, screens.homeHTML]) assert.doesNotMatch(as({ redo: 'plan', stays: true }, html), /Changed after you accepted it|(^|\s)\.(\s|$)/)
+  assert.match(as({}), /Changed after you accepted it\./); assert.match(as({ redo: 'plan', stays: true }, v => screens.stepHTML(v, 's')), /this result counts again\./)
+  assert.equal(v.steps[0].assignment.redo, 'again'); assert.match(as({}), /This is to be done again\./); assert.match(as({ redo: 'plan', stays: true }), /Once you approve the plan, this result counts again\./)
+  assert.match(as({ redo: 'plan', stays: true, acceptedBefore: undefined }), /Once you approve the plan, this result will wait for you again\./)
+})
 
 for (const [name, change] of [
   ['the step failed', w => w.plan({ status: 'failed' })], ['the step is held', w => w.plan({ status: 'held' })], ['the step waits', w => w.plan({ status: 'waiting' })],
@@ -266,8 +321,10 @@ real('one sent back is not accepted, and what is recorded as the owner without a
   const { v, step, page } = await lookAt(w)
   assert.equal(said(v), false)
   // Only the earlier result, which they did accept, is said to be theirs.
-  assert.match(step, /^Count A number This was accepted, .*First result There are 3\..*You accepted it · .*Previous result There are 5\..*It was sent back · .*new result .*There are 6\./)
-  assert.doesNotMatch(page, /Accepted by you/)
+  assert.match(step, /^Count the notes Overview Count A number This was accepted, .*First result There are 3\..*You accepted it · .*Previous result There are 5\..*It was sent back · .*new result .*There are 6\./)
+  const [rows, earlier] = page.split('Earlier work')
+  assert.doesNotMatch(rows, /Accepted by you/)
+  assert.match(earlier, /^ E Count Engineer Accepted by you, [^|]*There are 3\.$/)
   assert.ok(again)
 })
 real('once a step is given out again, its older results are history: read, and neither accepted nor sent back', async () => {
@@ -278,8 +335,8 @@ real('once a step is given out again, its older results are history: read, and n
   const now = give()
   // The other tests' Voyages, on the same Engine, have results waiting on Home too.
   const mine = v => ({ ...v, voyages: v.voyages.filter(r => r.slug === w.voyage) })
-  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: words(screens.journalHTML(v)) + words(screens.homeHTML(mine(v))) + words(screens.reviewHTML(v)) } }
-  const forms = html => [...html.matchAll(/data-sitting="([^"]+)" data-sitting-action="accept"/g)].map(m => m[1])
+  const look = async () => { const v = await w.see(), html = screens.stepHTML(v, 't'); return { v, html, step: words(html), rest: tabs(v) + words(screens.homeHTML(mine(v))) } }
+  const forms = html => [...html.matchAll(/data-sitting="([^"]+)"[^>]* data-sitting-action="accept"/g)].map(m => m[1])
   // Nothing new yet: the old one is there to read, with what came after it, and nothing waits for them.
   let at = await look()
   assert.deepEqual(forms(at.html), [])
@@ -313,15 +370,18 @@ real('once a step is given out again, its older results are history: read, and n
   assert.equal(said((await look()).v), true)
 })
 // Everything a crew member can record that names the owner, in its text or as its writer.
-real('nothing a crew member records about the owner is shown as something they did, and it takes no Accept away', async () => {
-  for (const by of [ENGINEER, 'agent:first-mate@marlotte', OWNER, 'person:sam']) {
+// One test for each of them: every look starts the CLI several times, so all four together took most of a minute.
+for (const by of [ENGINEER, 'agent:first-mate@marlotte', OWNER, 'person:sam'])
+  real(`nothing ${by} records about the owner is shown as something they did, and it takes no Accept away`, async () => {
     const w = await accepted(), theirs = by === ENGINEER || by.startsWith('agent:first')
     w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'done' }])
     const work = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), back = w.record('handback', { assignment: work, outcome: 'It is written.', claims: ['The owner read it.'] })
-    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + words(screens.journalHTML(v)) + ' | ' + words(screens.reviewHTML(v)) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
+    const step = async () => { const v = await w.see(); return { v, html: screens.stepHTML(v, 't'), page: words(screens.stepHTML(v, 't')) + ' | ' + tabs(v) + ' | ' + words(screens.homeHTML(v)) + ' | ' + JSON.stringify(deck.deckFacts(v, { kind: 'step', step: 't' })) } }
     // Their own accept of the other step is said to be theirs, so it is left out of what is looked for.
     const did = page => page.replaceAll(/Not by you|You accepted it|(Accepted|Checked) by you/g, '').match(/.{0,60}\b(You (sent|accepted|answered|chose|checked)|[Yy]ou, |by You|Your reason|(by|Verified by) Owner|(by|Accepted by) you)\b.{0,40}/g)
     const own = (await step()).page.match(/Accepted by you/g).length
+    // On the Plan tab and in Results, each on the row of the step they accepted: what it was to give there, and what it gave here.
+    for (const [tab, gave] of [[screens.planHTML, 'A number'], [screens.resultsHTML, 'There are 3\\.']]) assert.match(words(tab((await step()).v)), RegExp(`Step 1, Count E Engineer ${gave} Accepted by you Accepted`))
     const claims = [
       () => w.record('verification', { assignment: work, run_by: 'owner', candidate: 'abc1234', command: 'npm test', exit_code: 0, independent: true }, { by, refs: LOG }),
       () => w.record('acceptance', { assignment: work, accepted_by: 'owner', judgment: 'I accept this.' }, { by }),
@@ -352,7 +412,7 @@ real('nothing a crew member records about the owner is shown as something they d
       assert.equal(!!v.steps[1].accepted, false)
       assert.equal(said(v), false)
       assert.doesNotMatch(words(html), /Changed after/)
-      if (theirs && i === 1) assert.match(words(html), RegExp((by === ENGINEER ? 'Engineer' : 'First mate') + ' says you accepted this, but you haven’t here\\. Accept it if you agree\\. Nobody else has checked it yet\\.'))
+      if (theirs && i === 1) assert.match(words(html), RegExp((by === ENGINEER ? 'Engineer' : 'First mate') + ' says you accepted this, but you haven’t here\\. Accept it if you agree\\. No separate check is recorded\\.'))
     }
     // Their own press still counts, over all of it.
     assert.equal(await w.press('accept', { judgment: 'Accepted.', target: work, handback: back }), true)
@@ -367,11 +427,10 @@ real('nothing a crew member records about the owner is shown as something they d
     const again = w.record('assignment', { step: 't', holder: { role: 'engineer' } }), next = w.record('handback', { assignment: again, outcome: 'It is shorter.' })
     w.record('return', { assignment: again, handback: next, reason: 'The owner wants it longer.' }, { by })
     assert.doesNotMatch((await step()).page, /[Yy]ou sent it back/)
-  }
-})
+  })
 
 // First mate's own tools, as the app gives them to a session that holds the role.
-async function tools(w) {
+async function tools(w, work) {
   const cli = (...args) => JSON.parse(execFileSync(w.cli, ['--json', ...args], { env: { MARLOTTE_FLEET_HOME: w.home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' })).result
   const owner = async (op, input) => {
     const data = JSON.stringify({ op, v: 1, input, idempotency_key: randomUUID() })
@@ -385,7 +444,7 @@ async function tools(w) {
   const { claim, code } = cli('crew', 'claim', '--ship', 'harbor', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
   await owner('crew.bind', { claim, code })
   const app = { cli: w.cli, home: w.home, crew: { hostDir: w.state } }, { session, serve } = require('../tools-main.cjs')
-  const stop = serve(app, w.port()), mine = session(app, join(w.home, 'bindings', claim + '.token'))
+  const stop = serve(app, w.port(), work), mine = session(app, join(w.home, 'bindings', claim + '.token'))
   after(() => { stop(); return mine.close() })
   return async (name, input) => {
     const { isError, content: [{ text }] } = (await mine.answer({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } })).result
@@ -394,7 +453,7 @@ async function tools(w) {
   }
 }
 real('First mate’s tools say what the owner pressed is theirs, and what another program recorded isn’t', async () => {
-  const w = await accepted(), use = await tools(w), { voyage } = w
+  const redo = [], w = await accepted(), use = await tools(w, (role, commits, before) => { redo.push(before); return {} }), { voyage } = w
   const work = async () => { const { accepted, said_to_be_accepted_by: by } = (await use('voyage_read', { voyage })).work[0]; return [accepted, by] }
   assert.deepEqual(await work(), [true, undefined])
   const choices = [{ choice: 'By hand' }, { choice: 'By program' }]
@@ -411,4 +470,12 @@ real('First mate’s tools say what the owner pressed is theirs, and what anothe
   // A newer result isn't the one they accepted.
   w.report('There are 4.')
   assert.equal((await work())[0], false)
+  // Reported again, a step's files are compared with its own earlier results, and never with another step's.
+  const by = 'agent:first-mate@marlotte', kept = c => ({ refs: [{ kind: 'url', id: 'marlotte:work/' + c.repeat(40) }] })
+  w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'running' }])
+  w.record('handback', { assignment: w.work, outcome: 'There are 5.' }, kept('b'))
+  const given = w.record('assignment', { step: 't', holder: { role: 'first-mate' } }, { by }), first = w.record('handback', { assignment: given, outcome: 'It is written.' }, { by, ...kept('a') })
+  w.record('return', { assignment: given, handback: first, reason: 'Shorter' }, { by: OWNER })
+  await use('voyage_report', { voyage, step: 't', result: 'It is shorter.' })
+  assert.deepEqual(redo, [['a'.repeat(40)]])
 })

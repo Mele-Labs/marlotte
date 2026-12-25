@@ -23,6 +23,7 @@ const say = x => process.stdout.write('@' + JSON.stringify(x) + '\n')
 // A native question is recorded and answered here, never shown.
 const questions = []
 let answer = 0 // a button, or 'last' for whichever one goes ahead
+dialog.recorded = true
 dialog.showMessageBox = async (...args) => {
   const { message, buttons } = args.at(-1)
   questions.push(message)
@@ -46,12 +47,43 @@ app.once('browser-window-created', (_, win) => {
   win.show = win.focus = () => {}
   const wc = win.webContents
   const evaluate = text => wc.executeJavaScript(text)
+  // An element in a few words.
+  const WHAT = String.raw`(x => { const near = x?.closest?.('li, button, a, [role=menuitem]') ?? x; return near ? near.tagName.toLowerCase() + Object.keys(near.dataset).map(k => ' ' + k).join('') + ' "' + near.textContent.replace(/\s+/g, ' ').trim().slice(0, 60) + '"' : 'nothing' })`
+  let aimed
   const steps = {
     evaluate,
+    // Something that arrives between the look and the press can move the control away. A person would aim again, so the page
+    // drops a press that began elsewhere, and it is aimed anew. One that began on the control is never repeated: what the app
+    // makes of it counts. After three misses it is pressed as it is, for a control that something covers. Where a hidden place has the same, it is the one on show.
     async click(selector) {
-      const at = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'nearest' })
-        const r = e.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
-      for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
+      for (let left = 3; left >= 0; left--) {
+        const at = await evaluate(`(() => { const all = [...document.querySelectorAll(${JSON.stringify(selector)})], e = all.find(e => e.getClientRects().length) ?? all[0], what = ${WHAT}; e.scrollIntoView({ block: 'nearest' })
+          const r = e.getBoundingClientRect(), over = new AbortController(), aim = {}
+          window.__aim?.over.abort(); window.__aim = { aim, over }
+          const hear = ev => {
+            if (!aim.on) { aim.on = what(ev.target); aim.missed = !e.contains(ev.target); if (!aim.missed || !${left}) { aim.done = true; return over.abort() } }
+            ev.preventDefault(); ev.stopImmediatePropagation()
+            // Its click, if there is one, comes before any timer.
+            if (ev.type === 'mouseup') setTimeout(() => { aim.done = true; over.abort() })
+          }
+          for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) window.addEventListener(type, hear, { capture: true, signal: over.signal })
+          return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+        aimed = { selector, ...at, on: 'the page never heard it' }
+        for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 })
+        // The press may close the page, or hold it up with a question.
+        const heard = evaluate(`new Promise(go => { let n = 0; const look = () => window.__aim?.aim.done || n++ > 80 ? go(window.__aim?.aim) : setTimeout(look, 10); look() })`).catch(() => {})
+        const { on, missed } = await Promise.race([heard, sleep(1500)]) ?? {}
+        if (on) Object.assign(aimed, { on, missed })
+        if (!missed) return
+      }
+    },
+    // For a step that never came true: where the last press went, what is there and has the focus now, and a picture.
+    async explain(file) {
+      const now = await evaluate(`(() => { const what = ${WHAT}, seen = selector => [...document.querySelectorAll(selector)].filter(x => x.getClientRects().length)
+        return { under: ${aimed ? `what(document.elementFromPoint(${aimed.x}, ${aimed.y}))` : 'null'}, focus: what(document.activeElement), shown: seen('main > *').map(x => x.className || x.tagName),
+          said: seen('[role=status], [role=alert], dialog[open]').map(x => x.textContent.trim()).filter(Boolean) } })()`)
+      fs.writeFileSync(file, (await wc.capturePage()).toPNG())
+      return { pressed: aimed ?? null, now, picture: file }
     },
     async hover(selector) {
       const at = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.x + 20), y: Math.round(r.y + r.height / 2) } })()`)
@@ -70,7 +102,17 @@ app.once('browser-window-created', (_, win) => {
     // As a press on that item does.
     choose([label, inner]) { let x = popped.items.find(i => i.label === label); if (inner) x = x.submenu.items.find(i => i.label === inner); x.click(undefined, win, wc) },
     type: text => wc.insertText(text),
+    // The page hears where its keyboard goes, as in a window in front, and this one stays hidden.
+    async keyboard() { wc.debugger.attach(); await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }) },
+    // Pressed one by one, as `type` isn't: a page that listens for keys hears these.
+    strike(text) { for (const keyCode of text) for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode }) },
     // A real Return also sends the character, which is what starts a new line.
+    // Scrolled by hand, up to the top.
+    async top(selector) {
+      const at = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`)
+      // One turn of the wheel goes a page at most.
+      for (let n = 0; n < 20 && await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollTop`); n++) { wc.sendInputEvent({ type: 'mouseWheel', ...at, deltaX: 0, deltaY: 100000, canScroll: true }); await sleep(300) }
+    },
     key([keyCode, ...modifiers]) { for (const type of ['keyDown', ...(keyCode === 'Return' ? ['char'] : []), 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }) },
     async shot(file) { await sleep(300); fs.writeFileSync(file, (await wc.capturePage()).toPNG()) },
     state: () => ({ visible: win.isVisible(), focused: win.isFocused(), version: process.versions.electron }),
@@ -79,6 +121,10 @@ app.once('browser-window-created', (_, win) => {
     menu([top, label]) { BrowserWindow.getFocusedWindow = () => win; Menu.getApplicationMenu().items.find(m => m.label === top || m.role === top).submenu.items.find(i => i.label === label).click() },
     // Messages to Marlotte's tools, all at once, under the binding a session would hold.
     tools: ([binding, ...messages]) => { const t = tools[binding] ??= require('./tools-main.cjs').session(journal, binding); return Promise.all(messages.map(m => t.answer(m))) },
+    // The red button, and what is left after it. Nothing is ever shown, so being in front is said here.
+    close() { win.close() },
+    windows: () => BrowserWindow.getAllWindows().length,
+    front(on) { BrowserWindow.getFocusedWindow = () => on ? win : null; app.emit(on ? 'browser-window-focus' : 'browser-window-blur') },
     quit() { app.quit() },
     questions: () => questions,
     answer(n) { answer = n },
@@ -97,4 +143,11 @@ app.once('browser-window-created', (_, win) => {
     })
   })
 })
+// A packed trial opens only in /private/tmp or in a real ~/.marlotte-trial, and the mark that its work has moved is only looked
+// for beside the second. So a test names a folder of that shape in `shape`, and the packed app looks there instead.
+const shape = path.join(process.env.HOME, 'shape')
+if (fs.existsSync(shape)) {
+  const looks = require('./trial-moved.cjs'), as = fs.readFileSync(shape, 'utf8')
+  require.cache[require.resolve('./trial-moved.cjs')].exports = home => { if (home !== journal.home) throw Error('It looked for another Engine’s'); return looks(as) }
+}
 require('./main.cjs')

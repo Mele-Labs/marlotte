@@ -3804,7 +3804,6 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "marlotte-delivery",
- "marlotte-engine-api",
  "marlotte-engine-client",
  "serde_json",
  "tempfile",
@@ -3863,6 +3862,8 @@ dependencies = [
 name = "marlotte-delivery"
 version = "0.0.0"
 dependencies = [
+ "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",

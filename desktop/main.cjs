@@ -1,5 +1,8 @@
-const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu, screen, session, protocol, dialog, shell } = require('electron')
 const { join } = require('node:path')
+
+// Wide enough for the sidebar, a Voyage and First mate side by side, where the screen is. On a smaller one they fold.
+const opens = room => ({ width: Math.min(1400, room.width), height: Math.min(880, room.height) })
 
 process.umask(0o077)
 const { desktop } = require('./profile.cjs')
@@ -11,10 +14,12 @@ const pkg = require('./package.json')
 const { reports, history } = require('./reports.cjs')
 const { deck } = require('./deck.cjs')
 const { silent, codex } = pkg
-const build = Object.hasOwn(pkg,'buildPlan')
+// How Marlotte starts, as the installed app too, says what went wrong, and closes.
+const life = require('./app-life.cjs'), { installed, failed, shut, why, note } = life
+const build = !!installed || Object.hasOwn(pkg,'buildPlan')
 const rehearsal = pkg.main === 'journey-test.cjs'
 const journey = build || rehearsal
-if (build || pkg.main === 'build-test.cjs') {
+if (!installed && (build || pkg.main === 'build-test.cjs')) {
   if (pkg.buildPlan?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
       pkg.assignment || pkg.development || codex || pkg.schema !== 1 ||
       !startup.disposableBase.test(pkg.base) ||
@@ -29,7 +34,7 @@ if (rehearsal || Object.hasOwn(pkg, 'voyage')) {
 }
 protocol.registerSchemesAsPrivileged([
   { scheme: 'development', privileges: { standard: true, secure: true } },
-  ...(rehearsal || (build && pkg.buildPlan.review) ? [{scheme:'artifact', privileges:{standard:true, secure:true}}] : []),
+  ...(rehearsal || (build && pkg.buildPlan?.review) ? [{scheme:'artifact', privileges:{standard:true, secure:true}}] : []),
 ])
 // Electron's default data folder for this app is the development profile
 // itself. startup.launch holds every Chromium path in a private folder until
@@ -40,7 +45,7 @@ const place = (dir) => ['userData', 'sessionData', 'logs', 'crashDumps'].forEach
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND')
-const plan = startup.launch({
+const plan = life.plan = installed ? installed.begin(pkg, { where, paths: place, lock: () => app.requestSingleInstanceLock() }) : startup.launch({
   pkg,
   where,
   paths: place,
@@ -53,23 +58,25 @@ if (plan.action === 'exit') {
   plan.cleanup()
   app.exit(plan.code)
   process.exit(plan.code)
+} else if (plan.action === 'busy') {
+  // Another Marlotte has this folder, from here or from another copy of the app, and it comes forward. Or an update
+  // was put back, and that build is opening.
+  plan.cleanup()
+  app.exit(0)
+  process.exit(0)
+} else if (plan.action === 'back') {
+  require('./putting-back.cjs').show({ ahead: plan.ahead, silent, settle: plan.settle, failed }).then(code => { plan.cleanup(); app.exit(code) })
+} else if (plan.action === 'problem') {
+  app.whenReady().then(() => failed(plan.error, true)).catch(() => {}).then(again => { plan.cleanup(); shut(again) })
 } else if (plan.action === 'open') {
   plan.cleanup()
-  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
-  app.whenReady().then(() => start(plan.root)).catch(async (error) => {
-    const reason = why('Marlotte did not open', error)
-    if (!silent) await dialog.showMessageBox({ type: 'error', buttons: ['Quit'], message: 'Marlotte couldn’t open', detail: reason }).catch(() => {})
-    app.exit(1)
+  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.show())
+  app.whenReady().then(() => { if (installed) life.opens(plan.root); return start(plan.root) }).catch(async (error) => {
+    const again = await failed(error)
+    await life.mine?.stop()
+    shut(again)
   })
 } else refuse(plan.outcome)
-// Before the app closes itself on an error, the whole reason goes to stderr, which
-// scripts/try-marlotte keeps as its log. Written at once: exit waits for nothing.
-function why(what, error) {
-  const all = []
-  for (let e = error; e && all.length < 5; e = e.cause) all.push(e.stack ?? (typeof e === 'string' ? e : JSON.stringify(e)))
-  try { require('node:fs').writeSync(2, what + ': ' + all.join('\nBecause: ') + '\n') } catch { /* nobody reads it */ }
-  return String(error?.message ?? error)
-}
 // Open nothing. Say why, with Quit as the only action. Silent builds
 // report the outcome without a window. Chromium's paths are already in
 // the holding folder, never in the refused profile. app.exit emits no quit
@@ -95,9 +102,25 @@ function refuse(outcome) {
     .then(() => dialog.showMessageBox(startup.notice(outcome)))
     .finally(finish)
 }
+// The menu for where the owner writes.
+async function editing(win, v, params, notes) {
+  if (!params.isEditable) return
+  const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
+  const [asks, comments] = await v.executeJavaScript('[window.canDiscuss(), window.canComment()]').catch(() => [])
+  if (win.isDestroyed()) return
+  Menu.buildFromTemplate(editMenu(params, turns, {
+    replace: (word) => v.replaceMisspelling(word),
+    lookUp: () => v.showDefinitionForSelection(),
+    turn: (kind) => v.send('menu', 'turn:' + kind),
+    ...(asks === true ? { discuss: () => v.send('menu', 'discuss') } : {}),
+    ...(comments === true ? { comment: () => v.send('menu', 'comment') } : {}),
+    ...(notes ? { note: () => v.send('menu', 'here:note') } : {}),
+    deck: () => v.send('menu', 'here:deck'),
+  })).popup({ window: win })
+}
 async function start(root) {
+  const views = new Set(), { small } = life, mine = await life.open(views)
   const port = desktop(root, model)
-  const views = new Set()
   const url = 'development://local/index.html'
   const isolated = session.fromPartition('local')
   isolated.setPermissionRequestHandler((wc, p, cb) => cb(false))
@@ -133,24 +156,22 @@ async function start(root) {
   handle('page-link', (_, address) => !!crewHost?.hasPages && followLink(address, url => shell.openExternal(url)))
   const broadcast = (name, data) => {
     log.note('window told ' + name)
+    if (['voyage-changed', 'own-changed'].includes(name)) attention?.look()
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
   const journal = pkg.buildPlan?.journal
-  const below = deck({ engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
+  let presses
+  const below = deck({ presses: () => presses, engine: journal && require('./journal.cjs').reader(journal), engineHome: journal?.home, hostDir: journal?.crew?.hostDir, log,
     app: { build: pkg.pin, profile: pkg.profile, pid: process.pid, runtime: process.versions.electron, engineHome: journal?.home ?? null, folder: root } })
   for (const [name, fn] of Object.entries(below)) handle('deck-' + name, fn)
-  let crewHost, dialogue, externalDialogue
+  let crewHost, attention
   if (journal) {
     try {
       // Compiled in by the packager. Null means a build without the native bridge.
       // Read before the crew check, so a build with pins cannot open without its crew.
-      const pins = require('./crew-pins.cjs')
-      if (pkg.dialogueBundle !== undefined) {
-        if (!app.isPackaged || silent) throw Error('Packaged dialogue required')
-        dialogue = require('./packaged-dialogue.cjs').open(pkg,pins)
-        externalDialogue = dialogue.storage
-      } else if (pkg.statusBundle !== undefined) {
+      const pins = mine ? mine.pins : require('./crew-pins.cjs')
+      if (pkg.statusBundle !== undefined) {
         const resources = join(pkg.base,'real','Marlotte Development.app','Contents','Resources')
         if (pkg.statusBundle !== 1 || !app.isPackaged || pkg.main !== 'main.cjs' || silent ||
             pkg.slot !== 'real' || pkg.profile !== 'test' || process.resourcesPath !== resources ||
@@ -163,28 +184,17 @@ async function start(root) {
       if (journal.pilot && (app.isPackaged || pins !== null || journal.crew || journal.state ||
           journal.home !== join(pkg.base,'home') || journal.repo !== join(pkg.base,'repo')))
         throw Error('Offline sample requires a disposable review stage')
-      if (!dialogue && pins !== null) {
+      if (pins !== null) {
         if (!app.isPackaged || __dirname !== join(process.resourcesPath, 'app.asar')) throw Error('Packaged desktop required')
         require('./crew-runtime.cjs').supplyOffline(pins)
       }
-      if (Object.hasOwn(journal,'dialogueFixture')) {
-        // Only the silent test entry supplies this adapter. Never fall through
-        // to the launcher or enable a second reader on a status window.
-        if (app.isPackaged || pins !== null || !silent || pkg.main !== 'build-test.cjs' ||
-            journal.dialogueFixture !== true || journal.crew || journal.pilot || journal.state ||
-            journal.statusShip !== undefined || journal.visuals || journal.voyage !== 'review' ||
-            !/^\/private\/tmp\/d21-crew-[\w-]+$/.test(pkg.base) ||
-            __dirname !== join(pkg.base,'stage','src') || journal.home !== join(pkg.base,journal.nativeFixture===true?'fixture':'home') ||
-            journal.repo !== join(pkg.base,'repo') || journal.cli !== join(pkg.base,'stage','marlotte'))
-          throw Error('Disposable dialogue stage required')
-        dialogue = require('./dialogue-rehearsal.cjs')
-        externalDialogue = dialogue.enroll(journal)
-        journal.statusShip = externalDialogue.ship
-      } else if (journal.crew) {
+      if (journal.crew) {
         require('./crew-state.cjs').verify({ ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state })
         crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
+        small?.waits('crew', () => crewHost.close())
       }
     } catch (error) {
+      if (small) throw error
       why('Marlotte did not open', error)
       if (!silent) await dialog.showMessageBox(pkg.statusBundle === 1
         ? {type:'error',buttons:['Quit'],message:'Marlotte couldn’t verify this read-only development build.'}
@@ -208,33 +218,17 @@ async function start(root) {
     crewHost.reports.watch(() => broadcast('reports-changed'))
   }
   const voyage = pkg.buildPlan?.journal ? await require('./journal.cjs').open(pkg, handle, broadcast,
-    { openPath: path => shell.openPath(path), ...(externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {}) })
+    { openPath: path => shell.openPath(path), ...(journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {}) })
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
-  crewHost?.join?.(voyage?.quiz, voyage?.rulings)
-  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
+  presses = voyage?.sitting
+  crewHost?.join?.(voyage?.quiz, voyage?.rulings, voyage?.handover)
+  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects, crewHost.direct)
+  // The one list, where this app can take the owner's answers and has every conversation. Another would miss what its crew asks.
+  if (voyage?.sitting && crewHost?.hasOwn) attention = require('./attention.cjs').serve({ silent, front: () => !!BrowserWindow.getFocusedWindow(), win: () => BrowserWindow.getAllWindows()[0], reveal, journal: voyage.attention, own: crewHost, record: port.attention, handle, broadcast })
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).
   const stopTools = journal?.crew && voyage ? require('./tools-main.cjs').serve(journal, voyage, crewHost?.work) : undefined
-  if (dialogue) {
-    try {
-      crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
-        target:await dialogue.target(externalDialogue, voyage),
-        handle, pinDialogue:voyage.pinDialogue, changed:()=>broadcast('crew-changed'),
-        accepts:sender=>views.has(sender) && !sender.isDestroyed() && sender.getURL()===url,
-        subscribe:dialogue.subscribe, window:dialogue.focus
-      })
-      dialogue.attach?.(crewHost.proposal)
-    } catch (error) {
-      if (silent) throw error
-      why('Marlotte did not open', error)
-      await dialog.showMessageBox({type:'error',buttons:['Quit'],
-        message:'Marlotte couldn’t open this crew conversation.',
-        detail:'Check that the Voyage is open and the selected crew member is connected. No message was sent.'})
-      app.exit(1)
-      return
-    }
-  }
   const work = require('./package.json').assignment
     ? await require('./assignment.cjs').open(root, port, () => broadcast('turn-changed'))
     : !codex && require('./package.json').main === 'launch.cjs' && require('./example.cjs').open(root, port, () => broadcast('turn-changed'))
@@ -293,9 +287,24 @@ async function start(root) {
   })
   handle('preferences', () => port.preferences.snapshot())
   handle('sections', () => port.sections.read())
-  handle('sections-save', (sender, text) => {
-    const ok = port.sections.save(text)
-    if (ok) for (const v of views) if (v !== sender) v.send('sections-changed', text)
+  handle('sidebar', () => port.sidebar.read())
+  handle('sidebar-unread', () => port.sidebar.unread())
+  handle('sidebar-save', (sender, text) => {
+    const ok = port.sidebar.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('sidebar-changed', text)
+    return ok
+  })
+  handle('blocks', () => port.blocks.read())
+  handle('blocks-unread', () => port.blocks.unread())
+  handle('blocks-save', (sender, text) => {
+    const ok = port.blocks.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('blocks-changed', text)
+    return ok
+  })
+  handle('away', () => port.away.read())
+  handle('away-save', (sender, text) => {
+    const ok = port.away.save(text)
+    if (ok) for (const v of views) if (v !== sender) v.send('away-changed', text)
     return ok
   })
   handle('beside', () => port.beside.read())
@@ -350,49 +359,36 @@ async function start(root) {
     return r
   })
   ipcMain.on('ready', (e) => {
-    if (!trusted(e)) return
+    if (!trusted(e) || small?.left) return
     closing.shown(e.sender, (win) => {
-      if (!silent) win.show()
+      if (!silent) (small ?? win).show(win)
       else win.rendered = true
+      small?.up()
+      up ??= life.up(views).catch((error) => why('The new build was not confirmed', error))
     })
   })
-  const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat, why,
-  })
-  // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
-  async function close(list, quit) {
-    if (closing.closing || await closing.close(list, quit) || crewHost?.busy().length) return
-    const unkept = await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))
-    if (!unkept.some(Boolean)) return
-    // Only how a Voyage is arranged, when no words are at stake.
-    const words = unkept.some(u => u && u !== 'arrangement')
-    const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: words ? 'Quit without your latest words?' : 'Quit without saving how you arranged this Voyage?',
-      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'It opens as it was saved last.' })
-    if (response !== 1) return
-    await Promise.allSettled([crewHost?.close(), voyage?.close()])
-    app.exit(0)
-  }
+  function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
+  let up
+  const { closing, update } = life.closes({ views, crew: crewHost, attention, voyage, work, chat, reveal, handle, broadcast })
   // Asked to stop from outside: the same quit, but it never asks and never forces.
-  process.on('SIGTERM', () => void closing.close([...views], true))
+  process.on('SIGTERM', () => small?.over === false ? app.quit() : void closing.outside())
   // scripts/try-marlotte says that the folder a disposable build saves in is gone.
   if (pkg.base) process.on('SIGUSR2', () => { for (const v of views) v.send('menu', 'lost') })
   // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
   const windows = codex || work || journey ? 1 : 2
   function windowForDraft() {
-    if (views.size >= windows || closing.closing) return
+    if (views.size >= windows || closing.closing || small?.left) return
     const win = new BrowserWindow({
       show: false,
       focusable: !silent,
       paintWhenInitiallyHidden: true,
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 15, y: 19 },
-      width: 1180,
-      height: 800,
+      ...opens(screen.getPrimaryDisplay().workAreaSize),
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? [...(mine ? ['--updates'] : []), '--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.hasLayouts ? ['--layouts'] : []), ...(crewHost?.hasOwn ? ['--own-sessions'] : []), ...(attention ? ['--attention'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -406,14 +402,7 @@ async function start(root) {
     const v = win.webContents
     views.add(v)
     v.on('console-message', ({ level, message }) => { if (['warning', 'error'].includes(level)) log.note(`window ${level}: ${message}`) })
-    v.on('render-process-gone', (_, { reason }) => log.note('window stopped: ' + reason))
-    if (dialogue) {
-      const stop = () => { void crewHost.close() }
-      v.once('did-start-navigation', () => v.once('did-start-navigation',stop))
-      v.once('render-process-gone',stop)
-      v.once('destroyed',stop)
-      win.on('focus',()=>dialogue.focus.emit('focus'))
-    }
+    v.on('render-process-gone', (_, { reason }) => { log.note('window stopped: ' + reason); mine?.broke(reason) })
     if (voyage) {
       for (const event of ['did-start-navigation', 'render-process-gone', 'destroyed'])
         v.on(event, voyage.dismiss)
@@ -421,21 +410,14 @@ async function start(root) {
     v.setWindowOpenHandler(() => ({ action: 'deny' }))
     v.on('will-navigate', (e) => e.preventDefault())
     v.on('will-attach-webview', (e) => e.preventDefault())
-    v.on('context-menu', async (_, params) => {
-      if (!params.isEditable) return
-      const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
-      if (win.isDestroyed()) return
-      Menu.buildFromTemplate(editMenu(params, turns, {
-        replace: (word) => v.replaceMisspelling(word),
-        lookUp: () => v.showDefinitionForSelection(),
-        turn: (kind) => v.send('menu', 'turn:' + kind),
-      })).popup({ window: win })
-    })
+    v.on('context-menu', (_, params) => editing(win, v, params, crewHost?.reports))
     win.on('close', (e) => {
       e.preventDefault()
-      void close([v], false)
+      if (views.size === 1 && attention?.hide(win)) return void update?.window()
+      void closing.close([v], false)
     })
     v.on('destroyed', () => views.delete(v))
+    if (update) for (const moved of ['show', 'hide']) win.on(moved, () => void update.window())
     win.loadURL(url)
     return win
   }
@@ -456,7 +438,7 @@ async function start(root) {
       Menu.buildFromTemplate([
         {
           label: app.name,
-          submenu: [action(name('settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
+          submenu: [...(mine ? [{ label: 'Check for Updates', click: () => { const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.fromWebContents([...views][0]); reveal(win); win.webContents.send('menu', 'do:updates') } }] : []), action(name('settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
         },
         {
           label: 'File',
@@ -496,15 +478,15 @@ async function start(root) {
   if (stopTools) app.on('quit', stopTools)
   app.on('before-quit', (e) => {
     e.preventDefault()
-    void close([...views], true)
+    if (small?.over !== false) void closing.close([...views], true)
   })
-  app.on('window-all-closed', () => {
-    if (!closing.closing) void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), (error) => { why('Marlotte did not close cleanly', error); app.exit(1) })
-  })
+  app.on('window-all-closed', () => closing.gone())
   if (!silent)
     app.on('activate', () => {
       if (!views.size) windowForDraft()
+      else if (![...views].some(v => BrowserWindow.fromWebContents(v)?.isVisible())) reveal(BrowserWindow.getAllWindows()[0])
     })
   menu()
+  small?.waits('window', () => Promise.allSettled([crewHost?.close(), voyage?.close()]))
   windowForDraft()
 }

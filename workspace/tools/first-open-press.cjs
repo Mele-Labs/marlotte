@@ -6,12 +6,12 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/first-open-press.cjs
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const { open, showing, crew, v, pw, EXE } = require('./mission-press.cjs')
 const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: host } = require('../../desktop/pages-main.cjs')
-let failed = 0
-const check = (name, ok, seen) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+let failed = 0, ran = 0
+const check = (name, ok, seen) => { ran++; if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const none = { state: 'none', roles: [] }, empty = { state: 'empty' }
 
 // The same browser, opening on a saved profile: every word renamed to @its id@, or a text size.
@@ -108,7 +108,7 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       check('focus lands on the title', await s.focused() === 'Conversations', await s.focused())
       check('Org chart is not offered', !(await s.shown('nav [data-crew-chart]')))
       await s.page.evaluate(c => window.__press.setCrew(c), crew)
-      check('a crew takes that line’s place', await s.shown('#rail-crew') && !(await s.shown('nav [data-crew-rail-empty]')))
+      check('a crew takes that line’s place', await s.page.locator('nav [data-crew-rail-empty]').waitFor({ state: 'hidden', timeout: 10_000 }).then(() => s.shown('#rail-crew'), () => false))
       check('a crew brings the message box back', await s.page.locator('.page textarea').waitFor().then(() => true, () => false))
       await s.close()
     })
@@ -232,6 +232,5 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       await alone.close()
     })
   } finally { await browser.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }) }
-  console.log(failed ? failed + ' failed' : 'all passed')
-  process.exitCode = failed ? 1 : 0
+  ended(ran, failed)
 })()

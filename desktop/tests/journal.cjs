@@ -20,7 +20,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, journalRow, when, clock, stepHTML, reviewHTML, railWork, sittingHTML, homeHTML, handbackStep } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, journalRow, when, clock, stepHTML, resultsHTML, questionsHTML, tabsIn, railWork, homeHTML, handbackStep } = require(join(out, 'components/journal.js'))
 // A step's evidence, its handback and Accept are in the step, opened from its plan row.
 // The overview and every step, as the owner reads them across the views.
 const whole = v => journalHTML(v) + v.steps.map(s => stepHTML(v, s.id)).join('')
@@ -123,11 +123,11 @@ const mode = m => fs.writeFileSync(join(home, 'mode'), m)
 const calls = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().split('\n').map(JSON.parse)
 const binding = (extra = {}) => ({ cli, cliHash: sha(fs.readFileSync(cli)), home, repo, ...extra })
 
-async function opened(extra,conversationSource,externalDialogue) {
+async function opened(extra,conversationSource) {
   const handlers = {}
   const changes = []
   const port = await journal.open({ buildPlan: { journal: binding(extra) } },
-    (name, fn) => { handlers[name] = fn }, name => changes.push(name), { poll: 3600e3, conversationSource, externalDialogue })
+    (name, fn) => { handlers[name] = fn }, name => changes.push(name), { poll: 3600e3, conversationSource })
   after(() => port.close())
   return { port, read: () => handlers['operator-read'](), changes, handlers }
 }
@@ -183,30 +183,31 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const actionable=journalHTML({...v,sitting:{}})
   // The brief shortens text; the entry it names is shown whole. Needs you lists it as a row
   // that opens the Sitting, after the handback waiting beside it, which is older.
-  assert.match(actionable, /Needs you<\/span><span data-count>2<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<ul data-needs><li data-need="[^"]+">.*?Review step.*?<li data-need="ve_\d+">.*?<p id="need-ve_\d+">Publish a Nightly tonight\?<\/p>.*?data-open-sitting="ve_\d+"/s)
+  assert.match(actionable, /Needs you<\/span><span data-count>2<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<ul data-needs><li data-need="[^"]+" data-need-card>.*?Desktop implementer finished this.*?Look at it.*?<li data-need="ve_\d+">.*?<p id="need-ve_\d+">Publish a Nightly tonight\?<\/p>.*?data-open-sitting="ve_\d+"/s)
   const multi = structuredClone({...v,sitting:{}})
   multi.steps[1].title='Rules & <limits>'
   multi.steps[1].assignment.handback.outcome='Updated <script> & rules'
   const overview=journalHTML(multi)
-  assert.match(overview,/Review step 2, Rules &amp; &lt;limits&gt;.*Outside Marlotte · “Updated &lt;script&gt; &amp; rules”/s)
+  assert.match(overview,/Rules &amp; &lt;limits&gt;.*<p data-step-outcome>Updated &lt;script&gt; &amp; rules<\/p><p data-now-note>Outside Marlotte<\/p>/s)
   assert.doesNotMatch(overview,/<script>|&amp;amp;|<limits>/)
   assert.doesNotMatch(homeHTML(multi),/<limits>/)
   multi.steps[1].assignment.handback={...multi.steps[1].assignment.handback, level:'recorded',by:'first-mate',outcome:'a'.repeat(161)}
-  assert.match(journalHTML(multi),/Reported by First mate · “a{160}…”/)
+  assert.match(journalHTML(multi),/<p data-step-outcome>a{160}…<\/p><p data-now-note>Reported by First mate<\/p>/)
   assert.match(stepHTML(multi,'d1'),/a{161}/)
   for(const [state,label] of [['failed','Failed'],['held','On hold']]){
     multi.steps[1].status=state
     assert.match(stepHTML(multi,'d1'),new RegExp(`data-stands[^>]*>[^]*?<span>${label}\\. Its result is waiting for you\\.`,'s'))
     assert.ok(journalHTML(multi).includes(label+' · Waiting on you'))
   }
-  const sitting = sittingHTML(v)
+  const sitting = questionsHTML(v)
   assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
   assert.match(text(html), /journey-note">Read only</)
   assert.doesNotMatch(text(html), /journey-note">[^<]*Last recorded/)
   assert.doesNotMatch(text(html), /journey-note">[^<]*Reported by/)
-  assert.match(html, /data-step="r1".*data-source>Assignment reported by First mate</s)
+  // That First mate reported it is nothing to say on a row. The step says it.
+  assert.doesNotMatch(journalHTML(v), /Assignment reported by|Awaiting verification/)
   assert.match(text(sitting), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)
@@ -222,41 +223,51 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const revised = { ...v, sitting: {}, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
     handback: { ...r.assignment.handback, commits: ['revision-b'] },
     checks: [{ ...r.assignment.checks[0], candidate: 'revision-b', independent: false, exit: 1 }, ...r.assignment.checks] } }] }
-  for (const page of [reviewHTML(revised), stepHTML(revised, 'r1')]) {
-    assert.doesNotMatch(page, /Verified by/)
-    assert.match(page, /waiting for you\. Nobody else has checked it yet\..*1 check failed.*Other or unconfirmed revision/s)
-  }
-  assert.match(reviewHTML(revised), /data-review-action data-open-step="r1">Review step 1/)
-  assert.doesNotMatch(reviewHTML({ ...revised, sitting: undefined }), /data-review-action/)
+  const judged = stepHTML(revised, 'r1')
+  assert.doesNotMatch(judged + resultsHTML(revised), /Verified by/)
+  assert.match(judged, /waiting for you\. No separate check is recorded\..*1 check failed.*Other or unconfirmed revision/s)
+  // Results has what was asked for and reported, how the checks went and the way to them, and only then Accept.
+  assert.match(resultsHTML(revised), /<dt>Asked for<\/dt>.*data-proof="bad" data-open-step="r1".*1 check failed.*data-accept=/s)
+  assert.doesNotMatch(resultsHTML({ ...revised, sitting: undefined }), /<form/)
   assert.match(stepHTML(revised, 'r1'), /<div data-send-back hidden>\s*<label [^>]*>What should change\?<\/label>/)
   const delayed = { ...v, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
     handback: { ...r.assignment.handback, seq: 7, commits: [], outcome: 'Updated report' },
     checks: [{ ...r.assignment.checks[0], seq: 8 }] } }] }
-  for (const page of [reviewHTML(delayed), stepHTML(delayed, 'r1')]) {
+  for (const page of [stepHTML(delayed, 'r1')]) {
     assert.doesNotMatch(page, /Verified by|1 check passed/)
-    assert.match(page, /Nobody else has checked it yet\..*Updated report.*Other or unconfirmed revision.*b1407f4c0ffee/s)
+    assert.match(page, /No separate check is recorded\..*Updated report.*Other or unconfirmed revision.*b1407f4c0ffee/s)
   }
   const mixedChecks = stepHTML({ ...v, steps: [{ ...r, assignment: { ...r.assignment,
     checks: [...r.assignment.checks, { ...r.assignment.checks[0], exit: 1 }] } }] }, 'r1')
-  // The checks and what they saw are in plain sight.
+  // Each check says what ran and how it went. Who ran it, its exit code and its commit are behind its own fold.
   for (const seen of [/1 of 2 checks failed.*<ul data-checks>/s, /<h3>What [^<]* checked<\/h3>.*Four ops/s]) assert.match(mixedChecks, seen)
   assert.doesNotMatch(mixedChecks, /<summary>Inspect evidence/)
   assert.match(text(r1html), /Evidence changed.*Evidence missing.*Evidence not checked/s)
   assert.match(d1html, /data-proof-summary>.*1 check passed.*<ul data-checks>/s)
   assert.match(r1html, /<li>Commit <code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code><\/li>/)
   assert.equal(r1html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once')
-  assert.doesNotMatch(html, /data-evidence/, 'The overview lists the plan; the evidence is in each step')
+  assert.doesNotMatch(html.replace('<details data-fold data-evidence="handoff">', ''), /data-evidence/, 'The overview lists the plan; the evidence is in each step')
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
   // Its handback waits on the owner, so its step reads Waiting on you, in attention.
-  assert.match(text(actionable), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<(?:(?!<article).)*Waiting on you/s)
-  assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
+  assert.match(text(actionable), /data-step="d1".*Desktop implementer · Codex<\/p>.*(?:(?!<article).)*Waiting on you/s)
+  assert.doesNotMatch(text(actionable), /data-step="d1"(?:(?!<article).)*(?:Checked|Verified) by/s)
+  assert.match(text(d1html), /No separate check is recorded\./)
+  assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate/)
+  assert.match(d1html, /<li data-ran="good"><details data-fold data-evidence="check-[^"]+"><summary><svg.*?<code data-command>node --test[^<]*<\/code><svg[^>]*>.*?<\/svg><\/summary><div data-fold-body><span data-check data-meta>/s)
+  assert.match(mixedChecks, /<li data-ran="bad"><details[^>]*><summary>.*?<small>Failed<\/small>/s)
+  // No commit or exit code shows before its fold is opened.
+  assert.doesNotMatch(d1html.replace(/<div data-fold-body>.*?<\/div><\/details>/gs, ''), /Exit\s|<code data-short/)
+  // Whose result it is, and who passed it on when that was someone else.
+  assert.match(d1html, /<h2 id="evidence-[^"]+" tabindex="-1">Desktop implementer’s result<\/h2>/)
+  const passed = { ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: { ...s.assignment.handback, by: 'first-mate' } } } : s) }
+  assert.match(stepHTML(passed, 'd1'), /<h2 id="evidence-[^"]+" tabindex="-1">Desktop implementer’s result, passed on by First mate<\/h2>/)
   // The qualifier wraps as one unit, never as "(not" over "independent)".
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
-  assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
+  assert.match(html, /<details data-fold data-evidence="handoff"><summary><span>First mate’s note to the crew<\/span>.*<p><strong>Next:<\/strong> Review D1 screenshots/s)
   // Only these two local discussion controls may accompany navigation and file comparisons. The one that asks First mate says so.
-  const localControl = /<button type="button" id="talk-(discuss|more)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: data-ask-mate| aria-haspopup="menu" aria-label="More" title="More") aria-describedby="need-\3">/g
+  const localControl = /<button type="button" id="talk-(discuss|more)-((?:decision|handback)-(ve_\d+))" data-talk="(?:\1|dismiss)" data-talk-key="\2"(?: data-ask-mate| aria-haspopup="menu" aria-label="More" title="More"|) aria-describedby="need-\3">/g
   // The Sitting describes the action by the selected question, not the Overview row.
   const cardControl = new RegExp(localControl.source.replace('need-', 'q-').replace('decision|handback','decision'), 'g')
   assert.equal(sitting.match(cardControl)?.length, 2)
@@ -264,7 +275,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // A plan read at a glance has nothing to search. A longer one does.
   assert.ok(!html.includes(clearFilters))
   assert.ok(journalHTML({ ...v, steps: Array.from({ length: 7 }, (_, n) => ({ ...v.steps[0], id: 'long-' + n })) }).includes(clearFilters))
-  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-evidence="|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
+  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-evidence="|(?:data-face-press )?data-open-(?:step|sitting|handback)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-step-back|id="voyage-waiting"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
@@ -295,7 +306,8 @@ test('done is only done when an independent check passed', async () => {
   const v = (await opened()).read().journal
   const strip = (s, change) => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, ...change } } : s
   const reported = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [] })) })
-  assert.match(text(reported), /data-step="r1"(?:(?!<article).)*Awaiting verification · Accepted by First mate/s)
+  assert.doesNotMatch(text(reported), /data-step="r1"(?:(?!<article).)*(?:Checked|Verified) by/s)
+  assert.match(text(stepHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [] })) }, 'r1')), /Accepted by First mate[^<]*\. No separate check is recorded\./)
   assert.match(reported, /data-step="r1"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Reported done</s)
   const failed = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], exit: 1 }] })) })
   assert.match(text(failed), /Verification failed · Architecture reviewer · reported by First mate/)
@@ -334,8 +346,8 @@ test('what was decided is shown from the journal, as the record says it was made
   assert.equal(v.decisions.length, 2, 'Open decisions still come from the brief alone')
   const html = journalHTML(v)
   // The record's own account is quoted, and the time says it is when the ruling was recorded.
-  assert.match(text(html), /Decided.*Name the home\?\s*<p data-resolution>Dogfood\.<\/p>\s*<p data-source>Reported by First mate · Recorded \d/s)
-  assert.match(text(html), /Merge R1\?\s*<p data-resolution>Merge once ci passes\.<\/p>\s*<p data-source>“owner in chat, reported by First mate” · Outside Marlotte · Recorded \d/s)
+  assert.match(text(html), /Decided.*Dogfood\.\s*<p data-asked>Name the home\?<\/p>\s*<p data-source>Reported by First mate · Recorded \d/s)
+  assert.match(text(html), /Merge once ci passes\.\s*<p data-asked>Merge R1\?<\/p>\s*<p data-source>“owner in chat, reported by First mate” · Outside Marlotte · Recorded \d/s)
   // Free text may wrap; the short segments break only between themselves, never before a separator.
   assert.match(html, /<span data-free>“owner in chat, reported by First mate” ·<\/span> <span>Outside Marlotte ·<\/span> <span>Recorded \d/)
   // History comes after the handoff, the three newest shown and the rest behind one disclosure.
@@ -360,7 +372,7 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
     accepted: { ...s.assignment.accepted, acceptedBy: 'ux-principal', by: 'first-mate-claude' } } } : s
   const html = whole({ ...v, steps: v.steps.map(r) })
   assert.match(text(html), /data-step="r1".*data-assignment>First mate · Claude<\/p>/s)
-  assert.match(text(html), /data-verification>Awaiting verification · Accepted by UX Principal · reported by First mate \(Claude\)</)
+  assert.match(text(html), /Accepted by UX Principal, reported by First mate \(Claude\)[^<]*\. No separate check is recorded\./)
   // Who accepted is said in that line; the receipts give the reason, and who reported it.
   assert.match(html, /<h3>Reason<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
   // A holder reads by its alias with the role in the title; an alias that names its provider isn't followed by it.
@@ -422,7 +434,7 @@ test('a lost Engine keeps the last journal with its time, then recovers', async 
   const lost = read().journal
   assert.equal(lost.lost, 'unreachable')
   assert.equal(lost.voyage.title, 'Build Marlotte')
-  assert.match(journalHTML(lost), /Connection lost\.<\/strong> Showing the journal as of /)
+  assert.match(journalHTML(lost), /Connection lost\.<\/strong> Showing what Marlotte knew as of /)
   assert.match(journalStatus(lost), /^Connection lost · As of /)
   // An unreadable reply is not a lost connection.
   mode('swapped')
@@ -482,6 +494,15 @@ test('an unchanged Voyage costs one read a poll, and a new entry brings the whol
   await eager.polls(3)
   await eager.port.close()
   assert(ops().slice(from).filter(op => op === 'voyage.brief').length >= 2)
+})
+
+test('a Voyage with a step under way is running, given to someone or not', async () => {
+  const p = e('plan', { revision: 1, steps: [{ id: 'one', title: 'One', status: 'running' }, { id: 'two', title: 'Two', status: 'waiting' }] }); p.refs = [['two', 'Send texts\nThey cost money.'], ['gone', 'A\nB']].map(([step, text]) => ({ kind: 'url', id: `marlotte:wont/${step}/${encodeURIComponent(text)}` }))
+  fixture({ voyages: [{ ...summary, started: false }], brief: { ...brief, plan: { entry: p.id, revision: 1, steps: p.body.steps }, assignments: [], decisions: [], handbacks: [], handoff: null }, entries: [p] }); mode('')
+  const state = fs.mkdtempSync(join(home, 'going-'))
+  const { port, read } = await opened({ state })
+  assert.equal(read().journal.voyages[0].started, true); assert.deepEqual(read().journal.steps.map(s => s.lines), [undefined, [{ list: 'wont', what: 'Send texts', then: 'They cost money.' }]], 'a line comes with its step, and one whose step is gone isn’t shown')
+  await port.close()
 })
 
 test('voyage.list says whether an open Voyage has started; absent stays absent', async () => {
@@ -796,7 +817,7 @@ test('fails mid-poll', async t => {
 
 test('what First mate hasn’t been given is said on the overview, with Send only where it can go', async () => {
   const told = how => ({ key: 've_a:ve_b', kind: 'return', target: 've_a', name: 'Say <when>', how })
-  const v = await revised([planned(1, ['s'])]), lines = how => journalHTML({ ...v, told: [told(how)] }).match(/<section data-quiz-line data-untold>[\s\S]*?<\/section>/)?.[0]
+  const v = await revised([planned(1, ['s'])]), lines = how => journalHTML({ ...v, told: [told(how)] }).match(/<li data-need="[^"]*" data-untold>[\s\S]*?<\/li>/)?.[0]
   for (const how of ['no', 'not-sent', 'unsure']) assert.match(lines(how), /You sent back “Say &lt;when&gt;”[\s\S]*data-quiz-press="ruling" data-quiz-on="ve_a:ve_b"/, how)
   for (const how of ['unknown', 'sending', 'waiting', 'held', 'sent', 'dropped']) assert.equal(lines(how), undefined, how)
   const row = more => journalHTML({ ...v, told: [{ ...told('no'), ...more }] })
@@ -846,8 +867,8 @@ test('a finished step that is started again says so, not how it ended before', a
     const v = await revised([...before, p3]), html = journalHTML(v)
     assert.match(row(html), /Started again/, how); assert.doesNotMatch(row(html), /Done|Needs you|Waiting on you|Checked by|Accepted by/, how)
     // Nothing asks for a review of the result it had before, anywhere.
-    for (const [where, page] of Object.entries({ voyage: html, review: reviewHTML(v), step: stepHTML(v, 's') })) assert.doesNotMatch(text(page), /Review step 1|In review|Awaiting acceptance|Not accepted yet|Accept<|Pending work/, how + ' ' + where)
-    assert.doesNotMatch(text(html), /1 of 2 verified/, how)
+    for (const [where, page] of Object.entries({ voyage: html, results: resultsHTML(v), step: stepHTML(v, 's') })) assert.doesNotMatch(text(page), /Review step 1|In review|Awaiting acceptance|Not accepted yet|Accept<|Pending work/, how + ' ' + where)
+    assert.doesNotMatch(text(html), /1 of 2 accepted/, how)
     // Its new result is judged as any other.
     const next = handed(a)
     assert.doesNotMatch(row(journalHTML(await revised([...before, p3, next]))), /Started again/, how)
@@ -862,21 +883,21 @@ test('a check of an earlier required outcome doesn’t verify a new one, and sta
   // A late check of the old assignment was still a check of the old work.
   const late = checked(a)
   const v = await revised([p1, a, back, pass, ok, p2, late])
-  for (const html of [stepHTML(v, 's'), reviewHTML(v), journalHTML(v)]) assert.doesNotMatch(text(html), /Verified by/)
+  for (const html of [stepHTML(v, 's'), resultsHTML(v), journalHTML(v)]) assert.doesNotMatch(text(html), /Verified by/)
   const step = text(stepHTML(v, 's'))
   assert.match(step, /This step changed after the work was assigned/)
   assert.match(step, /Accepted by/)
   assert.match(step, /Search built\./)
   assert.equal((step.match(/npm test /g) ?? []).length, 2)
 
-  // Work assigned for the new outcome counts, and the old record stays in the Review,
+  // Work assigned for the new outcome counts, and the old record stays in Results,
   // also while the Engine still lists the old assignment as open.
   const a2 = assigned(), pass2 = checked(a2)
   const next = await revised([p1, a, back, pass, p2, a2, pass2], [a2, a])
   assert.equal(next.steps[0].assignment.entry, a2.id)
   assert.match(text(stepHTML(next, 's')), /Verified by Reviewer/)
-  assert.match(reviewHTML(next), new RegExp(`data-review="${a.id}"`))
-  assert.match(text(reviewHTML(next)), /This step changed after the work was assigned/)
+  assert.match(resultsHTML(next), new RegExp(`data-re(?:view|sult)="${a.id}"`))
+  assert.match(text(resultsHTML(next)), /This step changed after the work was assigned/)
 })
 
 test('a revision that keeps the outcome keeps its evidence', async () => {
@@ -895,12 +916,12 @@ test('a step with no recorded outcome is read by its title', async () => {
   assert.doesNotMatch(text(stepHTML(await revised([p1, a, pass, planned(2, ['s', 'Finds by body'])]), 's')), /Verified by/)
 })
 
-test('the evidence of a retired step stays in the Review, outside the plan and its counts', async () => {
+test('the evidence of a retired step stays in Results, outside the plan and its counts', async () => {
   const p1 = planned(1, ['s', 'Finds by title'], ['t', 'Else', 'Other']), a = assigned(), back = handed(a), pass = checked(a, 1)
   const v = await revised([p1, a, back, pass, planned(2, ['t', 'Else', 'Other'])], [a])
   assert.deepEqual(v.steps.map(s => s.id), ['t'])
-  const review = reviewHTML(v)
-  assert.match(review, new RegExp(`data-review="${a.id}"`))
+  const review = resultsHTML(v)
+  assert.match(review, new RegExp(`data-re(?:view|sult)="${a.id}"`))
   assert.match(text(review), /Not in the current plan/)
   assert.match(text(review), /Search built\./)
   assert.match(text(review), /Verification failed/)
@@ -915,16 +936,18 @@ test('the newest independent check decides, a failure included', async () => {
   assert.match(text(stepHTML(v, 's')), /Reported done/)
 })
 
+// Whether the plan's row says someone independent checked it.
+const checks = v => /data-verification>[^]*?Checked by Reviewer/.test(journalHTML(v).match(/<article data-step="s"[^]*?<\/article>/)[0])
 // Evidence whose step can't be established: not verified, not counted, still readable.
 const uncertain = (v, a) => {
   const step = stepHTML(v, 's')
-  assert.doesNotMatch(text(step) + text(reviewHTML(v)) + text(journalHTML(v)), /Verified by|Assigned before this step changed|This step changed after/)
+  assert.doesNotMatch(text(step) + text(resultsHTML(v)) + text(journalHTML(v)), /Verified by|Assigned before this step changed|This step changed after/)
   assert.match(text(step), /Its evidence may be out of date/)
   assert.equal((step.match(/data-command/g) ?? []).length, 1)
   assert.match(text(step), /Search built\./)
   assert.match(text(step), /Accepted by/)
-  assert.match(reviewHTML(v), new RegExp(`data-review="${a.id}"`))
-  assert.match(railWork(v), /0\/\d+ verified/)
+  assert.match(resultsHTML(v), /data-accepted/)
+  assert.equal(checks(v), false)
 }
 
 test('an assignment recorded before any plan named its step isn’t given a later plan’s outcome', async () => {
@@ -955,8 +978,8 @@ test('without the plan’s entry, a cut outcome matches nothing, whatever its lo
     const v = await revised([p1, a, b, ...rest, other], [], { plan: { entry: 've_unread', revision: 2, steps: [{ id: 's', title: 'Search', status: 'done', outcome: cut }] } })
     uncertain(v, a)
     // A step the brief doesn't list keeps its evidence, and isn't called retired.
-    assert.match(reviewHTML(v), new RegExp(`data-review="${b.id}"`))
-    assert.doesNotMatch(text(reviewHTML(v)), /Not in the current plan/)
+    assert.match(resultsHTML(v), new RegExp(`data-review="${b.id}"`))
+    assert.doesNotMatch(text(resultsHTML(v)), /Not in the current plan/)
   }
 })
 
@@ -980,7 +1003,7 @@ test('a newer failure outweighs an older pass, whoever ran it, until a newer ind
     [[pass, own, again], /Verified by Reviewer/], [[pass, ownPass], /Verified by Reviewer/]]) {
     const v = await revised([p1, a, back, ...list])
     assert.match(text(stepHTML(v, 's')), wanted)
-    assert.equal(/1\/1 verified/.test(railWork(v)), /Verified/.test(wanted.source))
+    assert.equal(checks(v), /Verified/.test(wanted.source))
   }
 })
 
@@ -989,7 +1012,7 @@ test('the newest assignment decides its step, and an older handback is history, 
   // The brief lists open assignments newest first, as the Engine does.
   const v = await revised([p1, a, back, pass, b], [b, a])
   assert.equal(v.steps[0].assignment.entry, b.id)
-  assert.match(railWork(v), /0\/1 verified/)
+  assert.equal(checks(v), false)
   const step = stepHTML({ ...v, sitting: {} }, 's'), [now, before] = step.split('data-past-result')
   assert.match(text(now), /Reported done/)
   assert.doesNotMatch(text(step.replace(/<details data-fold[\s\S]*?<\/details>/g, '')), /Verified by|waiting for you|Search built/)
@@ -997,19 +1020,19 @@ test('the newest assignment decides its step, and an older handback is history, 
   assert.match(text(before), /First result.*Verified by Reviewer.*Search built.*The step was given out again after this/s)
   assert.doesNotMatch(step, /data-accept=|waiting for you/)
   assert.equal(handbackStep(v, a.id)?.id, 's')
-  for (const page of [journalHTML, homeHTML, reviewHTML]) assert.doesNotMatch(text(page({ ...v, sitting: {} })), /Review (earlier work for )?step 1/)
+  for (const page of [journalHTML, homeHTML, resultsHTML]) assert.doesNotMatch(text(page({ ...v, sitting: {} })), /Review (earlier work for )?step 1/)
   assert.doesNotMatch(text(journalHTML({ ...v, sitting: {} })), /Verified by/)
 
   // The order the brief lists them in doesn't matter, nor whether it still lists them.
   for (const open of [[a, b], [a], []]) assert.equal((await revised([p1, a, back, pass, b], open)).steps[0].assignment.entry, b.id)
   // Accepting either one leaves the newest deciding.
   const older = await revised([p1, a, back, pass, b, accepted(a)], [b])
-  assert.match(railWork(older), /0\/1 verified/)
+  assert.equal(checks(older), false)
   const taken = stepHTML({ ...older, sitting: {} }, 's')
   assert.doesNotMatch(taken, /data-accept=/); assert.equal(taken.match(/data-past-result/g).length, 1)
   const newer = await revised([p1, a, back, pass, b, handed(b), checked(b), accepted(b)], [a])
   assert.equal(newer.steps[0].assignment.entry, b.id)
-  assert.match(railWork(newer), /1\/1 verified/)
+  assert.equal(checks(newer), true)
   assert.doesNotMatch(stepHTML({ ...newer, sitting: {} }, 's'), new RegExp(`data-accept="${a.id}"`))
   // One that was sent back stands with why. One with no handback has nothing to show.
   const redo = stepHTML({ ...await revised([p1, a, back, e('return', { assignment: a.id, handback: back.id, reason: 'Redo.' }), b], [b, a]), sitting: {} }, 's')
@@ -1024,10 +1047,10 @@ test('the newest assignment decides its step, and an older handback is history, 
   // A newer assignment the record can't place still comes before an older one it can.
   const gone = planned(2, ['t', 'Else']), lost = assigned(), again = planned(3, ['s', 'Finds by title'])
   assert.equal((await revised([p1, a, back, pass, gone, lost, again], [lost, a])).steps[0].assignment.entry, lost.id)
-  // A retired step has no page, so its handback is read in the Review.
+  // A retired step has no page, so its handback is read in Results.
   const retired = await revised([p1, a, back, planned(2, ['t', 'Else'])], [a])
   assert.equal(handbackStep(retired, a.id), undefined)
-  assert.match(reviewHTML(retired), new RegExp(`data-review="${a.id}"`))
+  assert.match(resultsHTML(retired), new RegExp(`data-re(?:view|sult)="${a.id}"`))
 })
 
 test('a failure of one assignment outweighs a pass of another for the same outcome', async () => {
@@ -1037,11 +1060,11 @@ test('a failure of one assignment outweighs a pass of another for the same outco
   const both = stepHTML({ ...v, sitting: {} }, 's'), past = both.match(/<details data-fold[\s\S]*?<\/details>/)[0]
   assert.match(text(both.replace(past, '')), /Verification failed, Reviewer/)
   assert.match(text(past), /Another assignment failed verification, Reviewer/)
-  assert.match(railWork(v), /0\/1 verified/)
+  assert.equal(checks(v), false)
 
   // Only a pass of the newest assignment verifies the step.
-  assert.match(railWork(await revised([p1, a, back, pass, b, fail, checked(a)], [b, a])), /0\/1 verified/)
-  assert.match(railWork(await revised([p1, a, back, pass, b, fail, checked(b)], [b, a])), /1\/1 verified/)
+  assert.equal(checks(await revised([p1, a, back, pass, b, fail, checked(a)], [b, a])), false)
+  assert.equal(checks(await revised([p1, a, back, pass, b, fail, checked(b)], [b, a])), true)
   // An earlier assignment's own later failure shows on it, too.
   const own = await revised([p1, a, back, pass, checked(a, 1, { run_by: 'builder', independent: false }), b], [b, a])
   assert.match(text(stepHTML(own, 's').split('data-past-result')[1]), /Verification failed, Builder/)
@@ -1426,124 +1449,6 @@ test('file recheck binds the handback and links only the same bytes on the same 
     assert.doesNotMatch(page(),/data-recheck="files-/)
     assert.equal(await again(ticket),false)
   } finally { fs.writeFileSync(path,'same');mode('');fixture() }
-})
-
-test('a messaging-only dialogue must match the enrolled Ship, Engine home and selected Voyage before opening or sending',async()=>{
-  fixture(); mode('')
-  const ship='example', voyage=summary.voyage
-  const settings={ship,home,repo}
-  for(const folder of [home+'.crew-hosts',home+'.crew-worktrees']){
-    fs.mkdirSync(folder,{mode:0o700})
-    fs.mkdirSync(join(folder,ship),{mode:0o700})
-  }
-  require('./fixture-enroll.cjs').enroll(settings)
-  const storage={...settings,...require('../crew-state.cjs').stage(settings)}
-  const {port,read,handlers:journalHandlers}=await opened({crew:storage,voyage})
-  const v=read().journal
-  const scope={ship,home,crewStorageId:storage.crewStorageId,voyage,workKey:v.workKey}
-  const valid=await port.pinDialogue(scope)
-  assert.equal(valid(),true)
-  assert.ok((await port.pinDialogue({...scope,workKey:v.steps[0].messageKey}))())
-  for(const over of [{ship:'other'},{crewStorageId:'other'},{home:home+'-other'},{voyage:'other'},{workKey:'other'}])
-    assert.equal(await port.pinDialogue({...scope,...over}),undefined)
-  const status=await opened({statusShip:ship,voyage})
-  assert.equal(await status.port.pinDialogue(scope),undefined)
-  const config={statusShip:ship,voyage}
-  // Package data alone must never opt the status window into sending.
-  const untrusted=await opened({...config,externalDialogue:storage})
-  assert.equal(await untrusted.port.pinDialogue(scope),undefined)
-  for(const over of [{ship:'other'},{repo:repo+'-other'},{home:home+'-other'},{crewStorageId:'other'}])
-    await assert.rejects(opened(config,undefined,{...storage,...over}))
-  for(const other of [{voyage},{statusShip:ship},{voyage,crew:storage}])
-    await assert.rejects(opened(other,undefined,storage))
-  const candidate={...storage}
-  const external=await opened(config,undefined,candidate)
-  candidate.ship='changed'
-  assert.equal(external.port.sitting,undefined)
-  assert.equal(external.read().journal.workKey,v.workKey)
-  const live=await external.port.pinDialogue(scope)
-  assert.equal(live(),true)
-  for(const over of [{ship:'other'},{crewStorageId:'other'},{home:home+'-other'},{voyage:'other'},{workKey:'other'}])
-    assert.equal(await external.port.pinDialogue({...scope,...over}),undefined)
-  // An identical replacement path must not inherit the enrollment.
-  fs.renameSync(storage.state,storage.state+'-saved')
-  try {
-    fs.mkdirSync(storage.state,{mode:0o700})
-    assert.equal(live(),false)
-    assert.equal(await external.port.pinDialogue(scope),undefined)
-  } finally {
-    fs.rmdirSync(storage.state)
-    fs.renameSync(storage.state+'-saved',storage.state)
-  }
-  await external.port.close()
-  assert.equal(live(),false)
-  const ordinary=await opened({voyage})
-  assert.equal(await ordinary.port.pinDialogue(scope),undefined)
-  // Exercise the actual journal pin at the host boundary. The Engine here
-  // only needs to answer the roster and initial empty thread reads.
-  const engine=require('./fakes/thread-engine.cjs').fakeThreadEngine({ship})
-  const name='engineer',peer=engine.role(name),seat=engine.bind(peer)
-  const owner=engine.transportFor(engine.OWNER)
-  let calls=0
-  const transport=async req=>{
-    calls++
-    assert.notEqual(req.op,'threads.post_to_holder')
-    if(req.op!=='crew.roles')return owner(req)
-    const reply=await owner({op:'threads.list',v:1,input:{scope:{ship,voyage}}})
-    reply.receipt.op='crew.roles'
-    reply.result={roles:[{ship,name,role:{id:peer},holder:seat}]}
-    return reply
-  }
-  const sender={},handlers={}
-  const serve=over=>require('../voyage-dialogue-host.cjs').serveDialogue({
-    target:{...scope,...seat,storage,name,peer,title:'Engineer',conversation:1,
-      current:()=>true,transport,...over},pinDialogue:port.pinDialogue,
-    accepts:who=>who===sender,changed:()=>{},handle:(k,fn)=>{handlers[k]=fn}
-  })
-  await assert.rejects(serve({voyage:'other'}),/Work unavailable/)
-  await assert.rejects(serve({storage:{...storage,crewStorageId:'other'}}),/Work unavailable/)
-  assert.equal(calls,0)
-  const host=await serve({})
-  assert.equal(handlers['crew-read'](sender).state,'ready')
-  assert.equal(handlers['crew-read']({}).state,'unavailable')
-  const reads=calls
-  fixture({brief:{...brief,voyage:{...summary,entries:summary.entries+1,through:summary.through+1}}})
-  const result=await handlers['crew-act'](sender,{action:'send',role:name,conversation:1,workKey:v.workKey,text:'Do not send'})
-  assert.deepEqual(result,{refused:'work'})
-  assert.equal(calls,reads)
-  assert.equal(handlers['crew-read'](sender).state,'unavailable')
-  host.close()
-  assert.equal(await port.pinDialogue(scope),undefined)
-  assert.equal(valid(),false)
-  fixture()
-
-  // A complete, readable new plan also invalidates a send made from the old one.
-  await port.refresh()
-  const nextHost=await serve({})
-  const before=calls
-  const updated={...plan,id:'ve_501',key:'k501',seq:summary.through+1,
-    body:{revision:3,steps:steps.map(s=>s.id==='nightly'?{...s,title:'Review the Nightly'}:s)}}
-  const changed={...summary,entries:entries.length+1,through:updated.seq}
-  fixture({voyages:[changed],entries:[...entries,updated],
-    brief:{...brief,voyage:changed,plan:{entry:updated.id,...updated.body}}})
-  const send=()=>handlers['crew-act'](sender,{action:'send',role:name,conversation:1,workKey:v.workKey,text:'Stale draft'})
-  assert.deepEqual(await send(),{refused:'work'})
-  assert.equal(read().journal.revision,3)
-  assert.ok(read().journal.workKey && read().journal.workKey!==scope.workKey)
-  assert.equal(calls,before)
-  nextHost.close()
-  const another=row('different',0)
-  fixture({voyages:[summary,another],briefs:{different:briefOf(another,[])}})
-  await port.refresh()
-  const lastHost=await serve({})
-  const count=calls
-  const switching=journalHandlers['journal-choose'](sender,'different')
-  assert.equal(handlers['crew-read'](sender).state,'unavailable')
-  assert.equal(await send(),false)
-  assert.equal(await switching,true)
-  assert.equal(calls,count)
-  lastHost.close()
-  fixture()
 })
 
 test('a Voyage message pins the reviewed assignment and refuses stale or offline work',async()=>{

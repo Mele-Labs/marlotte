@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read};
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use marlotte_delivery::{offer_here, Config, Disk, Engine, EngineStart, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, SIGNER_SHA1};
+use marlotte_delivery::{offer_here, Checked, Config, Disk, Engine, EngineStart, Http, Manifest, Older, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, DESKTOP_ID, SIGNER_SHA1};
 use sha2::{Digest, Sha256};
 
 pub const FEED: &str = "https://feed.test/releases";
@@ -95,6 +95,8 @@ impl Verify for AcceptAll {
 #[derive(Default)]
 pub struct Launches {
     pub relaunched: Vec<PathBuf>,
+    /// Whether it was told to leave the app in use in front, before it relaunched anything.
+    pub behind: bool,
     /// Watchdog scripts started, never run.
     pub watched: Vec<PathBuf>,
     pub exits: usize,
@@ -109,6 +111,11 @@ impl Relaunch for FakeRelaunch {
         Ok(())
     }
 
+    fn behind(&self) {
+        assert!(self.0.borrow().relaunched.is_empty(), "it is told before anything opens");
+        self.0.borrow_mut().behind = true;
+    }
+
     fn watch(&self, script: &Path) -> io::Result<()> {
         self.0.borrow_mut().watched.push(script.to_path_buf());
         Ok(())
@@ -116,6 +123,36 @@ impl Relaunch for FakeRelaunch {
 
     fn exit(&self) {
         self.0.borrow_mut().exits += 1;
+    }
+}
+
+/// Does to the store what the Engine's rollback does, or refuses.
+#[derive(Clone, Default)]
+pub struct FakeOlder {
+    pub refuses: Rc<Cell<bool>>,
+    /// Each `marlotte-fleetd` it was asked to run.
+    pub ran: Rc<RefCell<Vec<PathBuf>>>,
+}
+
+impl Older for FakeOlder {
+    fn step_down(&self, engined: &Path, home: &Path, backup: &Path, _export: &Path) -> Result<(), String> {
+        self.ran.borrow_mut().push(engined.to_path_buf());
+        if self.refuses.get() {
+            return Err("no rollback in this build".into());
+        }
+        let manifest: serde_json::Value = serde_json::from_slice(&fs::read(backup.with_file_name("manifest.json")).unwrap()).unwrap();
+        assert_eq!(backup.parent().unwrap().parent().unwrap(), home.join("upgrade"));
+        let conn = rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap();
+        let tables = |conn: &rusqlite::Connection| -> Vec<String> {
+            let mut read = conn.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").unwrap();
+            let names = read.query_map([], |row| row.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+            names
+        };
+        let had = tables(&rusqlite::Connection::open(backup).unwrap());
+        for table in tables(&conn).iter().filter(|table| !had.contains(table)) {
+            conn.execute_batch(&format!("DROP TABLE \"{table}\"")).unwrap();
+        }
+        conn.pragma_update(None, "user_version", manifest["from"].as_u64().unwrap()).map_err(|error| error.to_string())
     }
 }
 
@@ -149,11 +186,27 @@ impl Engine for FakeEngine {
     }
 }
 
+/// A folder that goes with this, or one that somebody else looks after.
+pub enum Dir {
+    Own(tempfile::TempDir),
+    Given(PathBuf),
+}
+
+impl Dir {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Own(dir) => dir.path(),
+            Self::Given(dir) => dir,
+        }
+    }
+}
+
 /// An installed app, a data dir and a feed, all in one temp dir.
 pub struct World {
-    pub dir: tempfile::TempDir,
+    pub dir: Dir,
     pub net: FakeHttp,
     pub launches: FakeRelaunch,
+    pub older: FakeOlder,
     /// Releases newest first, as GitHub lists them.
     releases: Vec<serde_json::Value>,
 }
@@ -161,11 +214,20 @@ pub struct World {
 impl World {
     /// `installed` is the tag of the app in the fake /Applications.
     pub fn new(installed: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let world = Self { dir, net: FakeHttp::default(), launches: FakeRelaunch::default(), releases: Vec::new() };
+        Self::new_in(Dir::Own(tempfile::tempdir().unwrap()), installed)
+    }
+
+    /// The World another process or test made in `dir`, without what it published.
+    pub fn at(dir: Dir) -> Self {
+        Self { dir, net: FakeHttp::default(), launches: FakeRelaunch::default(), older: FakeOlder::default(), releases: Vec::new() }
+    }
+
+    pub fn new_in(dir: Dir, installed: &str) -> Self {
+        let world = Self::at(dir);
         let app = world.app();
         fs::create_dir_all(app.join("Contents/Resources")).unwrap();
         fs::write(app.join("Contents/Resources/which"), installed).unwrap();
+        write_build(&app, installed);
         fs::create_dir_all(world.data()).unwrap();
         fs::write(world.data().join("settings.json"), "{\"theme\":\"midnight\"}").unwrap();
         world
@@ -177,6 +239,14 @@ impl World {
 
     pub fn data(&self) -> PathBuf {
         self.dir.path().join("Application Support/Marlotte")
+    }
+
+    /// The data's folder is there, and an Engine that was written down.
+    pub fn engine_ran(&self) {
+        for (dir, file) in [("Fleet", "fleet.lock"), ("Updates", "engine.json")] {
+            fs::create_dir_all(self.data().join(dir)).unwrap();
+            fs::write(self.data().join(dir).join(file), "{}").unwrap();
+        }
     }
 
     /// Puts `engined` in the installed app as its `marlotte-fleetd`.
@@ -203,6 +273,7 @@ impl World {
             disk: Box::new(FakeDisk(free)),
             verify,
             relaunch: Box::new(self.launches.clone()),
+            older: Box::new(self.older.clone()),
         };
         Updater::new(config, running, parts)
     }
@@ -263,9 +334,53 @@ impl World {
         manifest
     }
 
+    /// Hands build `number` of `main` to this Mac, its commit having passed its checks.
+    pub fn offer_local(&self, number: u64) -> Manifest {
+        let tag = format!("local-{number}-abcdef0");
+        let from = self.dir.path().join("build").join(&tag);
+        let zip = make_zip(&from, &tag);
+        let mut manifest = manifest(&tag, &["local"], &zip);
+        manifest.checked = Some(checked(&tag));
+        fs::write(from.join(&manifest.zip), zip).unwrap();
+        offer_here(&self.data(), &from, &manifest).unwrap();
+        manifest
+    }
+
     pub fn zip_url(&self, tag: &str) -> String {
         format!("https://dl.test/{tag}/Marlotte-{tag}.zip")
     }
+}
+
+impl marlotte_delivery::helper::Host for World {
+    fn parts(&self) -> Parts {
+        Parts { http: Box::new(self.net.clone()), disk: Box::new(FakeDisk(1 << 40)), verify: Box::new(AcceptAll), relaunch: Box::new(self.launches.clone()), older: Box::new(self.older.clone()) }
+    }
+
+    fn running(&self, _pid: u32) -> bool {
+        false
+    }
+
+    fn sleep(&self, _time: std::time::Duration) {}
+}
+
+/// A whole commit that `tag` is named after.
+pub fn commit(tag: &str) -> String {
+    format!("{:0<40}", tag.rsplit('-').next().unwrap())
+}
+
+/// The checks every local build here passed.
+pub fn checked(tag: &str) -> Checked {
+    Checked { commit: commit(tag), commands: vec!["scripts/check-guidance".into()], at: "2026-12-10T22:02:50Z".into() }
+}
+
+/// Writes the `build.json` that a real bundle is signed with.
+pub fn write_build(app: &Path, tag: &str) {
+    let mut made = serde_json::json!({ "build": tag, "commit": commit(tag) });
+    if tag.starts_with("local-") {
+        made["checked"] = serde_json::to_value(checked(tag)).unwrap();
+    }
+    fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+    fs::write(app.join("Contents/Resources/build.json"), made.to_string()).unwrap();
 }
 
 pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
@@ -273,16 +388,18 @@ pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
         schema: 1,
         build: tag.into(),
         channels: channels.iter().map(|c| c.to_string()).collect(),
-        commit: "27677ec99c4d5d6c506f23e62deb5efd4410931b".into(),
+        commit: commit(tag),
         built_at: "2026-12-10T22:02:50Z".into(),
         zip: format!("Marlotte-{tag}.zip"),
         sha256: Sha256::digest(zip).iter().map(|b| format!("{b:02x}")).collect(),
         size: zip.len() as u64,
-        bundle_id: BUNDLE_ID.into(),
+        bundle_id: if channels == ["local"] { DESKTOP_ID } else { BUNDLE_ID }.into(),
         signer_sha1: SIGNER_SHA1.into(),
         session: None,
         session_title: None,
         name: None,
+        checked: None,
+        changes: Vec::new(),
     }
 }
 
@@ -296,6 +413,7 @@ pub fn make_zip_with_engined(dir: &Path, which: &str, engined: Option<&str>) -> 
     let app = dir.join("Marlotte.app");
     fs::create_dir_all(app.join("Contents/Resources")).unwrap();
     fs::write(app.join("Contents/Resources/which"), which).unwrap();
+    write_build(&app, which);
     if let Some(engined) = engined {
         fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
         fs::write(app.join(BUNDLED_ENGINED), engined).unwrap();

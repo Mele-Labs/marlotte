@@ -68,6 +68,7 @@ impl Fixture {
     fn saying(pages: impl IntoIterator<Item = Vec<Value>>, said: Said) -> Self {
         let dir = tempfile::Builder::new()
             .prefix("ma-window-")
+            .permissions(std::fs::Permissions::from_mode(0o700))
             .tempdir_in("/private/tmp")
             .unwrap();
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();

@@ -40,7 +40,7 @@ See also the table in [AGENTS.md](AGENTS.md#decide-or-escalate). A contract chan
 
 - Read the sources your change touches first. Use the product's words from [docs/design/product-terminology.md](docs/design/product-terminology.md).
 - Add focused tests, including the failure cases. Never weaken an assertion to make a test pass.
-- Before you push, run `cargo test -p <crate>` for each crate you touched, then `scripts/check-guidance` and `scripts/check-engine-deps`. Run a full build or test run through `scripts/heavy`.
+- Before you push, run `cargo test -p <crate>` for each crate you touched, again with `RUSTFLAGS="--cfg crew_messaging"` if the crate names that flag, then `scripts/check-guidance` and `scripts/check-engine-deps`. Run a full build or test run through `scripts/heavy`.
 - Update the docs your change affects in the same pull request: a command in [docs/development.md](docs/development.md), a row of the README's status table, or an entry in [docs/SOURCES.md](docs/SOURCES.md).
 
 ## Submit it

@@ -7,9 +7,11 @@ import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
 import { escape as e, icon, roleFace, seatCrew, type Icon } from '../design/ui'
 export { roleArt } from '../design/ui'
 import { when } from './journal'
+import { quitting, runRows } from './command'
 import { doingText, working, type On } from './at-work'
 import { plainWords } from './markdown'
 import { emptyPlace } from './life'
+import { english } from '../model/words'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
 // control characters already spelled out (first-mate-protocol.cjs shown()).
@@ -46,7 +48,7 @@ export function deliveryLabel(d: unknown): string {
 export type CrewItem =
   // `held` was pressed while the role was busy and waits its turn, by its key. `stuck` is one that nothing
   // will send by itself: the app was closed, or the role stopped. `unsure` may have gone.
-  | { kind: 'role' | 'you'; text: string; at?: string; held?: string; stuck?: 'not-sent' | 'unsure'; to?: string; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
+  | { kind: 'role' | 'you'; text: string; at?: string; held?: string; unsure?: boolean; stuck?: 'not-sent' | 'unsure'; to?: string; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
       corrected?: boolean; correctionOf?: number }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
@@ -62,6 +64,7 @@ export type CrewReviews = {
 export type CrewRole = {
   // The owner's own session (own-session.ts draws it).
   own?: boolean
+  runs?: string[] // the commands the owner ran in it that still go on
   offline?: boolean
   messagingOnly?: boolean
   enrolledInbox?: boolean
@@ -72,7 +75,7 @@ export type CrewRole = {
   on?: On
   // Its place in the order the Ship's roles were registered.
   seat?: number
-  name: string; title: string; since?: string; status: string; notice?: string; composer?: string; local?: boolean; generation?: number
+  name: string; title: string; since?: string; status: string; /* why it stopped, with the owner still waiting to hear from it */ halted?: string; notice?: string; composer?: string; local?: boolean; generation?: number
   busy?: boolean; running?: boolean; holding?: string; interruptedAt?: string; resumable?: boolean; resumeBlocked?: boolean; hosted?: boolean; unavailable?: boolean; providerBlocked?: boolean; recoveryChecked?: boolean
   earlier?: boolean; reviews?: CrewReviews
   measures?: { turns: number; failed: number; interrupted: number; permissions: number; incomplete: boolean
@@ -125,7 +128,7 @@ export function activity(r: CrewRole): string | undefined {
     case 'Bash': return 'Running a command'
     case 'Grep': return 'Searching code'
     case 'Glob': return 'Finding files'
-    default: return count ? 'Using a tool' : 'Turn in progress'
+    default: return count ? 'Using a tool' : 'Working'
   }
 }
 export function roleSession(r: CrewRole): string {
@@ -147,7 +150,7 @@ const glyphs: Record<string, [Icon, Tone, string]> = {
   working: ['running', 'ink-2', 'Working'],
   stopping: ['running', 'ink-2', 'Stopping'],
   idle: ['idle', 'success', 'Waiting for your message'],
-  waiting: ['diamond', 'attention', 'Waiting on you'],
+  waiting: ['diamond', 'attention', english.waitingOnYou],
   'didnt-start': ['refused', 'failure', "Didn't start"],
   lost: ['unknown', 'ink', 'Lost'],
   'may-still-run': ['unknown', 'ink', 'May still be running'],
@@ -211,8 +214,8 @@ export function seated({ roles }: CrewView): boolean {
 // Someone with nothing to say is only a name.
 // Nothing is said of one who is idle. Its lantern only shows the tick when a turn has just ended.
 export function crewRailRow(role: CrewRole): string {
-  const words = inboxLabel(role) ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
-  return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? roleMark(role)
+  const words = inboxLabel(role) ?? role.halted ?? heldSession(role) ?? (role.status === 'idle' || role.status === 'nobody' ? '' : crewGlyph(role.status).words)
+  return face(role, 'rail') + `<span>${e(role.title)}</span>` + (words ? (role.halted ? mark('waiting') : roleMark(role))
     + `<small data-rail-work><span class="visually-hidden">, </span>${e(words)}</small>` : role.status === 'idle' ? roleMark(role) : '')
 }
 // The roster is empty. The host can't say whether this build has no crew or none has started.
@@ -512,7 +515,7 @@ export function crewTarget(role: CrewRole): string {
 // Where a pressed message stands, and what can be done about it. One that may have gone can't be taken back.
 function waits(i: Extract<CrewItem, { kind: 'role' | 'you' }>, role: CrewRole): string {
   const does = (action: string, name: string) => `<button type="button" data-crew-action="${action}" data-crew-role="${e(role.name)}" data-crew-id="${e(i.held!)}">${name}</button>`
-  if (!i.stuck) return (role.composer === 'starting' ? `Sends when ${e(role.title)} is ready` : 'Sends when this turn ends') + does('take-back', 'Take back')
+  if (!i.stuck) return (role.composer === 'starting' ? `Sends when ${e(role.title)} is ready` : 'Sends when this turn ends') + (i.unsure ? '' : does('take-back', 'Take back'))
   const can = !role.providerBlocked && (!role.composer || holdsMessage(role)) && i.to === crewTarget(role)
   return (i.stuck === 'unsure' ? 'May not have been sent' : 'Not sent') + (can ? does('resend', 'Send') : '') + (i.stuck === 'unsure' ? '' : does('take-back', 'Take back'))
 }
@@ -629,13 +632,16 @@ export function crewStanding(r: CrewRole | undefined, known: boolean): [Standing
   return ['Elsewhere', 'Outside Marlotte' + (typeof a === 'object' && a.harness ? ', in ' + a.harness : '')]
 }
 const present = (r: CrewRole, before = '', after = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
-  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${roleMark(r)}<span>${e(inboxLabel(r) ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
-export function crewHomeMate(view: CrewView): string {
+  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked && !r.messagingOnly ? 'Open ' : ''}${e(r.title)}</strong>${after && !r.halted && r.status === 'idle' && !working(r) && !heldSession(r) ? after : `<span data-home-state>${r.halted ? mark('waiting') : roleMark(r)}<span>${e(inboxLabel(r) ?? r.halted ?? heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span>`}</button>`
+// `open` is whether the conversation is open under it, when it opens there.
+export function crewHomeMate(view: CrewView, open?: boolean): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.
   // The last words of the conversation, which this opens again.
   const last = mate?.thread.filter(i => i.kind === 'role' || i.kind === 'you').at(-1) as { kind: string; text: string } | undefined
   const said = mate?.messagingOnly ? '' : last && plainWords(last.text).slice(0, 200)
+  if (mate && open !== undefined) return present(mate, monogram(mate.title, 'thread'), said && !open ? `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>` : '').replace('<button ', `<button aria-expanded="${open}" `).replace('</button>', `${icon('chevd')}</button>`)
+    + (open ? `<button type="button" data-home-whole aria-label="Open the whole conversation" title="Open the whole conversation">${icon('open')}</button>` : '')
   if (mate) return present(mate, monogram(mate.title, 'thread'), said && `<span data-home-said>${last!.kind === 'you' ? 'You: ' : ''}${e(said)}</span>`)
   const why = view.state === 'loading' || noCrew(view) ? '' : crewRailEmpty(view) ?? (view.state === 'ready' ? 'No First mate yet' : '')
   return why ? `<p role="status">${e(why)}</p>` : ''
@@ -757,15 +763,13 @@ export function crewEmptyHTML(view: CrewView): string {
   return '<article data-crew-page>' + emptyPlace('conversations') + '<h1 tabindex="-1">No crew yet</h1><p data-crew-empty>To add First mate, open the Crew menu.</p></article>'
 }
 
-// The quit sheet's rows: each role a quit would stop now, with what quitting does to it.
+// The quit sheet's rows: each role a quit would stop now, with what quitting does to it, and each command he ran.
 export function crewQuitHTML(roles: CrewRole[], now = new Date()): string {
   // A messaging-only inbox runs nothing a quit could stop.
-  const busy = roles.filter(r => r.busy && !r.messagingOnly)
-  const actions = '<div data-crew-quit-actions><button type="button" data-crew-quit-cancel>Cancel</button>'
-    + '<button type="button" data-crew-action="quit" data-crew-quit-confirm>Stop crew and quit</button></div>'
-  if (!busy.length) return '<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">The crew has finished what it was doing.</p>' + actions
-  const count = busy.length === 1 ? '1 of the crew is busy' : `${busy.length} of the crew are busy`
-  const them = busy.length === 1 ? 'it' : 'them'
+  const busy = roles.filter(r => r.busy && !r.messagingOnly), runs = roles.flatMap(r => r.runs ?? [])
+  const { count, stop } = quitting(busy.length, runs), actions = '<div data-crew-quit-actions><button type="button" data-crew-quit-cancel>Cancel</button>'
+    + `<button type="button" data-crew-action="quit" data-crew-quit-confirm>${stop}</button></div>`
+  if (!count) return '<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">Nothing is running now.</p>' + actions
   const rows = busy.map(r => {
     const cardIn = (state: CrewCard['state']) => r.thread.find((i): i is CrewCard => i.kind === 'card' && i.state === state)
     const sending = cardIn('allowing'), granted = cardIn('sent')
@@ -778,6 +782,6 @@ export function crewQuitHTML(roles: CrewRole[], now = new Date()): string {
       : `${e(crewGlyph(r.status).words)}${since ? ' · since ' + e(since) : ''}`
     return `<li>${face(r, 'sheet')}<span><strong>${e(r.title)}</strong><small>${words}</small></span></li>`
   }).join('')
-  return `<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">${count}. Quitting stops ${them} now; you can resume ${them} when Marlotte opens again.</p>`
-    + `<ul data-crew-quit-roles>${rows}</ul>` + actions
+  return `<h2 id="crew-quit-title">Quit Marlotte?</h2><p id="crew-quit-count">${count}</p>`
+    + `<ul data-crew-quit-roles>${rows}${runRows(runs)}</ul>` + actions
 }

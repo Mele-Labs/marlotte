@@ -1,4 +1,5 @@
 import { groups, openMenu, type MenuItem } from './menu'
+import { released } from './released'
 import { wordsOf } from './things'
 import type { ListedPage, PageList, PagesPort } from '../application/page-editor'
 import { pageName, pageRows, placeId, RAIL_PAGES, railPageHTML, type HeldDraft, type ListRow } from '../components/pages'
@@ -22,6 +23,8 @@ export function pageStore(host: PagesPort) {
   async function refresh() {
     const mine = ++asking
     const next = await host.list().catch((): PageList => ({ state: 'unavailable', drafts: [], unreadable: null }))
+    // New rows push the ones below them out from under a press.
+    await released()
     if (mine !== asking) return
     list = next
     for (const tell of told) tell(next)
@@ -60,7 +63,7 @@ export const openRow = (pages: Pages, r: Pick<ListRow, 'draft' | 'page'>, from?:
 // The sidebar's Pages: the latest few of the Ship's own, each a press away, then the way to them all.
 // A Mission's or a Voyage's are listed under it, by the rail that lists those: `filed` gives a place's
 // rows, and `changed` says that one of them came, went or moved.
-export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore, pages: Pages, changed: () => void) {
+export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore, pages: Pages, changed: () => void, few: () => number = () => RAIL_PAGES) {
   const all = tree.querySelector<HTMLElement>('[data-ship-pages]')!, pane = root.querySelector<HTMLElement>('main > .pages')!
   const head = railHead('rail-pages', 'Pages', 'page', 'New Page')
   tree.append(head, all)
@@ -72,7 +75,7 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
     for (const r of list) { const at = r.place ? placeId(r.place) : 'ship'; by.set(at, [...by.get(at) ?? [], r]) }
     // The Page being read keeps a row, however old it is.
     const open = here && list.find(r => (r.draft && r.draft === here.id) || (r.page && r.page === here.page))
-    const latest = (at: string) => { const all = by.get(at) ?? [], first = all.slice(0, RAIL_PAGES); return open && all.includes(open) && !first.includes(open) ? [...first, open] : first }
+    const latest = (at: string) => { const all = by.get(at) ?? [], first = all.slice(0, at === 'ship' ? few() : RAIL_PAGES); return open && all.includes(open) && !first.includes(open) ? [...first, open] : first }
     const row = (r: ListRow, at: string) => {
       // A draft and the Page it becomes keep one row.
       const id = pageName(r), html = railPageHTML(r)
@@ -89,7 +92,8 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
         li.onclick = () => void openRow(pages, r)
         rows.set(id, li)
       }
-      li.draggable = r.number !== undefined
+      // To file it, where the Engine can, or to pin it.
+      li.draggable = !!r.page
       if (at === 'ship') { li.setAttribute('aria-describedby', 'rail-pages'); delete li.dataset.filed; li.removeAttribute('aria-level') }
       else { li.removeAttribute('aria-describedby'); li.dataset.filed = at }
       if (li.innerHTML !== html) li.innerHTML = html
@@ -115,14 +119,14 @@ export function railPages(root: HTMLElement, tree: HTMLElement, store: PageStore
       const fold = open && JSON.parse(before || '[]')[1] !== pageName(open) && rows.get(pageName(open))?.closest<HTMLElement>('[data-rail-mission][aria-expanded=false]')
       if (fold) expand(fold, true)
     }
-    if (open || pane.hidden) all.removeAttribute('aria-current')
+    if (open || pane.hidden || pane.dataset.under) all.removeAttribute('aria-current')
     else all.setAttribute('aria-current', 'page')
     rove(tree)
   }
   store.listen(paint)
   new MutationObserver(paint).observe(pane, { childList: true, attributes: true, attributeFilter: ['hidden'] })
   paint()
-  return { filed: (at: string) => under.get(at) ?? [] }
+  return { paint, filed: (at: string) => under.get(at) ?? [] }
 }
 
 // A Page row's menu, from its button or a right click, wherever the row is.
@@ -155,4 +159,14 @@ export function pageMenu(root: HTMLElement, does: { items(r: Pick<ListRow, 'draf
     const at = row.getBoundingClientRect()
     show(row, at.left, at.bottom, { keys: true, top: at.top })
   }, true)
+}
+
+// What is asked of a Page in a list is done once it is open, and only on the one asked for: it may not have opened, if they went elsewhere.
+export function onPage(root: HTMLElement, own: Pages) {
+  const there = (r: { draft?: string; page?: string }) => { const at = own.at(); return !!at && (r.page ? at.page === r.page : at.id === r.draft) }
+  return {
+    rename: (r: { draft?: string; page?: string }) => void Promise.resolve(openRow(own, r)).then(() => there(r) && root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select()),
+    // The draft opens, and its own Discard draft asks first.
+    discard: (id: string) => void Promise.resolve(own.openDraft(id)).then(() => there({ draft: id }) && root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click()),
+  }
 }

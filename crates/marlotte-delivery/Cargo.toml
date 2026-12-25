@@ -20,6 +20,10 @@ ureq = "3"
 # The zip's sha256 against the manifest, and the signing certificate's SHA-1 against the pin.
 sha2 = "0.10"
 sha1 = "0.10"
+# The Engine's store: a copy taken while it is written has to go through SQLite. Its rows are never written from here.
+rusqlite = { version = "0.32", default-features = false, features = ["bundled"] }
+# Two files or bundles change places in one step, with no moment when neither is there.
+rustix = { version = "1", default-features = false, features = ["std", "fs"] }
 
 [dev-dependencies]
 tempfile = "3"

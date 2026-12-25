@@ -1,0 +1,31 @@
+#!/bin/sh
+# What a commit of main passes before this Mac is offered a build of it: every check `ci` runs, in its order.
+#
+#     scripts/build-checks          run them, stopping at the first that fails
+#     scripts/build-checks --list   print them, one shell command a line
+#
+# desktop/tests/offer-build.cjs fails when ci.yml has a check that is not here.
+# The limits are compared with main as work lands, so here the commit is held to its own. Lizard has to be installed.
+set -eu
+cd "$(dirname "$0")/.."
+list() {
+    cat <<'CHECKS'
+scripts/check-guidance
+scripts/check-engine-deps
+node workspace/tools/ux-contracts.cjs
+python3 -m unittest discover -s scripts/limitslib
+scripts/check-limits --at HEAD --base HEAD
+cargo build --tests
+cargo test
+RUSTFLAGS='--cfg crew_messaging' cargo test --locked --features marlotte-crew-bridge/node -p marlotte-approvals -p marlotte-crew-bridge -p marlotte-cli -p marlotte-engine -p marlotte-engine-api -p marlotte-engine-client -p marlotte-engined
+RUSTFLAGS='--cfg crew_messaging' cargo build --locked -p marlotte-engined && RUSTFLAGS='--cfg crew_messaging' cargo test --locked -p marlotte-approvals -- --ignored --skip compare_engine_messaging_previews
+RUSTFLAGS='--cfg crew_messaging' cargo test --locked -p marlotte-approvals --features owner-desktop
+RUSTFLAGS='--cfg d22_desktop --cfg voyage_offline' cargo test --locked -p marlotte-engine -p marlotte-engine-api
+RUSTFLAGS='--cfg crew_messaging' cargo test --locked -p marlotte-engine --lib --features serde_json/preserve_order -- registry::authority::
+CHECKS
+}
+[ "${1:-}" != --list ] || { list; exit; }
+list | while IFS= read -r check; do
+    echo "build-checks: $check" >&2
+    sh -c "$check" </dev/null
+done

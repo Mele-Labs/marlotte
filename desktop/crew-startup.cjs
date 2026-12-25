@@ -9,7 +9,8 @@ const { verify } = require('./crew-state.cjs')
 const need = (ok, cause) => { if (!ok) throw Error('Crew package unavailable', { cause }) }
 const pin = x => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)
 class EngineUnavailable extends Error {
-  constructor(cause) { super('Crew Engine unavailable', { cause }) }
+  // `slow` when it gave no answer at all, which says nothing against it.
+  constructor(cause, slow = false) { super('Crew Engine unavailable', { cause }); this.slow = slow }
 }
 
 // Never surface paths, native errors or catalogue contents in the sheet.
@@ -49,6 +50,20 @@ function executable(file, expected) {
   } finally { fs.closeSync(fd) }
 }
 
+/** Until the Engine says yes. Only silence, which is `false`, is asked about again, until `patience` is up. Anything else
+ * it says ends it at once. `scope` throws when the answer would be about something else by now. */
+async function answered(ask, scope, patience = 180_000, pause = 500) {
+  for (const since = Date.now(); ; await new Promise(go => setTimeout(go, pause))) {
+    let ready
+    scope()
+    try { ready = await ask() } catch (error) { throw new EngineUnavailable(error) }
+    scope()
+    if (ready === true) return
+    if (ready !== false) throw new EngineUnavailable()
+    if (Date.now() - since >= patience) throw new EngineUnavailable(undefined, true)
+  }
+}
+
 // Called once before the app starts. No digest, path or provider selection
 // comes from renderer IPC, argv or environment variables.
 function handoff({ bridgeDigest, journalDigest, launcherDigest, acquire, offlineReview = false }) {
@@ -83,11 +98,7 @@ function handoff({ bridgeDigest, journalDigest, launcherDigest, acquire, offline
         const { ship, hostDir, worktrees } = journal.crew
         need(native.matches(ship, journal.home, hostDir, journal.repo, worktrees) === true, 'the crew service no longer matches its Ship')
       }
-      scope()
-      let ready
-      try { ready = await native.checkDesktop() } catch (error) { throw new EngineUnavailable(error) }
-      scope()
-      if (ready !== true) throw new EngineUnavailable()
+      await answered(() => native.checkDesktop(), scope)
       checkLaunch()
     }
     return Object.freeze({ native, offlineReview, checkPlan, checkLaunch, checkEngine })
@@ -107,12 +118,8 @@ const requiredMethods = {
   Opening: ['cancel','open'],
   Feed: ['identity','close','next'],
 }
-function checkAddon(addon,dialogue=false) {
-  const methods=dialogue ? {...requiredMethods,
-    NativeCrew:[...requiredMethods.NativeCrew,'ownerDialogue','dialogueRecipient'],
-    NativeDialogue:['roster','open','list','read','postToHolder','watch'],
-    NativeOwnerWatch:['next','close']} : requiredMethods
-  const names = ['takeDesktop', ...Object.keys(methods)]
+function checkAddon(addon) {
+  const names = ['takeDesktop', ...Object.keys(requiredMethods)]
   need(addon && Reflect.ownKeys(addon).length === names.length)
   const own = (obj, key) => Object.getOwnPropertyDescriptor(obj, key)?.value
   for (const name of names) {
@@ -120,7 +127,7 @@ function checkAddon(addon,dialogue=false) {
     need(typeof value === 'function')
     if (name === 'takeDesktop') continue
     const proto = own(value, 'prototype')
-    need(proto && methods[name].every(k => typeof own(proto,k) === 'function'))
+    need(proto && requiredMethods[name].every(k => typeof own(proto,k) === 'function'))
     if (name === 'ExitProbe') need(typeof Object.getOwnPropertyDescriptor(proto,'group')?.get === 'function')
     if (name === 'NativeCrew') {
       // Earlier builds may lack chart and release support. Never expose a
@@ -147,10 +154,10 @@ function offlineBootstrap(pins) {
     fixed[key] = value
   }
   return Object.freeze({ ...fixed, offlineReview: true, acquire() {
-    return take(fixed.bridgeDigest,false)
+    return take(fixed.bridgeDigest)
   } })
 }
-function take(digest,dialogue) {
+function take(digest) {
   need(pin(digest))
   need(process.type === 'browser')
   const root = process.resourcesPath
@@ -159,7 +166,7 @@ function take(digest,dialogue) {
   const addon = require(before.path)
   const after = checkBridge({ root, digest: digest })
   need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]), { before, after })
-  checkAddon(addon,dialogue)
+  checkAddon(addon)
   return addon.takeDesktop()
 }
-module.exports = { takeDialogue:digest=>take(digest,true), handoff, refusal, offlineBootstrap, checkAddon }
+module.exports = { handoff, answered, refusal, offlineBootstrap, checkAddon }

@@ -189,6 +189,9 @@ test('Start claims the role, runs one supervisor on the shared login, and the ow
   const h = host(config(), { pinMessage: async key => key === 'old' ? undefined :
     () => key === 'valid' || ++probes === 1 })
   await until(() => h.view().state === 'ready')
+  // One that would run outside the crew's sandbox, as the copy is made.
+  const hook = join(t.repo, '.git/hooks/post-checkout'), ran = join(t.base, 'hook-ran')
+  fs.writeFileSync(hook, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o700 })
   assert.deepEqual(await h.act({ role: 'first-mate', action: 'start' }), { ok: true })
   const claimCall = calls().find(c => c.argv[1] === 'crew')
   assert.deepEqual(claimCall.argv, ['--json', 'crew', 'claim', '--ship', SHIP, '--role', 'first-mate', '--provider', 'Anthropic', '--harness', 'Claude Code', '--label', 'Marlotte on this Mac'])
@@ -196,13 +199,10 @@ test('Start claims the role, runs one supervisor on the shared login, and the ow
   assert.match(saved.claim, /^cl_/)
   assert.equal(fs.statSync(join(h.cfg.hostDir, 'first-mate.claim.json')).mode & 0o777, 0o600)
   // One supervisor, on the owner's normal login, with the claim's token file.
-  assert.equal(h.made.length, 1)
-  const o = h.made[0]
-  assert.equal(o.login, 'shared')
-  assert.equal(o.profile, undefined)
-  assert.equal(o.role, 'first-mate')
+  const [o, ...more] = h.made
+  assert.deepEqual([more.length, o.login, o.profile, o.role], [0, 'shared', undefined, 'first-mate'])
   assert.equal(o.bindingFile, join(t.home, 'bindings', `${saved.claim}.token`))
-  assert.equal(o.worktree, join(h.cfg.worktrees, 'first-mate'))
+  assert.deepEqual([o.worktree, fs.existsSync(ran)], [join(h.cfg.worktrees, 'first-mate'), false]); fs.rmSync(hook)
   // The role's own worktree, linked to the checkout's crew folder.
   assert.equal(fs.realpathSync(join(o.worktree, '.marlotte', 'crew')), fs.realpathSync(join(t.repo, '.marlotte', 'crew')))
   // Not yet approved: the claim waits on the owner, and the conversation points to Needs you.
@@ -457,16 +457,18 @@ test('a role that fails before it is ready is Didn’t start, and Try again star
 })
 
 test('the package carries every module the crew app requires', () => {
-  const desktop = join(__dirname, '..')
-  const pkg = fs.readFileSync(join(desktop, 'package.mjs'), 'utf8')
+  const desktop = join(__dirname, '..'), pkg = fs.readFileSync(join(desktop, 'package.mjs'), 'utf8')
   // The crew list, and what the journal path emits beside it.
   const list = pkg.match(/for \(const name of (\[[^\]]*'crew-host'[^\]]*\])\) emit/)
   assert.ok(list, 'package.mjs names the crew modules in one list')
   const packed = new Set(JSON.parse(list[1].replace(/'/g, '"')).map(n => n + '.cjs'))
-  for (const name of ['journal.cjs', 'sitting.cjs', 'acceptance.cjs', 'quiz.cjs', 'rulings.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs', 'work.cjs']) {
-    assert.ok(pkg.includes(`emit('${name}'`), name)
+  for (const name of ['after-stop.cjs', 'journal.cjs', 'sitting.cjs', 'voyage-close.cjs', 'acceptance.cjs', 'quiz.cjs', 'moved.cjs', 'rulings.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-lines.cjs', 'playbooks.cjs', 'mission-names.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs', 'work.cjs', 'unkept.cjs', 'work-git.cjs', 'work-share.cjs', 'work-aside.cjs', 'marks.cjs', 'handover.cjs', 'merge.cjs', 'landing.cjs', 'planned.cjs']) {
+    assert.ok(pkg.includes(`emit('${name}', read(desktop + '/${name}'))`), `${name} is packed with its own text`)
+    // They are packed without a crew too, so none may open with a file from the crew list.
+    for (const [, need] of fs.readFileSync(join(desktop, name), 'utf8').matchAll(/^const .*require\('\.\/([\w-]+)\.cjs'\)/gm)) assert.ok(!packed.has(need + '.cjs') || pkg.includes(`emit('${need}.cjs'`), `${name} needs ${need}`)
     packed.add(name)
   }
+  for (const [, id] of pkg.match(/for \(const id of \[('main'[^\]]*)\]\)\n  emit\(id \+ '\.cjs'/)[1].matchAll(/'([\w-]+)'/g)) packed.add(id + '.cjs') // What every window has.
   const seen = new Set(), queue = ['crew-runtime.cjs'] // Where main.cjs starts a crew app.
   while (queue.length) {
     const name = queue.pop()
@@ -486,7 +488,7 @@ test('the package carries every module the crew app requires', () => {
   }
   // Every stage that turns the status on carries its module, and none of them hosts a crew.
   const status = pkg.split(/\} else if /).filter(x => /journal\.statusShip ?= ?/.test(x))
-  assert.equal(status.length, 2)
+  assert.equal(status.length, 1)
   for (const stage of status) assert.ok(stage.includes('assert(!CREW_CLAUDE') && stage.includes("'crew-enrollment-status"))
   for (const name of seen) assert.ok(packed.has(name), `${name} is required by the crew app but not packaged`)
   assert.ok(seen.has('crew-host.cjs') && seen.has('crew-supervisor.cjs') && seen.has('claude-connector.cjs'))

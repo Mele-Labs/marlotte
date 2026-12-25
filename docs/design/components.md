@@ -70,8 +70,11 @@ Small controls and plumbing the components above share. Use these rather than dr
 
 | Component | Status | Owner |
 |---|---|---|
-| Build strip | In progress | Shared Updater Components Job (paused) |
-| Update popover | In progress | Shared Updater Components Job (paused) |
+| Build strip | Built for the desktop app, awaiting UX review | `workspace/browser/updates.ts`, `strip`: the row at the foot of the sidebar. `workspace/tools/update-press.cjs` presses it |
+| Update popover | Built for the desktop app with Build history, awaiting UX review | `workspace/browser/updates.ts`, over the updater's own states |
+| Card, and the sheet it opens in | Built for the desktop app, awaiting UX review | `workspace/components/card.ts`, `cardHTML`: a face and who, a title, a line or two, full-width choices that each say what follows, and plain-word actions. It stands in a page as it is. `workspace/browser/sheet.ts`, `openSheet`, puts one beside its row on the Mac and at the bottom of a phone, with focus, Escape, a press outside and a drag down. Styles in `workspace/blocks/card.css` |
+| Face row | Built for the desktop app, awaiting UX review | `workspace/components/face-row.ts`, `faceRow`: a face, a title that wraps, one quiet line and who at the right on the Mac. The whole row is one press. Next on a Voyage's overview and Follow-ups both use it. Styles in `workspace/blocks/facerow.css` |
+| Step card | Built for the desktop app, awaiting UX review | `workspace/components/now-card.ts`, `stepCard`: who has the step, its title, one line, and a band that says how it stands and what can be pressed. A step at work, on hold, failed, stopped or ready to start has it, and so has a result or a question that waits for the owner. A step that needs the owner is under Needs you and nowhere else on the overview. The next step has it too when nothing else is going on. `mateCard` and `doneCard` are First mate's own: no plan yet, a plan to read, questions to answer, and everything accepted. Styles in `workspace/blocks/nowcard.css` |
 | Shared dropdown (the channel select) | In progress | Shared Updater Components Job (paused) |
 | Preview lifecycle | In progress | Shared Updater Components Job (paused) |
 | Feedback composer | In progress | Shared Updater Components Job (paused) |
@@ -79,7 +82,7 @@ Small controls and plumbing the components above share. Use these rather than dr
 
 The updater components follow [amendment §19 to §21](editorial-restraint-amendment.md#19-application-update-and-preview-experience): Preview build, never Job preview. Their reviewed sketches predate it.
 
-None of these is on a branch yet. Don't build a competing version; ask the owning Job, or the design system owner ([ux-review-workflow.md](ux-review-workflow.md#who-owns-what)).
+The others are not on a branch yet. Don't build a competing version; ask the owning Job, or the design system owner ([ux-review-workflow.md](ux-review-workflow.md#who-owns-what)).
 
 ## Specified, not built
 

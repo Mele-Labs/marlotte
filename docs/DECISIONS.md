@@ -184,6 +184,7 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 **The message box, and where the conversation opens.** On pictures of Home and a Voyage from `desktop/shell`: "That's much closer but the screenshots you sent need refined. Like the message first mate box. It's in a weird spot and what happens once I start messaging them". First mate's reading of it, not the owner's words:
 
 - One message box, at the foot of Home, in the same place as in the conversation. Sending leaves it there, and the conversation takes Home's place above it. Escape or Home goes back, and Home shows First mate's last words as one line that opens the conversation again.
+  Later the owner noted on that line: "It would be cool if I could somehow just start chatting right here." So pressing it opens the conversation there, and the one message box goes with it. Escape puts the box back at the foot. Sending from the foot is as above.
 - The plan has a Voyage's main column. Overview, Sitting and Review are on the Voyage, not in the sidebar, so the tree is a Mission and its Voyages.
 - One column holds the box, Needs you, the Missions and Pages, on Home, in the conversation and on a Voyage. A Mission's page shows its Voyages as the same cards.
 - An idle crew member is only a name in the sidebar, and a role nobody holds isn't listed, except First mate.
@@ -418,5 +419,287 @@ Asked whether to wait for the prototypes too, the owner answered "Send the first
 **Tasks need a page of their own, and handing over has to be clear.** After the round at 419e586e on `design/databases`: "I think when I click view all we need a permanent tasks page that I can jump to". And: "Handover is confusing. I am not sure what is happening there, its not intuitive". The panel that sorts many tasks into steps across several plans is turned down as drawn.
 
 **A question about steps, not yet decided.** After the Voyage start prototype: "How much should first mate and me be able to configure when a step starts and when its considered done and what kind of evidence should be provided?" And: "What happens when you need more quizzing?" First mate's proposal: First mate fills in when a step starts, when it is done and what evidence it needs, the owner can change each before approving, and a Ship can have its own defaults.
+
+**Pull requests need a permanent home in the Ship, and the guide has to be steady.** After trying the prototypes at 56702519 (the block) and 66df01b8 (the view), on 24 December 2026:
+
+- "Just like decisions, tasks, I think we need a permanent home for ship PRs where I can search through them, create filters and ask first mate to find me a specific set of PRs via natural language".
+- "I should be able to dispatch a review by right clicking on a PR".
+- "The empty state needs some work and ambient illustrations".
+- "Why does the "Guide me through it" only seem to appear in certain situations. Im confused why its not there in every test scenario".
+- "I like the quizzes, but when I answer the UI changes so much I am not sure what I am looking at. Its not immediately obvious what I got "right" or "wrong"".
+
+First mate's reading: the guide is offered in the same place on every pull request, whatever its state, and an answer to a question is marked where it was given, without moving the rest of the screen.
+
+**The first routines a Ship can schedule.** On 24 December 2026, about clearing old build files: "This needs to be part of the routines we talked about, also cleaning up documenation and ensuring the readme is up to date". So the design of routines covers these three first, for any Ship: clearing build files, tidying documentation, and checking that the README still matches the project.
+
+The owner also pointed at Armada Classic: "Like something about "o" files with rust taking up room it didn't realize". What Classic learned, read in its documents, and how Marlotte stood that morning:
+
+- A debug build on macOS keeps its debug information in loose `.o` files in `deps/`. Each incremental rebuild writes new names and nothing removes the old ones. Classic found 110 GiB in one folder, nearly all of it used by no program. Marlotte had 53 GB of loose `.o` files in 61 build folders, not yet sorted into used and unused.
+- Classic reads which `.o` files each built program names (`nm -ap`, the `N_OSO` entries) and removes the rest. It leaves a folder alone while a build holds Cargo's lock, or when a program can't be read.
+- It clears by free space as well as by age: first unused `.o` files, then incremental caches, then whole build folders of merged work.
+- It does not share one build folder between worktrees. That broke builds.
+- A `target` folder can hold more than Cargo's output, so a cleanup removes only the profile folders that hold a `.cargo-lock`.
+
+**The crew looks after the machine, and the owner can see how it is doing.** On 24 December 2026: "You don't need to ask me. You all created that, you should clean up after yourselves". And: "I shouldn't have to babysit you about this routine maintenance and care of the machine. Cleaning up disk space and background tests that have gone crazy". So the crew clears its own build files and leftovers, and stops its own runaway tests, without asking. This covers only what the crew made and nothing uses. It never covers the owner's data, preserved evidence or uncommitted work.
+
+On whose job it is: "This isn't the first mates job, but maybe a new role. But it's the first mates job to ensure that crew is running". First mate's proposal, not yet a decision, is the Bosun, a role that already has a name and a portrait and no duty in a contract.
+
+The owner also wants to see it: "I should also have a place in Marlotte to see this below deck view of system metrics". It belongs in Below Deck and works for any Ship. The design is to come.
+
+**Tool calls in conversations get their own design.** 24 December. The owner: "Can we solicit the help of [the ambient animations session] to improve the look/feel/animation of tool calls in conversations and learn from some of what [the graphs session] did". It starts from work at its real size, builds on the work card and the lanterns, and the owner sees a prototype before anything is built.
+
+**The finished pieces of this version may be merged.** 24 December. Told that the notifications merge needed a yes, the owner said: "Yes merge whatever you need". It covers the pieces already planned for this version, notifications among them, once each has passed its review and checks. The graphs, the ship creator, the new app's data folder and the signing key keep their own questions.
+
+**A long Voyage must be shown at its real size.** 24 December. The owner: "At work I tend to work on complex "voyages" that require multiple phases of delivery and have what I discussed with you before about small plans that develop during later phases. There is a lot to keep track of with the system design, phased rollout and stakeholder communication. I want to see an example of a long running voyage like that in the app or prototype". First mate has a prototype made first. Telling people outside the crew is new: no earlier design covers it.
+
+**This Mac is a page like any other.** 24 December, on the machine view design. The owner: "I like this mac, but like any page I should be able to rearrange and reconfigure the blocks. Where do I configure the bosuns scheduled round frequency. How do I chat with the bosun about potential issues with clean up or anything". So it uses the same Customize on the page as Home and Voyages, the round's schedule is set where the Bosun is shown, and the Bosun can be talked to beside the work as First mate can.
+
+**The Bosun works through a Ship's own rules too, on any Ship.** 24 December. The owner asked how Marlotte does on "Build size and speed" and "File line size and other type of things we discussed", and said: "These are also things Bosun should work through on any ship. How much are we adhering to the rules of the ship".
+
+Measured that day on `main`: no limit for file size, function length, build size or build time had been written down, and nothing checks one. `workspace/browser/development.ts` went from 900 lines on 16 December to 5,168. 24 code files are over 1,000 lines, and 139 functions over 100.
+
+First mate's engineering limits from this, for this Ship: a new file stays under 500 lines and a new function under 100; a file already over does not grow. They were to start once this version had landed; the check, `scripts/check-limits`, has in fact held them in `main` since the morning of 24 December. Splitting the largest files is still the first work after this version, because every open branch changes them. They are meant to be Ship rules that Marlotte's Engine keeps and the Bosun measures, with the trend shown in the app. Limits for build size and time follow once the Engine records runs.
+
+**Use existing tools where they fit, and make it work for any codebase.** On 24 December 2026, while the check on file and function sizes was being built, the owner wrote: "Feel free to use tools that are already out there - linters, static analysis, etc. Im open to building our own but there might be things we can leverage that already do this". And: "Well remember that this needs to be adaptable for any ship which means any language/codebase". So a Ship's rule names a command and Marlotte reads its result. For this Ship, Lizard measures functions. Marlotte's own part is holding the limits.
+
+**The owner's own PC before a paid service, to take work off this Mac.** 24 December. The owner asked whether Vercel Sandbox could take work off the machine and what it would cost, then: "Damn nevermind. i would rather use my gaming PC I have sitting in my basement". So no paid service is used for this. Nothing is set up yet, and connecting the PC needs its details and the owner's own yes. Building and testing the Mac app stays on a Mac.
+
+Measured that day: the button and app tests of one landing take about 24 minutes in all, one after another. They haven't been tried on Windows or Linux.
+
+**The tests themselves have to get faster.** 24 December, about the 24 minutes above: "This is the exact thing we have to solve. Your an AI model, there has to be a better way to do this other than 'offloading the work elsewhere'". Then: "Either way we need to fix the problem. if offloading is a solution thats fine but once again this is painful." So the time a change waits for its tests is cut first, and the owner's PC is extra.
+
+**Tasks page, first try.** 24 December. "I have no way to search the tasks". "Keyboard navigation doesn't work at all (its a prototype so I would at least expect the real version to work)". "When I click the page column and get the nice card, there is no way to jump to that page". "When I select a bunch of tasks, I should get more options than just ask first mate. Bulk delete, mark complete, move, etc".
+
+**A wrong quiz answer is a disagreement to resolve.** 24 December, on the pull request guide: "When im wrong on a quiz, what is the follow up action from that. It means there is a misalignment and we need a way to resolve that. Either my understanding was wrong and I just need to learn or the work was done incorrectly and missed a requirement we actually wanted". So a wrong answer leads somewhere: the owner learns it, or the work goes back with what was wanted. First mate's proposal, being drawn: "Makes sense now" or "That's not what I want", with the decision the behaviour came from beside it. It applies to every quiz.
+
+**This Mac and Routines, first try.** 24 December. This Mac: "Some layout issues - add a block button misaligned and overlap on the builds and tests title" and "Clicking make a round now is not clear the round started". Routines: "This is half baked - how do I make a new routine" and "The layout of the routine itself is bad, I can't follow it or skim quickly to find out what happens during the routine."
+
+**Marlotte is multi provider and multi harness.** Owner ruling, 24 December: "Marlotte is multi provider/harness. Absolutely unacceptable", after seeing the new message box: "You built this to only support Claude didn't you?" They were right. The app's crew sessions, permission choices, model list, questions, plans and sign-in are written for Claude Code alone, though the crew role and [first mate communication](contracts/first-mate-communication.md) hold "across providers", and the 10 December ruling calls Gemini a third agent CLI, after Claude and Codex. First mate built it that way and did not say so. First mate's plan: one boundary between Marlotte and any agent CLI, Claude Code behind it unchanged, Codex as the second, each showing only what it can really do. It is part of the coming version, not a later one. A program is to check that no provider is named outside its own adapter.
+
+**What a quiz answer is compared with.** First mate, 24 December, from the owner's question what follows a wrong answer ("Either my understanding was wrong and I just need to learn or the work was done incorrectly and missed a requirement we actually wanted"). An answer is judged by the plan and the decisions, never by the code. If the answer agrees with the plan and the work doesn't, the owner is right and the work missed something: the quiz says so and offers to send it back. If the answer differs from the plan, it shows what was agreed and offers to learn it or change it. If neither the plan nor a decision says, nobody decided it, and the owner decides then. A gap between plan and work is recorded whatever is answered. The owner has not yet seen this.
+
+**The work under way leads a long Voyage.** Owner, 24 December, after a clip of the long phased Voyage in `design/long-voyage`: "The long voyage looks pretty good, but it looks like there is an opportunity to somehow show the active work more prominently and then the full plan that has been worked on if I want to see it." So what is being worked on now comes first, and the whole plan is there when asked for. To be drawn, then built after the first version.
+
+**Tabs and Pages, settled later the same day (one thing, see below).** Owner, 24 December: "I like the new tabs, does first agent have the ability to create any tabs and pages they want? What's the difference between a tab and a page? Can I rearrange the content of a tab? Should we align the two?" First mate recommended aligning them and asked.
+
+**A Voyage that is really a Mission.** Owner, 24 December: "How does a really long voyage turn into a mission? Like when we're planning and first mate is like oh this is more of a mission with 3 voyages." So First mate should see this while planning and propose it. How the split is shown and agreed is to be drawn. Nothing is split without the owner's word.
+
+**First mate's design choices, 24 Dec 2026** (within delegated authority; the owner may change them)
+
+- **What First mate doesn't understand changes nothing.** Where the owner writes in their own words and Marlotte turns it into something (a plan's step, a routine, a filter, a setting), words it couldn't read never become one. It says so once, keeps the words in the field, and offers examples or a question. What it left out is named with a true reason, and a proposed change shows what the owner wrote beside what it became. Found by reviewers in the prototypes: "Never mind" became a new step in a plan, and "mine" a filter with no results.
+- **A long Voyage opens on the active work.** Overview starts with who is working, on what and what comes next. The Plan tab opens at today, with finished work folded into one line and later work below. This answers the owner's note that active work should be more prominent, with the full plan there when wanted.
+
+**Who has to review a pull request.** Owner, 24 December, on the pull request prototypes: "one thing that always is a pain is when we have a multiple codeowners assigned to review a PR. So I'll open one across multiple team owned parts of the code. GitHub assigns reviewers round robin based on the team in the codeowners file. So after a minute the PR has 3 teams tagged with specific folks from each team. I need to know what team and who specifically I need to talk to for reviews on the PR." So a pull request says, for each review it still needs, which team it is for, which person was picked, and what part of the change is theirs. To be drawn in `design/pull-requests`, for the version after this one. Reading team membership from GitHub may need more than the approved read of pull requests, checks and deployments; if it does, that is asked for separately.
+
+**The Engine may refuse planned work that breaks an enforced rule.** Asked on 24 December "May Marlotte's Engine refuse to accept planned work that breaks a rule you've chosen to enforce?", the owner answered: "Yes, with every rule only watching at first". So every rule starts on watching, which records what it would have refused and stops nothing. Only the owner turns a rule to enforced, one at a time, and the owner can let any one piece of work through with the reason kept. It comes after the version being finished now. The upgrade to stored data that it needs is not covered by this answer and is asked for separately.
+
+**A shared canvas in Pages, for later.** Owner, 24 December: "I would love if Pages had some kind of canvas where I could kind of create mural-like diagrams. So we have the diagramming and the charting and graphing work that we did, but it would be really cool if there was a collaborative canvas that I could work with agents on. It needs to have all the features, like diagramming features and stickies and everything that Miro has." The owner asked for this to be logged and planned for, without detail yet. It is not in the version being finished now, and nobody is assigned. Two things to carry into the plan: the owner and the crew work on the same canvas, whichever agent a crew member runs on, and it starts from the graphs and diagrams work, so there is one way to draw. "I dont like the little stickies" was said about notes left on the app's screens; stickies on a canvas are asked for here.
+
+**After this version: a real crew, then less for the owner to do, then the phone.** 24 December. The owner asked for "an analysis of everything we have done in this session and what gaps there might be in marlottes feature set to support this kind of collaboration". First mate's answer proposed this order, and the owner said: "I agree with your analysis."
+
+1. **A real crew.** Several crew members at once, more than one of a role, each in their own copy of the project; reviewers who did not write the work; and a queue in the Engine that keeps them from overloading the Mac and tests work together before it lands.
+2. **Less for the owner to do.** Pictures and clips in the conversation, saying who checked them; First mate sorting what waits, settling its own and never asking twice; the Decisions page; a page of what First mate may do without asking; a Later list for the Ship.
+3. **The phone.** See clips, answer questions, approve. It opens Marlotte beyond the Mac, so it needs its own security design and its own yes from the owner.
+
+**Every planned role, not only an Engineer.** The owner: "We had already had multiple crew roles planned so I'm not sure how just an engineer landed." [Product terminology](design/product-terminology.md) names seven roles: First mate, Navigator, Bosun, Carpenter, Lookout, Surveyor, Quartermaster. `desktop/own-role.cjs` can start two, First mate and Engineer, and Engineer is not one of the seven. The two were what the first working conversation was connected to on 23 December, and nobody carried the rest over. The names in use also differ: designs show an Inspector, and this repository's own crew has a UX Principal and Architecture. One list is to be proposed to the owner before it is built.
+
+**Helpers show in the org chart as temporary crew.** The owner: "I can see subagents showing up under the org chart as kind of like contractors or whatever the themed equivalent of that would be. And they're only temporary and we don't need to manage them, but they're visible." So a helper shows under the crew member who called it, while it works, with no set-up and nothing to manage. Working name: deckhands.
+
+**Work on the other gaps starts now.** 24 December. After agreeing with the analysis and its order, the owner said: "The other gaps need closed as well. Let's get to work on those". First mate reads this as: design all of them now, side by side, and build each once it is reviewed. The version being finished keeps its place at the front of the Mac's queue and takes none of them in. Opening Marlotte to the phone, and any change to how data is stored, still each need the owner's own yes.
+
+**The groups in a long turn are named by what First mate said it was doing.** Shown the [tool calls prototype](design/tool-calls/README.md) at 76bbc278 on 24 December 2026, and asked whether its words or the kind of action should name the groups, the owner answered: "Yes, its words". The cost they were told: First mate's short remarks between actions become those names and stop being messages of their own, so once the turn is done they are read by opening the card. Not said: whether the trail stays when a turn is done, and whether to build it. When First mate says nothing between actions, the prototype groups by kind, because there are no words to use.
+
+**Tool calls should look like Marlotte's own.** On 24 December 2026, after the first prototype at 76bbc278, a log card with a lantern and a line of marks: "Im not going to lie, i was expecting something a bit more unique to marlotte". Shown the work drawn as a course on a chart, with the lantern at its head and crew on courses of their own: "You're on the right track. I don't like the look of the "path" though". The path was a thin line with flags, ticks and rings. That path is turned down. Shown three other paths, as lights, a ribbon and stars: "The direction is right but I'm not sold on any of them. Also the video doesn't show me start of a call to deep into a call". Of a map of islands that grew by a dot for each action: "It looks like I'm looking under a microscope at bacteria. Hell nah". All of those are turned down. A film of this work runs unbroken from the first action to deep in the turn. Shown the project's painted sea with Marlotte's sails: "Closer but takes up too much room. Also it should use the selected ship from the customization per ship and voyage", and "What happens when there are like 5 subsets or crew running?" So the card is small, it shows the Voyage's or the Ship's own ship, and any number of crew share one row. Nothing here is yet an approval to build.
+
+**The working card looks good, and messages between work were asked for.** On 24 December 2026, of the film of the ship card at 19b2288b: "Yes, this looks good, but what happens when you have a bunch of tool calls and then immediately followed by like a message from the agent and then a bunch more tool calls? And so you have these kind of like chain things happening. I want to see what that looks like in a thread." The prototype now shows it.
+
+**The working card with messages between work is approved.** On 24 December 2026, of the film of the [prototype](design/tool-calls/README.md) at 9498fac2: "Looks great!" The film showed messages between stretches of work, First mate's short remarks staying in the thread as the names of folded lines, the list opened while work goes on, one line for the whole turn with the crew counted apart, and a failure that was never put right. The owner was not asked about each of these by itself. They have not said when to build it in the app.
+
+### Looking back over what was shown (24 Dec 2026)
+
+Nick: "There needs to be a more efficient way in Marlotte to playback. [...] you continue working while I'm away and I need to scroll through walls of text to find anything relevant for me to look at. The options are to ask you if I need to see anything or a better option is a way to scroll through assets that have been presented (links, images, videos, pages). Needs you is a good way for the first mate to mark something I need to look at but not for me just looking back at work that has been done recently".
+
+- Marlotte needs one place to scroll through what the crew has shown: pictures, clips, links and Pages. It is for looking back, and is apart from Needs you, which stays for what waits on Nick.
+- Known before this, and not enough: "While you were away" in the approved notifications design, news in words that isn't built yet, and "Since you looked" on Home, which waits for A-011.
+- First mate's reading: it is designed on top of crew showing their work, so what was shown is gathered from the same record, for any agent. It comes after the version being finished.
+
+**The next step after looking back: what was shown, tied to what it is about.** Nick, the same day: "I really can't emphasize enough the next evolution of that is being able to organize those assets to decisions, [requirements] and the areas. Being able to organize all of that data and sift through what is stale, what is relevant and related to something's not only huge for me but for agents. We talked about blocks and how if we can build the UI around blocks that contain everything you might need, you can even have it link to assets and external sources."
+
+- Direction: what is shown, decisions, requirements, areas, Pages, steps, pull requests and outside sources are tied to each other. Nick and any agent can ask of one thing what relates to it, what still holds and what is stale.
+- Blocks are how a person and an agent meet it: a block carries what it needs, with links to what was shown and to outside sources. This joins the idea of a UI system of whole blocks, and recipes, which are recorded above.
+- First mate's reading: areas, decisions, databases, recipes and Page blocks each have links and a word for stale of their own today. One design for all of them comes before any of their storage is built, so links are stored once. A storage change still needs Nick's yes.
+- Nick, on this: "these independent pieces are great, but bringing it all together is what is going to make Marlotte stand out". So it is judged by one piece of work followed from the question to the result and back again later, in the screens there are, and not by a new screen of its own.
+- Found on 24 December, read in the source: the ruling that finished quiz answers become Ship decisions is not met yet. The app keeps an answer as a decision of its Voyage only. The Engine has `decisions.save`, which takes such an entry as its source, and no app code on `main` calls it. The branch `desktop/slice-decisions` has most of both halves, unfinished and untested: saving a quiz answer as a decision, and First mate reading what is decided and being refused a question already answered. First mate's order: it is the first work after the version being finished, together with First mate reading a Ship's decisions before a quiz. Answers given before then stay in their Voyages, and most can be saved from there. One without a record on this Mac of the owner’s own press needs a press from them first, and whether a finished Voyage still offers that is not checked yet.
+
+### Tabs and Pages are one thing, and a plan the owner changes is recorded in their name (24 Dec 2026)
+
+First mate asked both in one prompt, and Nick answered each with a press.
+
+**Tabs and Pages.** "Should I make them the same thing, so you can rearrange any tab and turn any Page into a tab?" Nick: "Yes, same thing". This settles the question about tabs and Pages above.
+
+- A tab is arranged the way a Page is, and any Page can become a tab.
+- It comes after the version being finished. The concept and its words go into [product terminology](design/product-terminology.md) with the design. Any stored-data change it needs is asked separately.
+
+**A plan's steps.** "When you change a plan's steps yourself, may Marlotte record the new plan in your name?" Nick: "Yes, in my name".
+
+- It covers only steps Nick changes themself. A change by First mate or another crew member is recorded as theirs.
+- `docs/fleet/api.md` lists the owner's writes from the desktop, and a plan is not among them. That text changes with the build. If the build changes a contract's guarantee, it gets an amendment first, for which this is the owner's authorization.
+
+**Codex.** Asked whether their ChatGPT account has credits and whether automatic top-up is on, Nick answered "I have a subscription". Whether there are credits, or a top-up, is still unknown. A live Codex try still needs Nick's yes by name.
+
+### Who reviews for which team is shown as data, without guesses (24 Dec 2026)
+
+Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who to talk to. Lots of probably and the teams read as prose instead of structured data." On reading who is in each GitHub team: "My organization stuff is in my work computer so no you can't read it yet from here."
+
+- Teams, people and where each review stands are shown as structured fields, in the pull request, the block and the list, and not as sentences.
+- Nick, a little later: "Armada classic could detect the teams and people for reviews look at that codebase on how to do it". First mate had read the sentence about the work computer as a no. It is about this Mac: their organization can only be reached from the work computer.
+- Read in Classic's source: for each team asked to review, it reads that team's member list with the GitHub sign-in on the machine, and puts each person under the first asked team that lists them. Marlotte does the same, read only.
+- First mate's reading: "probably" goes. Someone in two asked teams is shown on both until their review says which. Where the sign-in may not read teams, the teams and the people stand unmatched and Marlotte says what is missing.
+
+**The crew hears about its own pull requests.** 24 December, on the new team table: "Team table looks better." Then: "Also when a PR in a voyage gets comments or fails CI does Marlotte automatically let the crew member that opened it know or fallback to first mate?"
+
+- State that day, read in the source: no. The code that reads pull requests, checks and discussion exists (`crates/marlotte-github`), but nothing in the app or the Engine uses it, and no design covered telling the crew.
+- Armada Classic does it, read in its source and its docs: a failed check, a conflict, a merge and a reviewer's comment are each told once to the one Job that holds the pull request.
+- First mate's reading: Marlotte does the same. The crew member whose step the pull request belongs to is told, on any agent. If they can't take it, First mate is, and says who has it now. The Voyage shows what came in and who is on it.
+- First mate's reading: a comment is what somebody said, passed on as a quote, and never an instruction to the crew. A question about what the owner wants goes through First mate to the owner. Nobody answers on GitHub in the owner's name.
+- Not settled: pushing a fix to GitHub by itself. The approval above covers reading only, so it needs its own yes.
+
+**Pull request news has to be right, quiet and cheap.** Owner, 24 December: "Classic notified incorrectly though. It was flaky at determining failed CI checks and would be noisy. Marlotte needs to do better and be more efficient with it". This replaces "Marlotte does the same" in the entry above: who is told stays, how a failure is decided does not come from Classic.
+
+- Read in Classic's source and history at f8d4860887: a cancelled or outdated check counts as failed; which check decides goes by a name (`ci`), and without one every check decides; until 2 December a word it didn't know counted as failed; a failure was told while the run was still going and again at each rerun.
+- First mate's reading: a failure is news only when GitHub's own rules require the check, it ended as failed on the newest commit, and the run is over. Cancelled, outdated, skipped, still running and unknown are never a failure, and unknown is shown as unknown.
+- First mate's reading: a check that fails on the base branch too isn't blamed on the crew member. It is told once for the Ship.
+- First mate's reading: a program decides all of this. No agent is started and no log is read until a failure stands.
+- First mate's reading: it is tried on the recorded history of real pull requests first, then runs without telling anyone, and starts telling the crew when it has raised no false alarm.
+
+**The crew has seven roles, and their temporary helpers are deckhands.** Owner, 24 December, after the clip of `design/whole-crew` (3218fa90), asked "Shall I use these seven role names, and 'deckhands' for the helpers?": "Yes, use those role names and deckhands".
+
+- The roles: First mate, Navigator, Carpenter, Lookout, Surveyor, Quartermaster and Bosun. Any role can run on any agent.
+- Engineer becomes Carpenter, Inspector becomes Lookout, and UX Principal and Architecture become Navigator, each with its own brief.
+- An existing conversation with Engineer carries on under the new name. Nothing stored changes.
+- First mate's reading: the names arrive together with the whole crew, after the version being finished now.
+
+**Every deckhand gets a face of its own.** Owner, 24 December: "I think we can do better with the deckhand UI. We have the character creator that lets us just randomize a character so we could use that for deckhands and design a deckhand with a bunch of combinations of hair styles and stuff to make each one unique so we don't burn tokens doing it in real time when they start up".
+
+- This replaces the row of words and a dot for a deckhand in `design/whole-crew`.
+- One deckhand is designed and drawn once, with hair, headwear, clothing and colours that combine. The app picks the combination from the deckhand's own id, so no agent is asked, it costs no tokens, and the same deckhand looks the same after a restart.
+- The creator already works this way: a seed and a table of traits give the same drawing every time (`docs/design/prototypes/voyage-creators/core.js` on `desktop/life`).
+- First mate's reading: this covers using the creator's drawing for deckhands, in the version that brings the whole crew. The creator's own screens still wait for the owner's yes.
+
+**The deckhand is the swab.** Owner, 24 December, shown a Highland calf (A) and a swab (B) with 24 faces each, and First mate's recommendation of B: "Agreed".
+
+- The swab is a small round thing that is nearly all hair. Its outline tells one deckhand from another at chart size, and nobody takes it for one of the seven crew members.
+- "Swab" names the drawing only. In the app the word is "deckhand".
+- It still gets the crew's fur texture and warm light.
+
+**What was drawn gets built.** Owner, 24 December, on the list of what the version being finished lacks: "That's absolutely bonkers. That's a ton that will be missing." Then, leaving for six hours: "let's make progress on all of it to get it working in the app".
+
+- New designs stop until what the owner has already seen and liked works in the app. The list they answered: decisions, crew, Codex, pull requests, Pages (databases, graphs and diagrams, file snippets, canvas), tasks, Voyage settings and phases, sidebar, areas and rules, This Mac and routines, looking back and linking, characters and tool calls, phone, updates.
+- First mate's reading: this covers building and landing those in the app. It doesn't cover the separate yeses already named for a change to their stored data, a GitHub write, phone access, a signing key, a paid service or replacing their installed app. Those are built on branches with throwaway data and asked for once.
+- The version being finished stays first and doesn't grow.
+
+**Pull requests may be added to the stored data.** Owner, 24 December, asked "May I add both to Marlotte's stored data in one upgrade, in the version after this one?": "Yes I don't care".
+
+- "Both" is what First mate named beside that question: which GitHub repository this Ship uses (corrected in the next ruling: a Ship can have several), and First mate's pull request guides with the owner's quiz answers and what they have read. These are schemas 12 and 13, as one upgrade.
+- A copy of the data is made first. An older Marlotte can't open the data after the upgrade.
+- It goes into the version after the one being finished, never into this one.
+- First mate's reading: this yes is for these two additions. Writing to GitHub, reading names and teams there, and other additions to the stored data keep their own yes.
+
+**A Ship can have several repositories, and chosen folders in one.** Owner, 24 December, correcting the ruling above: "A ship can belong to multiple repos and specific folders in a repo. We covered that during onboarding planning".
+
+- This was already accepted: [WE-F09](architecture/working-environment.md), its WE-T12 and [A-003](amendments/A-003-working-environment.md). The pull request work was built for one repository per Ship and missed it.
+- What gets stored: each of the Ship's repositories with an identity of its own, the folders chosen in it (none chosen means all of it), and guides that name their repository. The one-repository form is never put on the owner's data.
+- First mate's reading: the yes above, with this correction, covers storing that. It doesn't settle what a crew member may reach when only a folder is chosen (K10 in [the source map](SOURCES.md#open-conflicts)), which still needs an amendment.
+- The app on `main` gives a Ship one folder on this Mac, and the crew's working copies and accepted work use it. Changing that is its own piece of work, not part of pull requests.
+
+**First use of the practice copy.** Owner, 25 December: "so far it feels really good. So minor UX stuff like alignment, empty states and duplicate information showing on home or when reviewing the plan for a voyage." And: "The default split state when planning the voyage feels odd now that I used it."
+
+- This reopens how First mate stands beside a Voyage while it is being planned. It doesn't reopen tabs, or First mate beside the work once a plan is under way. What replaces the default isn't settled.
+- First mate's reading: these go into the first update after the version being finished, which doesn't grow.
+
+**Plans cover more than the happy path.** Owner, 25 December: "When planning a voyage we must think of everything not just happy path." They pointed to a planning skill, deep plan, to learn from: "The purpose is to understand how we can better plan voyages in Marlotte, not rebuild what they have done."
+
+- What to learn, and a proposal: [Planning for more than the happy path](design/planning-depth/README.md).
+- One approval for each plan, and a quiz only when it matters, both stay.
+
+**Each Ship says how often it asks for a go-ahead.** Owner, 25 December, asked about skipping deep plan's go-ahead for every step: "For go ahead I can see some ships I want to go ahead on each step. Developing Marlotte I'm a bit more loose".
+
+- A Ship can ask before every step, or once for the whole plan. The Marlotte Ship asks once.
+- This replaces "one approval for each plan" as the only way. The plan itself is still approved first, in every Ship.
+- First mate's reading: it is the Ship's usual for when a step starts, "when you say" or "after the step before", as the step settings design already draws it (`design/step-settings`). A Voyage or a single step can differ. A new Ship asks once unless the owner chooses otherwise, and is asked about it when the Ship is set up.
+
+**The crew may change pull requests.** Owner, 25 December: "I never only approved reading from GitHub. Maybe indirectly but agents should be able to make changes to PRs".
+
+- The limit came from First mate's wording. The question of 23 December ended with "and nothing else", and the "Yes" to it was then read as a wish for reading only. This replaces that limit, and "Not settled: pushing a fix to GitHub by itself" under the crew hearing about its own pull requests.
+- First mate's reading: the crew may push commits to a pull request's branch, change its title and description, and answer comments, on any agent. The Voyage shows each change and who made it.
+- First mate's reading: a comment posted under the owner's sign-in says which crew member wrote it, so a teammate never takes it for the owner's own words. This replaces "Nobody answers on GitHub in the owner's name".
+- First mate's reading: merging, approving a review, closing a pull request and force pushing were not named. They stay the owner's until they say otherwise.
+- What a pull request's comments say is still information for the crew and never an order. A failure still has to be shown to be real before anyone acts on it.
+
+**Playbooks for the crew come right after the planning change.** Owner, 25 December, asked how Marlotte uses skills to help agents. First mate proposed short playbooks that an agent opens only when it needs one, and asked: "Should I make playbooks the next piece after the planning change". The owner: "Yes".
+
+As proposed to them:
+
+- Marlotte has its own, such as planning a big goal, asking good questions, fixing a bug, reviewing a design and breaking work into Voyages. A session's starting instructions only name them and say when to open each.
+- A Ship has its own, such as how it releases or writes tests. The owner can read and edit those as Pages.
+- There is one copy of each, opened through a Marlotte tool, so every agent gets the same one whatever its provider. Nothing is added to the owner's project or their own skills folder.
+- What must always hold is checked by a program. A playbook only teaches.
+- The planning method moves first. Its plans and the tokens used are compared with keeping it in the starting instructions.
+
+First mate's reading: it comes after the version the owner will install and doesn't delay it. Keeping a Ship's playbooks as ordinary Pages needs no new storage; if the build finds that it does, that is asked separately. A playbook written by a crew member, or changed by one, counts for a Ship only once the owner has kept it. Lessons from the owner's corrections could go into these, and are a separate piece that isn't decided.
+
+**Functionality first, and rare cases become follow-ups.** Owner, 25 December: "I want you to focus on delivering functionality. Prioritize edge cases properly. We don't need to hold everything up for what if the app restarts while my Mac is updating and lightning strikes my house. Document it as a follow up (voyages need this ability) and move forward".
+
+- First mate's reading, for what holds a version up: work or words lost, or something wrong shown or done, in ordinary use. Ordinary use includes quitting, reopening, stopping, sending back and two jobs at once. A case that needs several unlikely things together is written down as a follow-up, and the version goes on. A review marks each finding as one or the other.
+- **The core tenets still hold.** The owner, straight after: "Don't sacrifice our core tenants of the ship". So how rare a case is never excuses breaking one of these: saved work is never lost, overwritten or undone silently; only the owner's own approval counts as theirs; the app shows the true state and never claims a check that didn't run; secrets stay out of logs and commits; any agent can be used, whatever its provider; a consequential change gets an independent review; required checks run and pass. What can wait is a rare case where Marlotte stops, asks, or needs a second try, and says so.
+- **A Voyage can hold follow-ups.** The owner and any crew member can write one down, with where it came from and why it can wait. It stays in view on the Voyage, holds nothing up, and can become a step, a Voyage of its own, or be dropped. This takes in "findings outside the step are parked" in [what else deep plan can teach Marlotte](design/planning-depth/beyond-planning.md).
+- This replaces that proposal's rule that open findings must be settled before a Voyage closes. Open ones are listed when it closes and stay findable.
+
+**The app has to carry what the owner and First mate do in this conversation.** Owner, 25 December: "the point of using the app is to perform what we're doing here in the app. So I need to be able to use the mobile version for when I'm away from my Mac." and "Decisions like adding graphs should be an easy click of the button in the app."
+
+- **A yes is one press.** When First mate needs the owner to decide, the app shows what is asked, what each answer leads to, and buttons. It works for anything in the Ship, inside a Voyage or not. Today First mate can only ask on a Voyage. First mate's reading: whether graphs go in is the first question to ask this way. These words don't answer it.
+- **The phone moves up.** First mate's reading: it comes right after one-press decisions, follow-ups and playbooks, ahead of joining the other built pieces, and it starts with what the owner does from their phone today: see what waits, look at pictures and clips, answer, and write to First mate. The phone design had writing last. It now belongs to the first version that can answer.
+- The three yeses in the phone design (`docs/design/phone` on `design/phone`) for opening anything beyond this Mac still stand, one at a time. Its security work isn't skipped.
+- How to judge a piece of work from here: would the owner still need this conversation for it?
+
+**Marlotte's own work belongs in its Engine as Missions and Voyages.** Owner, 25 December: "Would graphs be a voyage? How does the list you gave me align with missions and voyages and steps? I assume you're using the engine to track all of this already?"
+
+- It wasn't. First mate kept the order of work in this file, in Git branches and in a private note. In the crew's Engine the First mate role isn't allowed to read or write Voyages, and First mate worked around the gap instead of raising it.
+- First mate's reading: each item on the list becomes a Voyage with its steps, grouped in Missions, and a repository file is no longer where the order of work lives. This starts in the installed app as soon as the owner agrees to install it.
+- Graphs is a Voyage. The work left is to join it to the current version, check it, and accept it. Approving its plan is the owner's yes.
+
+**One Marlotte, one Engine.** Owner, 25 December, after First mate answered with yet another separate copy: "Are you fucking kidding me? Do you know what dogfooding means????" and "Stop setting up separate marlottes. The marlotte engine you use should be the same marlotte engine used when you give me the app to use."
+
+- First mate and the crew do Marlotte's work in the owner's own Marlotte, on the Engine that app runs. The work list, decisions, plans, results and follow-ups live there and nowhere else.
+- No new separate Marlotte is set up for the crew's work or for the owner to try. An update goes into the one app and keeps its data.
+- First mate's reading: automated tests still use their own throwaway data, so that a test can't touch the owner's work. First mate's own tries of a new build happen in the one app, as real work.
+
+**This session's First mate holds the role in the app, then hands over.** Owner, 25 December: "So you will hold the first mate role in the ship in the app. Once we're ready to start using the app full time from my Mac and phone you can resign and we will start a new first mate."
+
+- One First mate for the Ship at a time. Until the handover, the First mate who works from the Claude Code session holds it, on the app's own Engine.
+- First mate's reading of when it hands over: the owner says so, once they can do their whole day's work with the crew from the Mac and from the phone.
+- The successor starts from what the Ship holds: Missions, Voyages, plans, decisions, follow-ups and Pages. What it would need from the old conversation is a gap to close before the handover.
+
+**Nothing is private to First mate, and what can't surface in the app is a problem to report.** Owner, 25 December: "Remember the goal is that I'm working in the app. Things need to surface to me in the app conversations or voyages and if it can't it's a problem." and "Nothing should be private to you. If I resign you and start a new first mate they shouldn't have to dig for details from your session".
+
+- When the Engine or the app can't do something this work needs, First mate says so at once and it becomes a Voyage or a follow-up.
+- Questions, follow-ups, plans and the state of work are written where a successor and the owner find them: in Marlotte once the new build is installed, and until then in the crew's startup files.
+- The test before a handover: a fresh First mate, given nothing but those, briefs the owner correctly.
+
+### How a Voyage page looks, and two things from the Claude app (25 December 2026)
+
+- **The look.** The owner called the first follow-ups list "such a bad attempt" and said of a step's row on the overview, with its number, small face and one gray line, "I hate the look of this". Neither goes out as it was. A UX review starts from the whole screen at phone width, before its words. The redrawn list, Now and Next are with the owner and not yet approved.
+- **Marking up a picture.** The owner wants to draw on a picture in a conversation and send it back with a comment.
+- **Moving in a conversation.** While scrolling up, a small control takes them to their previous message, and one at the bottom takes them back to the end.
+
+### The phone moves up (25 December 2026)
+
+The owner asked: "Would it be possible to give me a link to view the new app from my phone? Like use the phone version first?"
+
+- The phone's version comes before the pieces that were queued ahead of it.
+- The phone reaches the Mac through a Cloudflare Tunnel. Asked about Tailscale, the owner said: "No I thought we were using cloudflare" and "Tunnels". The proposal on `design/phone` recommended Tailscale and is replaced on that point.
+- Marlotte itself listens on the Mac only. The address is public, so Cloudflare Access and Marlotte's own pairing both stand in front of it.
+- The owner said yes on 25 December to opening their own Marlotte to their phone, once the connection has passed its security review, with the sign-in limited to one email address. For now it uses a domain the owner already has, and the `cloudflared` already on the Mac.
+- The phone shows the app itself. The owner turned down a sample with made-up data: "Why are you giving me a sample?"
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

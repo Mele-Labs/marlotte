@@ -60,7 +60,7 @@ Apply [Everything is a setting](DECISIONS.md#everything-is-a-setting) as each fe
 | Rust | 1.98.1, installed with Homebrew, no rustup | Verified |
 | Rust | 1.90, the `rust-version` every crate declares | Unverified. No build has used 1.90 |
 | Xcode | Command Line Tools only. Full Xcode isn't needed, because gpui compiles its shaders at run time (`crates/marlotte/Cargo.toml`) | Verified |
-| `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance` and `scripts/check-engine-deps` | Verified with 3.14 |
+| `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance`, `scripts/check-engine-deps` and `scripts/check-limits` | Verified with 3.14 |
 | Network | The first build downloads crates from crates.io | Verified |
 
 ### Linux
@@ -92,21 +92,11 @@ scripts/heavy cargo test     # Verified
 
 `scripts/heavy` runs one heavy command at a time across every worktree of this repository on one machine. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` unless they are already set, and waits for a lock in the shared git directory for up to `HEAVY_WAIT` seconds (default 3600). It is advisory: a command started without it isn't stopped. In CI it runs the command at once. On macOS it uses `/usr/bin/lockf`. Elsewhere it uses `flock` from util-linux (Verified on Linux: contention message, timeout exit 1, free acquisition). It coordinates one machine only, never several.
 
-#### Local crew feedback times
+A walk of the app isn't heavy, because it mostly waits. `scripts/lane build` takes the heavy turn for the build alone, and `scripts/lane walk` runs the walk beside other work. While memory isn't short, one walk may always run, and another starts when two cores are free. [check-conversation](../scripts/check-conversation) shows how: in the build's turn it copies what it built, the app's source and the tests, and it walks those copies. Start such a check by itself, without `scripts/heavy` in front. The checks that run what is in `target/` itself still need `scripts/heavy` in front, for the whole of their run.
 
-On the development Mac, run [check-crew-speed](../scripts/check-crew-speed) with one of these arguments. Choose the smallest relevant check while editing. Run the applicable wider suites before handback. These local checks supplement the release requirements. Each returns nonzero for test failures or a missed time budget.
+`scripts/shared-build <base> <ship> <target folder> <new folder>` gives a check its Engine, CLI and crew bridge, with a copy of the app and its tests from the same moment. Use it in place of `scripts/assemble-desktop build`, and without `scripts/heavy` in front. Worktrees with the same committed Rust share one build, so only the first of them takes the heavy turn. It keeps the three used last in `marlotte-builds` in the shared Git folder, which can be deleted. What is built for a person to use never comes from there.
 
-| Argument | Covers | Local budget |
-| --- | --- | --- |
-| `focus` | Workspace types and hosted session tests together | 1 second |
-| `desktop` | Host, conversation, preload, exchanges, saved reviews, release and hosted session tests | 15 seconds |
-| `voyage` | Renderer staging and Mission interactions in offline Chromium | 15 seconds |
-| `engine` | Crew Engine library tests with a warm Cargo target | 15 seconds |
-| `cold` | Debug Engine daemon build in a fresh temporary target with cached dependencies | 60 seconds |
-
-Use `--compare` with focus or desktop to compare the full test names against an unpartitioned run, outside timing. The partitions run in separate processes with separate fixture roots. The browser uses two independent contexts at a time and keeps screenshot capture serial. The Voyage checks need the Playwright version and Chromium cache specified in [mission-press.cjs](../workspace/tools/mission-press.cjs).
-
-The two Rust checks take the shared heavy lock and use two jobs and two test threads. They time Cargo after lock acquisition. Use `--engine-tree PATH` only for a separate trusted Engine checkout and record both revisions. An initial test compile can exceed the warm budget. Keep its timing and report the next run separately. Never delete a working target to obtain a cold measurement. The cold check cleans its own temporary output. Check a slow run for competing work before changing concurrency.
+`scripts/room` measures what is free when it is asked. The limit is 70% of the processor when nobody has touched the Mac for ten minutes and 35% otherwise. No walk starts with less than a quarter of memory free. What already runs is never stopped.
 
 The ignored test reaches GitHub. Some `marlotte-delivery` tests read this Mac's own state and skip when it is absent, so a local result can differ from CI's.
 
@@ -119,7 +109,7 @@ scripts/check-guidance       # Verified, CI. Charter, source map and the paths c
 scripts/check-engine-deps    # Verified, CI. No Engine crate depends on a UI toolkit
 ```
 
-`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
+`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It also checks that CI runs every crate with code behind `cfg(crew_messaging)` or `cfg(voyage_offline)` with that flag. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
 
 ## Crates
 
@@ -133,7 +123,7 @@ The workspace is every folder in `crates/`.
 | `marlotte-engined` | Engine | The service: the socket listener, the event stream, the hourly sweep and the login item |
 | `marlotte-github` | Engine | Reads pull requests, their checks and their deployments through the Mac's own `gh`, and nothing else. No operation uses it yet |
 | `marlotte-cli` | Tools | The `marlotte` command |
-| `marlotte-delivery` | Tools | The update logic, which the app does not yet call to fetch updates: the release feed, download and verification, snapshot, swap and roll back. No UI |
+| `marlotte-delivery` | Tools | The update logic, which the app does not yet call to fetch updates: the release feed, download and verification, snapshot, swap and roll back. `marlotte-update`, its helper for the desktop app, is documented in `crates/marlotte-delivery/src/helper.rs`. No UI |
 | `marlotte-app` | App | The app's executable: a window that names its build. From an installed bundle it also puts back a build that failed to start, restarts the Engine after an update and links the CLI |
 | `marlotte` | App | The Voyage row and its interchange proof, drawn with gpui |
 
@@ -167,9 +157,19 @@ Each entry point was read in the source at the commit that added this table. A s
 
 No contract yet says how channel enrollment, staging, the data snapshot, binary rollback against data restore, or compatibility windows must behave. Until one does, the crate's behaviour is held by its tests and the direction above.
 
+Going back keeps builds and data apart. The snapshot before a switch copies the Engine's store through SQLite, so a running Engine is safe to copy, and checks both the store and the copy. The check reads the structure and the indexes. It cannot see a changed value in a column no index holds, so a store damaged that way is copied as it is.
+
+Going back on the same schema leaves the data alone. When a later build upgraded the store, going back brings back the store from the last snapshot the older build can open. Settings, drafts and pictures stay as they are. `Updater::revert` refuses and says what was written since, in counts for the person to read and as the store's exact `state`. `revert_with_data` goes on only while the store is in that same state. Calls, counters and who is connected are left out of it, because reading or closing the app changes them. The newer store is set aside in `Updates/kept/`, which nothing removes, and `bring_back` returns to it.
+
+Two stores, or two builds, change places in one step (`renameat` with an exchange, so both sit on one APFS volume). No Engine that starts meanwhile finds an empty home. The builds go first: the older one refuses newer data, where the newer one would upgrade the older. What the person agreed to is written before either step. `on_launch` reads it, ends what a kill cut short, and otherwise leaves nothing that acts later. A caller opens no data before it returns, or after it fails. `crates/marlotte-delivery/src/kill.rs` kills the updater after every step. Before changing any of this, also run it on a full disk, which takes about 100 seconds: `cargo test -p marlotte-delivery --lib a_full_disk -- --ignored`. Neither simulates losing power.
+
+An update has one start to open its window in. The next start puts the earlier build back and the updater then skips the new one, whether the first start failed or was only slow, and when the person quit it halfway. So a good update can be lost to a busy Mac. The app says what its button will do (`desktop/opening.cjs`). Counting a slow start apart from a failed one is not built.
+
+The installed app checks its folder before it shows any window, because nothing may be written in a folder it may still refuse, and Electron writes in its own folder as soon as it has a window. On a very busy Mac nothing shows until that check ends, 3 minutes at most, and quitting doesn't work meanwhile. The small window (`desktop/opening.cjs`) covers what comes after.
+
 The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
-Each part builds and tests on its own:
+Each part builds and tests on its own. The Engine and CLI crates also hold crew code that these commands leave out: run their tests again with `RUSTFLAGS="--cfg crew_messaging"`, [as below](#speeds).
 
 | Part | Test | Run |
 |---|---|---|
@@ -185,6 +185,7 @@ Each part builds and tests on its own:
 | A crate's direct dependencies | `cargo tree -p marlotte-app --depth 1 -e normal --offline` | No compile, once crates are downloaded | Verified |
 | The workspace graph as JSON | `cargo metadata --no-deps --format-version 1` | No compile | Verified |
 | Whether the crate boundaries hold | `scripts/check-engine-deps` | No compile | Verified, CI |
+| Whether the desktop app packs every file it loads | `scripts/check-packed-files`, which `scripts/check-engine-deps` also runs | No compile, under a second | Verified, CI |
 | Why a line changed | `git log -L`, then `gh pr view <number>` for the change note | None | Verified |
 | A crate's API as HTML | `scripts/heavy cargo doc --no-deps -p marlotte-engine-api` | Compiles the crate's dependencies | Read |
 | Definitions, references and types | rust-analyzer, in an editor or a harness's language-server tool | Background compiling, below | Unverified on this workspace |
@@ -304,7 +305,7 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 | `node desktop/tests/profile.cjs` | Node and `tsc`, which it runs itself | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
 | `node desktop/tests/markdown.cjs` | Node and `tsc`, which it runs itself | Verified on Linux, same versions |
 
-`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and seven need a built Engine or example, `scripts/check-pages-desktop`, `scripts/check-conversation`, or for `try-marlotte.cjs` the packaging seed it names.
+`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: `scripts/check-walks` runs them. A file that needs a built Engine or app has to say "not run: needs ... that [WALK=<name>] scripts/check-<name> builds", and one that names no command makes that script fail. The few it leaves out, and why, are listed at its top.
 
 ### The owner's notes and reports
 
@@ -342,9 +343,19 @@ The `Report 12:` at the start puts the answer on that note within a few seconds,
 
 Right-click anything and choose Below Deck, or press ⌥⌘I. It only reads: a Voyage's entries and `fleet.status` from the Engine, a Page's saved versions, the end of `fleet.log`, and the record Claude Code keeps in `~/.claude/projects` of a session that the app's own host folder names. A view asks for a Voyage or a role, never a path. Each question to the Engine leaves a receipt, so the Engine tab and a Page ask every ten seconds, and only while they are open.
 
+The panel names who made a thing, what it is joined to and what changed it, each from a record that says so (`workspace/components/about.ts`). Where a gap would mislead it says “Not recorded”. It never works a cause out from times or from words that look alike. A Page is read as its newest 30 versions and its first. `scripts/heavy scripts/check-deck-native` feeds it from a disposable Engine.
+
+Every menu is drawn by `workspace/browser/menu.ts`. What a right click offers on each kind of thing is in `workspace/browser/thing-menus.ts`, and an item the app can't do is left out. Text that can be written in keeps the Mac's own menu (`desktop/edit-menu.cjs`), with spelling first.
+
 ### Customize
 
-Right-click a section of Home, a Voyage or the sidebar and choose Customize to hide it, move it, or change its size and spacing. Each choice shows at once. It is kept for that Ship on this Mac, in a `sections` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those and ignores this. Needs you and what waits on you can be moved and sized but not hidden.
+Home is made of blocks, as a Voyage's overview is (`workspace/blocks`). Point at a block for its handle: drag it, or press it to move, size or hide the block. Add a block, or a right-click, brings a hidden one back where it was. How Home stands is kept for each Ship on this Mac, in a `blocks` file of its own beside the preferences (`desktop/profile.cjs`), so an older build still opens those. The `sections` file from the Customize before it is only read: its order and hidden parts hold until something changes, and its sizes and spacing are left behind. Needs you and From the crew can't be hidden. The Engine keeps how a Voyage's page stands. Where a block taken off it stood is kept here, in an `away` file: without it, that block comes back at the end.
+
+The sidebar is arranged the same way (`workspace/blocks/sidebar.ts`). Point at a heading for its handle: drag it to move the section, or press it to move it, hide it or choose how many rows show. The edge under a section does the last one too. A Page, Voyage or Mission is pinned from the “…” button on its row, from its right-click menu or by dragging its row to Pinned, and Option-Up and Option-Down move it there. Whatever needs him, is open or is being worked on shows however few rows he chose, and in a hidden section what needs him still shows. With every section hidden, one Customize sidebar row is left. Each part of the app draws its own rows under its own heading, and `sidebar.ts` only orders, limits and repeats them. The choices are kept for each Ship on this Mac, in a `sidebar` file of their own. `workspace/tools/sidebar-press.cjs` presses all of it.
+
+⌘Z takes back the last change wherever it was, by one order the sidebar, Home and the Voyage share (`workspace/blocks/latest.ts`). A block that fails says so in its own place and leaves the rest of the page. A `blocks` or `sidebar` file that can't be read is said in one line and set aside whole at the next change. How Voyages were arranged in the Customize before this one is not carried over, and its file is left as it is.
+
+Every menu here is the shared one (`workspace/browser/menu.ts`). A page of blocks or the sidebar gives the right-click menu its own items through `adds`.
 
 ## Speeds
 
@@ -352,7 +363,7 @@ Right-click a section of Home, a Voyage or the sidebar and choose Customize to h
 
 | Speed | When | What runs |
 |---|---|---|
-| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts |
+| Iterate | While you work, in your own worktree | `cargo test -p <crate>` for the crates you touch, and both check scripts. If a crate names `crew_messaging`, run it again as `RUSTFLAGS="--cfg crew_messaging" cargo test --locked -p <crate>`: without the flag its crew tests compile to nothing and report `0 passed`, ok. `marlotte-crew-bridge` also needs `--features node`. Never the full set of press scripts or desktop tests on a branch whose base hasn't landed: run only what the change touches, and the full set once the base is in `main`. By the commands logged in the night of 23 December 2026, 42 of the 66 full sets run on branches had work under them that hadn’t landed |
 | Land | A coherent change is ready: merge it into local `main`, with no pull request | The local checks for what it touches. A consequential change also gets an independent review |
 | Publish | Often, from local `main` ([owner ruling](DECISIONS.md#owner-rulings-23-dec-2026)): one batched pull request | The `ci` check, which GitHub requires on `main` |
 | Release | Nightly after a code change reaches `main` on GitHub. Beta and Stable by the owner's promotion | Signed build, migration checks and full validation |
@@ -364,11 +375,39 @@ A change to guidance only (Markdown, `docs/`, the check scripts, `scripts/heavy`
 Local `main` is the branch in this Mac's repository. Every worktree shares it, so a landed change is available to every agent at once, with no push.
 
 1. Merge local `main` into your branch and resolve conflicts there. Keep both sides' landed work.
-2. Run the local checks for what changed, on the merged result. Record a failure that `main` already has; never hide it.
-3. Commit, then run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
-4. First mate tells the running agents, who merge `main` at their next safe point.
+2. Run the local checks for what changed, on the merged result, with `scripts/check-reports-native` every time. [When each check runs](#when-each-check-runs) names the others. Record a failure that `main` already has; never hide it.
+3. Commit, then run `scripts/check-limits --at HEAD --base main`. Land only when it exits 0.
+4. Run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
+5. First mate tells the running agents, who merge `main` at their next safe point.
 
-Don't check `main` out in a worktree, because Git would then refuse step 3. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
+`scripts/check-limits` in step 3 holds files and functions to [limits.json](../limits.json). It takes a few seconds and names each file or function, the limit and what to do. A third rule counts how often product files outside `desktop/agents/<agent>/` name a provider, which starts at what was there on 24 Dec 2026 and may only go down (`scripts/measure-names`). Nothing makes anyone run it, so a landing that skips the step is caught only by CI, when `main` is next published.
+
+- It needs Lizard at the version in `scripts/lizard.txt`: `uv tool install "$(cat scripts/lizard.txt)"`. Without it, or with another version, the check exits 2 and says "could not check". That is never a pass, so don't land on it.
+- After making something smaller, run it with `--record FILE...` and commit the lower cap. A renamed file, or a function moved to another file, carries its cap the same way; name both files at once for a move, even if one is gone. Without files, `--record` lowers every cap in the repository, including room that open branches still need.
+- When two finished branches each grew the same thing, their sum can pass its cap. First mate, while landing the second, runs `scripts/check-limits --raise "why" FILE...` and commits the result. It raises the caps to exactly today's sizes, refuses anything `main` doesn't have yet, and keeps the reason in `limits.json`. The landing run and CI print each raise as `RAISED`. Nobody else raises a cap. The check can't tell a raise written into `limits.json` by hand, so read each `RAISED` line.
+- CI compares with the last published `main`, so it sees several landings as one change. Raises and recorded moves hold there too. A file renamed and then rewritten across several landings may no longer look like a rename to Git, and CI then reports its cap as new.
+
+To offer what landed as an update to the installed Marlotte on this Mac, run `scripts/offer-build --data <dir> --identity <name>`. It is a step of its own and nothing runs it for you. It builds only the tip of local `main`, in a clone of its own, after every check in `scripts/build-checks` has passed there, and does nothing when the app did not change. The checks that passed are signed into the app, which takes no build whose offer says otherwise. It installs nothing. A check added to `ci.yml` goes into `scripts/build-checks` too, and `desktop/tests/offer-build.cjs` fails until it does.
+
+Don't check `main` out in a worktree, because Git would then refuse step 4. To undo a landed change, revert it with a new commit. Landing installs nothing and touches no Engine home. The remote copy on GitHub can be behind, so compare with local `main`.
+
+### When each check runs
+
+Nothing starts these by itself, and CI runs none of them. Whoever lands runs those whose condition holds. Whoever makes a release also runs those that say so.
+
+| Check | Run it |
+|---|---|
+| `scripts/check-reports-native` | At every landing, beside the presses. It takes the heavy turn only if the Rust or its settings changed since its last build in that worktree |
+| `scripts/check-older-engine` | When `crates/` changed, with a worktree of `main`. Before a release also with one at schema 10 |
+| `scripts/check-pages-native` | When the Engine, the bridge or `desktop/pages-main.cjs` changed |
+| `scripts/check-opener-native` | When the addon, the enrollment or `desktop/crew-startup.cjs` changed, and before a release |
+| `scripts/check-dialogue-addon` | When the addon or the bridge changed |
+| `scripts/check-crew-offline` | When the offline crew list changed |
+| `scripts/check-walks` | Before a release, and when the real app's behaviour changed. It runs every walk of the real app side by side, and the two below too |
+| `scripts/check-pages-desktop` | When Pages, the bridge or an upgrade changed, and before a release |
+| `scripts/check-blocks-packaged` | Before a release. It is the only one that opens the signed app |
+
+Read the top of a script before its first run. It says what it needs.
 
 ## Several worktrees and agents at once
 
@@ -405,7 +444,7 @@ Some maintainers also run Armada Classic, an earlier product, on the same Mac. [
 | `Can't find a home folder: set MARLOTTE_FLEET_HOME.` Exit 2 (CLI), or `Neither MARLOTTE_FLEET_HOME nor HOME is set.` Exit 1 (Engine) | `HOME` is unset and so is `MARLOTTE_FLEET_HOME` | Set `MARLOTTE_FLEET_HOME` |
 | `Another Engine holds …/fleet.lock, so this one exits.` Exit 0 | An Engine is already running on that home | Use it, or pick another home |
 | `Unknown command …` Exit 64 | A mistyped command | `cargo run -p marlotte-cli -- --help` |
-| `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock. A heavy command run inside another waits on itself | Wait, or set `HEAVY_WAIT` to wait less. Don't nest `scripts/heavy` |
+| `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock. A heavy command run inside another waits on itself | Wait, or set `HEAVY_WAIT` to wait less. Don't nest `scripts/heavy`; a script that may be run inside it uses `scripts/lane build` |
 | `heavy: needs /usr/bin/lockf or flock` Exit 69 | Neither lock tool is installed | On Linux, install util-linux |
 | `no matching package named … found` from `scripts/check-engine-deps` offline | The Cargo home has no downloaded crates | Provision an offline Cargo home |
 | `… its socket … would be N bytes, longer than the 103 macOS allows.` Exit 2 | The home path is too long for a socket | Use a shorter `MARLOTTE_FLEET_HOME`, such as `/tmp/mf-try` |
@@ -458,7 +497,7 @@ Exercise the same operation through a shell, a hook, a delegated worker and an i
 
 ### Above Deck contract checks
 
-Run `node workspace/tools/ux-contracts.cjs` with Node 24 before a UI handback. CI runs it on source. Desktop packaging runs it on the emitted components before staging. Failures name the rule, source and expected correction. Add a failing case before fixing a regression. No model, browser, network or Engine is needed for these cases.
+Run `node workspace/tools/ux-contracts.cjs` with Node 24 and `tsc` before a UI handback. It first looks for names that nothing defines, which `node workspace/tools/undefined-names.cjs` does alone in about a second. CI runs it on source. Desktop packaging runs it on the emitted components before staging. Failures name the rule, source and expected correction. Add a failing case before fixing a regression. No model, browser, network or Engine is needed for these cases.
 
 Home pairs people with current work. A registration alone proves no activity. Paused work names its task and any recorded prerequisite. A dependency alone does not establish who paused the task or why. Only a current, actionable owner request belongs in Needs you. Keep connection diagnostics Below Deck and history in navigation. Test navigation, motion preferences and focus by pressing the staged UI too. Source checks alone cannot establish that shortcuts work or that the screen is understandable.
 

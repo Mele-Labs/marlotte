@@ -95,6 +95,34 @@ test('Quit during prepare records no spawn and cleans up the pending launch', as
   assert.deepEqual(calls, ['prepare', 'invalidate', null, 'exit'])
 })
 
+// Each takes the one lock an Engine's folder has for launches (crates/marlotte-approvals pending.rs), and is refused while another has it.
+test('two roles started at the same moment are readied one after the other, also when the first fails', async () => {
+  for (const fails of [false, true]) {
+    let busy = false
+    const native = { async prepare({ role }) {
+      if (busy) throw Error('locked')
+      busy = true; await tick(); busy = false
+      if (fails && role === 'first-mate') throw Error('offline')
+      return { ...session, identity: () => ({ ...ids, role }) }
+    } }, session = { recordProcess: async () => true, activate: () => true, invalidate: () => true, finish: async () => ids, present() {} }
+    const hosting = nativeHosting({ ship: base.ship, native }), out = await Promise.allSettled(['first-mate', 'engineer'].map(role => hosting.prepare({ ...base, role })))
+    assert.deepEqual(out.map(x => x.status), [fails ? 'rejected' : 'fulfilled', 'fulfilled'])
+  }
+})
+
+test('one that waits for its turn is never readied once Marlotte quits, or the owner stopped it', async () => {
+  for (const quits of [true, false]) {
+    const asked = [], first = Promise.withResolvers()
+    let off = false
+    const hosting = nativeHosting({ ship: base.ship, native: { prepare({ role }) { asked.push(role); return first.promise } } })
+    const both = Promise.allSettled(['first-mate', 'engineer'].map(role => hosting.prepare({ ...base, role, ...(role === 'engineer' ? { off: () => off } : {}) })))
+    await tick()
+    if (quits) hosting.stop(); else off = true
+    first.reject(Error('offline'))
+    assert.deepEqual([(await both).map(x => x.status), asked], [['rejected', 'rejected'], ['first-mate']])
+  }
+})
+
 test('Stop during registration blocks a late activation', async () => {
   const gate = Promise.withResolvers()
   const { hosting } = setup({ record: gate.promise })

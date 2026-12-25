@@ -27,15 +27,93 @@ fn trials(folder: &Path) -> bool {
         && folder.file_name() == Some(std::ffi::OsStr::new(".marlotte-trial"))
 }
 
-fn dogfood(home: &Path) -> bool {
+/// The crew's own Engine.
+const DOGFOOD: &str = "Library/Application Support/Marlotte Dogfood/Fleet";
+/// The desktop app's Engine, with the owner's data.
+const DESKTOP: &str = "Library/Application Support/Marlotte Desktop/Fleet";
+
+/// Whether `home` is exactly `/Users/<user>/<place>`.
+fn is(home: &Path, place: &str) -> bool {
     let Some(user) = home.ancestors().nth(4) else {
         return false;
     };
-    user.parent() == Some(Path::new("/Users"))
-        && user
-            .join("Library/Application Support/Marlotte Dogfood/Fleet")
-            .as_os_str()
-            == home.as_os_str()
+    user.parent() == Some(Path::new("/Users")) && user.join(place).as_os_str() == home.as_os_str()
+}
+
+/// The one home a build that is not disposable may open. Chosen when it is built, so the desktop
+/// app can never open the crew's Engine, nor the crew's build the owner's.
+#[cfg(any(test, not(feature = "disposable-desktop")))]
+const OWN: &str = if cfg!(feature = "owner-desktop") {
+    DESKTOP
+} else {
+    DOGFOOD
+};
+
+/// What the Engine opens in its home by name, and would follow a link from.
+#[cfg(any(test, feature = "owner-desktop"))]
+const OPENED: [&str; 5] = [
+    "fleet.sqlite",
+    "fleet.sqlite-wal",
+    "fleet.sqlite-shm",
+    "fleet.sock",
+    "fleet.lock",
+];
+
+/// The folders the Engine makes in its home. It would follow a link in place of one too: `backups` and
+/// `upgrade` get whole copies of the store, before a migration and by `marlotte-fleetd upgrade`.
+#[cfg(any(test, feature = "owner-desktop"))]
+const FOLDERS: [&str; 5] = ["private", "bindings", "reports", "backups", "upgrade"];
+
+/// The owner's home and the folder it is in are private to them, and nothing the Engine opens there
+/// is a link to, or a second name of, a file somewhere else.
+///
+/// This is how things were when it looked. It does not hold them there: what is swapped in afterwards,
+/// such as another socket, is not seen. Only something already running as the owner can do that.
+#[cfg(any(test, feature = "owner-desktop"))]
+fn private(home: &Path) -> Result<(), Outcome> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    identity(home.parent().ok_or(Outcome::Storage)?, true)?;
+    identity(home, true)?;
+    for name in OPENED {
+        let found = match home.join(name).symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            found => found.map_err(storage)?,
+        };
+        let kind = found.file_type();
+        let expected = if name == "fleet.sock" {
+            kind.is_socket()
+        } else {
+            kind.is_file()
+        };
+        require(
+            expected && found.nlink() == 1 && found.uid() == rustix::process::geteuid().as_raw(),
+        )?;
+    }
+    for name in FOLDERS {
+        let found = match home.join(name).symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            found => found.map_err(storage)?,
+        };
+        require(found.is_dir() && found.uid() == rustix::process::geteuid().as_raw())?;
+    }
+    Ok(())
+}
+
+/// A first installation is made before the Engine's first start, so its home is empty. One that holds
+/// anything is another Engine's, such as the crew's `Fleet` moved here. What Finder leaves in a folder
+/// it has shown is not anything: a plain file named `.DS_Store`, and only that.
+///
+/// So a second Ship can't be installed once the Engine has run. When there is one, this has to become
+/// "empty, or already enrolled here".
+#[cfg(any(test, feature = "owner-desktop"))]
+fn unused(home: &Path) -> Result<(), Outcome> {
+    for entry in home.read_dir().map_err(storage)? {
+        let entry = entry.map_err(storage)?;
+        // Of the entry itself, so a link by that name is not a file here.
+        let plain = entry.file_type().map_err(storage)?.is_file();
+        require(plain && entry.file_name() == ".DS_Store")?;
+    }
+    Ok(())
 }
 
 pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome> {
@@ -48,12 +126,13 @@ pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
     )?;
     #[cfg(not(any(test, feature = "disposable-desktop")))]
-    require(dogfood(home))?;
+    require(is(home, OWN))?;
     #[cfg(any(test, feature = "disposable-desktop"))]
     {
         let base = home.parent().ok_or(Outcome::Storage)?;
         require(
-            !dogfood(home)
+            !is(home, DOGFOOD)
+                && !is(home, DESKTOP)
                 && base
                     .parent()
                     .is_some_and(|p| p == Path::new(TEMP) || trials(p))
@@ -85,6 +164,8 @@ pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome
     identity(base, false)?;
     identity(home, true)?;
     identity(repo, false)?;
+    #[cfg(feature = "owner-desktop")]
+    private(home)?;
     for suffix in [".crew-hosts", ".crew-worktrees"] {
         let path = PathBuf::from(format!(
             "{}{suffix}",
@@ -132,6 +213,8 @@ impl Approvals {
         repo: &Path,
     ) -> Result<(File, String, String), Outcome> {
         target(home, ship, repo)?;
+        #[cfg(feature = "owner-desktop")]
+        unused(home)?;
         let base = home.parent().ok_or(Outcome::Storage)?;
         let parent = File::from(open(base, DIR, Mode::empty()).map_err(storage)?);
         let name = home
@@ -176,18 +259,32 @@ mod tests {
     };
 
     #[test]
-    fn only_exact_dogfood_path_qualifies() {
-        let valid = "/Users/someone/Library/Application Support/Marlotte Dogfood/Fleet";
-        assert!(dogfood(Path::new(valid)));
-        for bad in [
-            valid.replace(" Dogfood", ""),
-            valid.replace("Dogfood", "Dogfood copy"),
-            valid.replace("someone", "someone/nested"),
-            format!("{valid}/nested"),
-            valid.replace("Fleet", "../Marlotte/Fleet"),
-        ] {
-            assert!(!dogfood(Path::new(&bad)));
+    fn each_place_is_only_its_exact_path() {
+        for (place, folder) in [(DOGFOOD, "Marlotte Dogfood"), (DESKTOP, "Marlotte Desktop")] {
+            let valid = format!("/Users/someone/{place}");
+            assert!(is(Path::new(&valid), place));
+            for bad in [
+                valid.replace(folder, "Marlotte"),
+                valid.replace(folder, &format!("{folder} copy")),
+                valid.replace(folder, &folder.to_lowercase()),
+                valid.replace("someone", "someone/nested"),
+                format!("{valid}/nested"),
+                valid.replace("Fleet", "../Marlotte/Fleet"),
+            ] {
+                assert!(!is(Path::new(&bad), place), "{bad}");
+            }
         }
+    }
+
+    #[test]
+    fn a_build_has_one_home_and_never_the_others() {
+        let (own, other) = if cfg!(feature = "owner-desktop") {
+            (DESKTOP, DOGFOOD)
+        } else {
+            (DOGFOOD, DESKTOP)
+        };
+        assert_eq!(OWN, own);
+        assert!(!is(&Path::new("/Users/someone").join(other), OWN));
     }
 
     #[test]
@@ -210,6 +307,7 @@ mod tests {
     fn installer_excludes_aliases_and_partial_ships_before_creating_state() {
         let tmp = tempfile::Builder::new()
             .prefix("d21-crew-")
+            .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(TEMP)
             .unwrap();
         let base = tmp.path();
@@ -245,5 +343,154 @@ mod tests {
         assert!(install(&home, "demo", &repo).is_err());
         install(&home, "second", &repo).unwrap();
         assert_eq!(fs::read(marker).unwrap(), bytes);
+    }
+
+    /// A home as the app makes it: `Marlotte Desktop` and `Fleet`, by the names a test build takes.
+    fn made() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::Builder::new()
+            .prefix("d21-crew-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(TEMP)
+            .unwrap();
+        let (home, repo) = (tmp.path().join("fixture"), tmp.path().join("project"));
+        for path in [&home, &repo] {
+            fs::create_dir(path).unwrap();
+            mode(path, 0o700);
+        }
+        (tmp, home, repo)
+    }
+
+    fn mode(path: &Path, mode: u32) {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn the_folder_around_the_owners_home_is_private_too() {
+        let (tmp, home, _) = made();
+        private(&home).unwrap();
+        for path in [tmp.path(), &home] {
+            for open in [0o777, 0o755, 0o750, 0o701] {
+                mode(path, open);
+                assert!(private(&home).is_err(), "{open:o} {}", path.display());
+            }
+            mode(path, 0o700);
+        }
+        private(&home).unwrap();
+    }
+
+    #[test]
+    fn nothing_the_engine_opens_is_linked_from_elsewhere() {
+        let (tmp, home, _) = made();
+        let elsewhere = tmp.path().join("elsewhere");
+        fs::write(&elsewhere, "the crew's").unwrap();
+        for name in OPENED {
+            let path = home.join(name);
+            symlink(&elsewhere, &path).unwrap();
+            assert!(private(&home).is_err(), "{name} is a link");
+            fs::remove_file(&path).unwrap();
+            symlink(tmp.path().join("missing"), &path).unwrap();
+            assert!(private(&home).is_err(), "{name} links to nothing");
+            fs::remove_file(&path).unwrap();
+            fs::hard_link(&elsewhere, &path).unwrap();
+            assert!(private(&home).is_err(), "{name} is a second name");
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
+            assert!(private(&home).is_err(), "{name} is a folder");
+            fs::remove_dir(&path).unwrap();
+            if name == "fleet.sock" {
+                drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+            } else {
+                fs::write(&path, "its own").unwrap();
+            }
+            private(&home).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_folders_the_engine_makes_are_real_ones() {
+        let (tmp, home, _) = made();
+        let elsewhere = tmp.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        for name in FOLDERS {
+            let path = home.join(name);
+            symlink(&elsewhere, &path).unwrap();
+            assert!(private(&home).is_err(), "{name} is a link");
+            fs::remove_file(&path).unwrap();
+            symlink(tmp.path().join("missing"), &path).unwrap();
+            assert!(private(&home).is_err(), "{name} links to nothing");
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, "").unwrap();
+            assert!(private(&home).is_err(), "{name} is a file");
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
+            private(&home).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_a_plain_file_that_finder_leaves_is_looked_past() {
+        let (tmp, home, _) = made();
+        let left = home.join(".DS_Store");
+        fs::write(&left, "Finder's").unwrap();
+        unused(&home).unwrap();
+        fs::write(home.join("fleet.sqlite"), "another Engine's").unwrap();
+        assert!(unused(&home).is_err(), "it hides nothing beside it");
+        fs::remove_file(home.join("fleet.sqlite")).unwrap();
+        fs::remove_file(&left).unwrap();
+        fs::create_dir(&left).unwrap();
+        assert!(unused(&home).is_err(), "a folder by that name");
+        fs::remove_dir(&left).unwrap();
+        fs::write(tmp.path().join("elsewhere"), "").unwrap();
+        symlink(tmp.path().join("elsewhere"), &left).unwrap();
+        assert!(unused(&home).is_err(), "a link by that name");
+    }
+
+    #[test]
+    fn a_first_installation_takes_only_an_empty_home() {
+        let (_tmp, home, _) = made();
+        unused(&home).unwrap();
+        for name in ["fleet.sqlite", ".left"] {
+            fs::write(home.join(name), "another Engine's").unwrap();
+            assert!(unused(&home).is_err(), "{name}");
+            fs::remove_file(home.join(name)).unwrap();
+        }
+    }
+
+    /// The same three, through what the desktop calls.
+    #[cfg(feature = "owner-desktop")]
+    #[test]
+    fn the_owners_home_is_held_to_all_of_it_when_installed_and_when_reopened() {
+        let (tmp, home, repo) = made();
+        let hosts = tmp.path().join("fixture.crew-hosts");
+        let install = || Approvals::install_desktop(EngineClient::at(&home), "demo".into(), &repo);
+        let reopen = || Approvals::reopen_desktop(EngineClient::at(&home), "demo".into(), &repo);
+        let store = home.join("fleet.sqlite");
+        // The crew's `Fleet`, moved into place with its store.
+        fs::write(&store, "the crew's").unwrap();
+        assert!(install().is_err());
+        assert!(Approvals::check_desktop_install(&home, "demo", &repo).is_err());
+        fs::remove_file(&store).unwrap();
+        mode(tmp.path(), 0o777);
+        assert!(install().is_err());
+        mode(tmp.path(), 0o700);
+        assert!(!hosts.exists(), "a refusal makes nothing");
+        install().unwrap();
+
+        // The Engine has started since, and its own store is there.
+        fs::write(&store, "its own").unwrap();
+        reopen().unwrap();
+        mode(tmp.path(), 0o755);
+        assert!(reopen().is_err());
+        mode(tmp.path(), 0o700);
+        let own = tmp.path().join("own");
+        fs::rename(&store, &own).unwrap();
+        symlink(&own, &store).unwrap();
+        assert!(reopen().is_err());
+        fs::remove_file(&store).unwrap();
+        symlink(tmp.path().join("fleet.sock"), home.join("fleet.sock")).unwrap();
+        assert!(reopen().is_err());
+        fs::remove_file(home.join("fleet.sock")).unwrap();
+        fs::rename(&own, &store).unwrap();
+        reopen().unwrap();
     }
 }

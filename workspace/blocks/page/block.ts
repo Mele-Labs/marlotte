@@ -25,7 +25,7 @@ export const said = {
 
 // Part of a Page. It keeps only which paragraphs, never their words, and reads them again on every save.
 export const page: Kind = {
-  kind: 'page', name: 'Part of a Page', icon: 'page',
+  kind: 'page', name: 'Page', icon: 'page',
   width: 3, height: { least: 80, first: 0 },
   copies: true, choose: choosePart, rechoose: 'Change the part',
   show(el, host, shows: Shows) {

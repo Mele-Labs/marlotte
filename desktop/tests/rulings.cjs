@@ -1,60 +1,12 @@
 'use strict'
 // node --test desktop/tests/rulings.cjs. What the owner decides outside the quiz, taken to First mate, over the
 // quiz tests' stand-in CLI that keeps entries by idempotency key as the Engine does.
-const { test, after } = require('node:test')
+const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs'), { tmpdir } = require('node:os'), { join } = require('node:path'), { createHash } = require('node:crypto')
-const { journal, quiz } = require('./fixtures/quiz-journal.cjs')
-const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'rulings-')))
-after(() => fs.rmSync(base, { recursive: true, force: true }))
-const V = 'reminders', MATE = 'agent:first-mate@marlotte', PAST = '2026-12-01T00:00:00Z'
-let n = 0
+const fs = require('node:fs'), { join } = require('node:path')
+const { quiz } = require('./fixtures/quiz-journal.cjs')
+const { world, V, MATE } = require('./fixtures/rulings-world.cjs')
 
-// First mate reported step one and asked an ordinary decision about its plan. `talk` is its conversation:
-// `kept` and `since` are its record on disk, so they outlive a restart.
-function world({ since = PAST } = {}) {
-  const dir = join(base, String(n++))
-  fs.mkdirSync(dir)
-  const j = journal(dir), w = { ...j, kept: {}, since, thread: [], takes: true, known: true, how: 'sent', mine: new Set() }
-  const put = (id, kind, body, more) => j.put([...j.entries(), { id, seq: j.entries().length + 1, key: 'k-' + id, voyage: V, kind, level: 'recorded', caller: MATE, body, ...more }])
-  w.record = put
-  put('ve_plan', 'plan', { revision: 1, steps: [{ id: 's1', title: 'Choose how reminders arrive', status: 'done' }] })
-  put('ve_work', 'assignment', { step: 's1', holder: { role: 'engineer' } })
-  put('ve_back', 'handback', { assignment: 've_work', outcome: 'They arrive by email.' })
-  put('ve_ask', 'decision', { question: 'Go ahead?\nIt starts the work.', status: 'requested', waiting_on: 'owner', options: ['Yes\nToday', 'Not yet'] }, { refs: [{ kind: 'url', id: 've_plan' }] })
-  // The stand-in keeps no time, and the Engine does.
-  const all = () => j.entries().map(x => ({ recorded_at: new Date().toISOString(), ...x }))
-  w.start = (shown = V) => {
-    const binding = { cli: join(dir, 'fake'), cliHash: createHash('sha256').update(fs.readFileSync(join(dir, 'fake'))).digest('hex'), home: join(dir, 'engine'), state: j.state, ...(w.slot ? { state: w.slot.state, repo: w.slot.repo, crew: w.slot } : {}) }
-    w.view = () => ({ state: 'ready', voyage: { slug: V, title: 'Reminders', status: 'open', through: j.entries().length }, earlier: [],
-      steps: [{ assignment: { entry: 've_work', handback: { entry: all().findLast(x => x.kind === 'handback').id } } }],
-      decisions: [{ entry: 've_ask', question: 'Go ahead?', options: ['Yes\nToday', 'Not yet'], waiting: 'owner' }] })
-    w.sitting = require('../sitting.cjs').open(binding, { read: async () => ({ all: all(), partial: false }), changed: () => {} })
-    w.rulings = require('../rulings.cjs').open({ pressed: x => w.mine.has(x.id) || w.sitting.pressed(x), saw: w.sitting.saw, told: x => w.sitting.told(x), now: () => shown === V ? { slug: V, title: 'Reminders', all: all() } : { slug: shown, title: 'Other', all: [] }, read: async () => { if (w.unreadable) throw Error('no'); return all() }, changed() { w.moved = (w.moved ?? 0) + 1 } })
-    w.rulings.connect({ asking: () => [], thread: () => w.seen ?? [], leave: key => { w.kept[key] = 'dropped'; return true }, since: () => w.since, began: () => w.began, load() {}, delivered: () => w.known ? { ...w.kept } : undefined,
-      again: (key, by) => { w.again = key; w.by = by; w.kept[key] = 'sent'; return true },
-      write: async (text, about, keys, by) => { w.by = by; if (w.takes) { w.thread.push(text); w.about = about; for (const k of keys) w.kept[k] = w.how } return w.takes } })
-    // A poll that reached the Engine.
-    w.poll = async () => { await w.sitting.resume(w.view()); await w.sitting.idle(); w.rulings.follow(); await new Promise(go => setImmediate(go)) }
-  }
-  // Packages the app again, as desktop/package.mjs does: each build has a slot of its own in the same crew's folder.
-  w.build = () => {
-    const where = { home: join(dir, 'engine'), repo: join(dir, 'repo'), ship: 'demo' }
-    if (!w.slot) {
-      for (const name of ['repo', 'engine.crew-hosts/demo', 'engine.crew-worktrees/demo']) fs.mkdirSync(join(dir, name), { recursive: true, mode: 0o700 })
-      require('./fixture-enroll.cjs').enroll(where)
-    }
-    w.slot = { ...where, ...require('../crew-state.cjs').stage(where) }
-    w.start()
-  }
-  w.start()
-  w.press = async (action, words, target = action === 'answer' ? 've_ask' : 've_work') => {
-    w.sitting.act({ action, target, [{ answer: 'answer', accept: 'judgment', return: 'reason' }[action]]: words }, w.view())
-    await w.sitting.idle(); w.rulings.follow(); await new Promise(go => setImmediate(go))
-  }
-  w.told = () => w.rulings.beside(w.sitting.view(w.view())).told.map(t => [t.kind, t.how])
-  return w
-}
 const ABOUT = 'Voyage: Reminders\nStep: Choose how reminders arrive'
 const CASES = [
   ['accept', 'Good', 'acceptance', 'I accepted a result.\n\n' + ABOUT + '\n\nMy words:\nGood'],
@@ -71,6 +23,13 @@ for (const [action, words, kind, text] of CASES) {
     assert.deepEqual(w.about, { kind: 'Voyage', id: V, name: 'Reminders' })
     await w.poll(); w.start(); await w.poll(); await w.poll()
     assert.equal(w.thread.length, 1)
+  })
+  test(`${action}: after a Stop it says that First mate doesn’t have it, and it goes once the Stop is over`, async () => {
+    const w = world(); w.stopped = { after: 0 }
+    await w.press(action, words); await w.poll()
+    assert.deepEqual([w.thread, w.told()], [[], [[kind, 'no']]])
+    w.stopped = undefined; await w.poll(); await w.poll()
+    assert.deepEqual([w.thread, w.told()], [[text], [[kind, 'sent']]])
   })
   test(`${action}: made with the Engine away, it goes once it is recorded, over a restart`, async () => {
     const w = world()
@@ -493,12 +452,20 @@ test('one an older build held is in view after this one records it, though both 
   assert.equal(await w.rulings.send(w.rulings.beside({}).told[0].key), true)
   assert.equal(w.thread.length, 1)
 })
+test('First mate is told when the step they accepted is still failed or on hold, as nobody else hears that it doesn’t count', async () => {
+  for (const [status, said] of [['failed', 'marked failed'], ['held', 'on hold']]) {
+    const w = world(), was = w.entries().findLast(x => x.kind === 'plan')
+    w.record('ve_plan2', 'plan', { revision: 2, steps: was.body.steps.map(s => ({ ...s, status })) }, { supersedes: was.id }); await w.poll()
+    await w.press('accept', 'Good')
+    assert.match(w.thread[0], new RegExp(`The step is still ${said}, so it doesn’t count as accepted yet\\. If it is finished, mark it done with voyage_step\\.\n\nMy words:\nGood$`))
+  }
+})
 test('First mate is told which result was accepted when it has changed since', async () => {
   const w = world()
   w.known = false; await w.press('accept', 'Accepted.')
   w.record('ve_newer', 'handback', { assignment: 've_work', outcome: 'They arrive by post.' })
   w.known = true; await w.poll()
-  assert.deepEqual(w.thread, ['I accepted a result.\n\n' + ABOUT + '\nWhat I accepted, which has changed since: They arrive by email.'])
+  assert.deepEqual(w.thread, ['I accepted a result.\n\n' + ABOUT + '\n\nWhat was reported has changed since. This was accepted:\nWhat the crew had reported, which the owner didn’t write:\n> They arrive by email.'])
 })
 test('with the record lost, each kind is shown as one that may not have arrived, and goes only when they press Send', async () => {
   for (const [action, words, kind] of CASES) {
@@ -514,7 +481,7 @@ test('one that waits says why in every open Voyage, and Send says when it was tr
   const w = world()
   w.takes = false; await w.press('return', 'Again')
   const beside = () => w.rulings.beside(w.sitting.view(w.view()))
-  assert.deepEqual(beside().unsent, [{ voyage: V, kind: 'return', name: 'Choose how reminders arrive', how: 'no' }])
+  assert.deepEqual(beside().unsent, [{ key: beside().told[0].key, voyage: V, kind: 'return', name: 'Choose how reminders arrive', how: 'no' }])
   const [t] = beside().told
   assert.deepEqual([t.how, t.again], ['no', undefined])
   assert.equal(await w.rulings.send(t.key), false)

@@ -25,15 +25,15 @@ const building = ['build-test', 'build'].includes(trial) && profile === 'test'
 const observing = ['operator', 'operator-test'].includes(trial) && profile === 'test'
 const reviewFixture = trial === 'review' && profile === 'test'
 const journaling = (trial === 'journal' || reviewFixture) && profile === 'test'
-const sourceOnly = voyage || building || observing || journaling
+// The app that is installed, by desktop/package-app.mjs, which seals what this leaves. No folder of a person's is opened
+// or made here: the app does that itself, at its first open (installed.cjs).
+const installed = trial === 'installed' && profile === 'dev' ? JSON.parse(process.argv[6]) : undefined
+const sourceOnly = voyage || building || observing || journaling || !!installed
 const silent = trial === 'operator-test' || trial === 'build-test' || voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
 assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
 const { STOCK_ZIP, PACK_TOOLS } = process.env
 // Local, sealed read-only test application with its own macOS identity.
 const namedStatus = journaling && trial==='journal' && process.argv[10]==='--named-status'
-const messaging = journaling && trial==='journal' && process.argv[10]==='--messaging'
-if (messaging) assert(STOCK_ZIP && PACK_TOOLS && slot==='real' && process.argv.length===13 &&
-  ['engineer','first-mate'].includes(process.argv[12]))
 if (namedStatus) assert(STOCK_ZIP && PACK_TOOLS && slot==='real' && process.argv.length===12)
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const read = fs.readFileSync
@@ -63,9 +63,10 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'closing', 'edit-menu', 'page-link', 'profile', 'location', 'startup', 'conversation', 'reports', 'deck'])
+for (const id of ['main', 'closing', 'app-life', 'leave-asks', 'edit-menu', 'page-link', 'profile', 'attention', 'step-needs', 'location', 'startup', 'conversation', 'reports', 'deck'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 emit('private-files.cjs', read(desktop + '/private-files.cjs'))
+emit('acceptance.cjs', read(desktop + '/acceptance.cjs')) // deck needs it in every build
 emit('parts.json', JSON.stringify(createRequire(import.meta.url)('./reports.cjs').partsIndex(
   [...snapshot].filter(([file]) => /^(browser|components|blocks)\/.*\.ts$/.test(file)).map(([file, data]) => [file, data.toString()]))))
 emit('preload.cjs', sourceOnly ? createRequire(import.meta.url)('./preload-source.cjs').inspectionPreload() : read(desktop + '/preload.cjs'))
@@ -74,7 +75,44 @@ if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
 // Only a plain development build opens the persistent profile, resolved at
 // run time. Every trial and every preview or test build stays disposable,
 // in the folder this slot names under base.
-const kind = profile === 'dev' && !trial ? 'development' : profile === 'dev' ? 'test' : profile
+const kind = profile === 'dev' && (!trial || installed) ? 'development' : profile === 'dev' ? 'test' : profile
+// What a build with crew needs, and what every build with a journal needs.
+function crewFiles() {
+  for (const dir of ['agents', 'agents/claude', 'agents/codex']) fs.mkdirSync(stage + '/' + dir)
+  for (const name of ['agents/claude/actions', 'agents/claude/asks', 'agents/claude/index', 'agents/claude/launch', 'agents/claude/record', 'agents/claude/session', 'agents/codex/account', 'agents/codex/actions', 'agents/codex/asks', 'agents/codex/guidance', 'agents/codex/index', 'agents/codex/launch', 'agents/codex/modes', 'agents/codex/programs', 'agents/codex/record', 'agents/codex/session', 'agents/codex/toolbox', 'agents/codex/wire', 'agents/index', 'agents/keep', 'agents/shown']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+  for (const id of ['page', 'page-join', 'page-text']) emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
+  for (const name of ['crew-host', 'own-session', 'own-start', 'own-stopped', 'own-calls', 'crew-line', 'own-hooks', 'own-engine', 'own-role', 'own-transcript', 'own-turns', 'own-messages', 'own-box', 'marked-pictures', 'command-run', 'own-runs', 'recall', 'comments', 'trial-moved', 'tools-main', 'tools-server', 'report-files', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'report-store', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol', 'layouts-main']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+}
+function journalFiles() {
+  emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
+  emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
+  emit('plan-hold.cjs', read(desktop + '/plan-hold.cjs'))
+  emit('mission-names.cjs', read(desktop + '/mission-names.cjs'))
+  emit('presses.cjs', read(desktop + '/presses.cjs'))
+  emit('plan-approval.cjs', read(desktop + '/plan-approval.cjs'))
+  emit('plan-lines.cjs', read(desktop + '/plan-lines.cjs')); emit('playbooks.cjs', read(desktop + '/playbooks.cjs'))
+  emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
+  emit('journal.cjs', read(desktop + '/journal.cjs'))
+  emit('sitting.cjs', read(desktop + '/sitting.cjs'))
+  emit('voyage-close.cjs', read(desktop + '/voyage-close.cjs'))
+  emit('marks.cjs', read(desktop + '/marks.cjs'))
+  emit('quiz.cjs', read(desktop + '/quiz.cjs'))
+  emit('moved.cjs', read(desktop + '/moved.cjs'))
+  emit('rulings.cjs', read(desktop + '/rulings.cjs'))
+  emit('handover.cjs', read(desktop + '/handover.cjs'))
+  emit('after-stop.cjs', read(desktop + '/after-stop.cjs'))
+  emit('merge.cjs', read(desktop + '/merge.cjs'))
+  emit('landing.cjs', read(desktop + '/landing.cjs'))
+  emit('planned.cjs', read(desktop + '/planned.cjs'))
+  emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
+  emit('result-media.cjs', read(desktop + '/result-media.cjs'))
+  emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))
+  emit('work.cjs', read(desktop + '/work.cjs'))
+  emit('unkept.cjs', read(desktop + '/unkept.cjs'))
+  emit('work-git.cjs', read(desktop + '/work-git.cjs'))
+  emit('work-share.cjs', read(desktop + '/work-share.cjs'))
+  emit('work-aside.cjs', read(desktop + '/work-aside.cjs'))
+}
 let buildPlan, bridge
 if (observing) {
   const [directory, bin] = process.argv.slice(6)
@@ -153,7 +191,7 @@ if (journaling) {
   // The reviewed native bridge and its digest come together, for an enrolled Ship only,
   // and only into a sealed app. A source stage never carries pins.
   assert(!CREW_BRIDGE === !CREW_BRIDGE_SHA256)
-  assert(!CREW_BRIDGE || ((CREW_CLAUDE || messaging) && STOCK_ZIP && PACK_TOOLS))
+  assert(!CREW_BRIDGE || (CREW_CLAUDE && STOCK_ZIP && PACK_TOOLS))
   if (reviewFixture) {
     // Source-only rehearsal. No launcher, native bridge, Sitting or credential.
     assert(!CREW_CLAUDE && !CREW_BRIDGE && !CREW_BRIDGE_SHA256)
@@ -165,19 +203,6 @@ if (journaling) {
     for (const name of ['crew-startup','native-package-check','pilot-menu','pilot-evidence','pilot-suites','pilot-suite-history','pilot-turn','pilot-review','pilot-select','pilot-check','pilot-example','pilot-change',
       'pilot-workspace','crew-state','crew-supervisor'])
       emit(name + '.cjs',read(desktop + '/' + name + '.cjs'))
-  } else if (messaging) {
-    assert(!CREW_CLAUDE && !CREW_PATH && !CREW_SHIP && CREW_BRIDGE && voyage && repo)
-    const {checkBridge,BRIDGE}=createRequire(import.meta.url)('./native-package-check.cjs')
-    assert(path.basename(CREW_BRIDGE)===BRIDGE &&
-      checkBridge({root:path.dirname(CREW_BRIDGE),digest:CREW_BRIDGE_SHA256}).ok)
-    const ship=process.argv[11]
-    buildPlan.journal.statusShip=ship
-    const storage=createRequire(import.meta.url)('./crew-state.cjs').stage({home,repo,ship})
-    bridge={file:CREW_BRIDGE,digest:CREW_BRIDGE_SHA256,name:BRIDGE,checkBridge,storage}
-    for(const file of ['crew-state','crew-startup','native-package-check','crew-enrollment-status',
-      'packaged-dialogue','native-owner-dialogue','voyage-dialogue-host','voyage-dialogue',
-      'dialogue-outbox','thread-delivery'])
-      emit(file+'.cjs',read(desktop+'/'+file+'.cjs'))
   } else if (namedStatus || process.argv[10] === '--crew-status') {
     assert(!CREW_CLAUDE && !CREW_BRIDGE && (namedStatus || (!STOCK_ZIP && !PACK_TOOLS)) && process.argv.length === 12)
     buildPlan.journal.statusShip = process.argv[11]
@@ -205,8 +230,7 @@ if (journaling) {
       assert(checkBridge({ root: path.dirname(CREW_BRIDGE), digest: CREW_BRIDGE_SHA256 }).ok)
       bridge = { file: CREW_BRIDGE, digest: CREW_BRIDGE_SHA256, name: BRIDGE, checkBridge }
     }
-    for (const id of ['page', 'page-join', 'page-text']) emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-    for (const name of ['crew-host', 'own-session', 'own-engine', 'own-role', 'own-transcript', 'own-messages', 'tools-main', 'tools-server', 'goal', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'report-store', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol', 'layouts-main']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+    crewFiles()
   } else {
     buildPlan.journal.state = path.join(out, 'sitting')
     fs.mkdirSync(buildPlan.journal.state, {mode: 0o700})
@@ -216,21 +240,12 @@ if (journaling) {
   // main reads this for every journal build. A bridge build writes its pins once the
   // bundle exists, so one that stops early has no file here and refuses to open.
   if (!bridge) emit('crew-pins.cjs', 'module.exports = null\n')
-  emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
-  emit('decision-text.cjs', read(desktop + '/decision-text.cjs'))
-  emit('plan-hold.cjs', read(desktop + '/plan-hold.cjs'))
-  emit('presses.cjs', read(desktop + '/presses.cjs'))
-  emit('plan-approval.cjs', read(desktop + '/plan-approval.cjs'))
-  emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
-  emit('journal.cjs', read(desktop + '/journal.cjs'))
-  emit('sitting.cjs', read(desktop + '/sitting.cjs'))
-  emit('acceptance.cjs', read(desktop + '/acceptance.cjs'))
-  emit('quiz.cjs', read(desktop + '/quiz.cjs'))
-  emit('rulings.cjs', read(desktop + '/rulings.cjs'))
-  emit('voyage-drafts.cjs', read(desktop + '/voyage-drafts.cjs'))
-  emit('result-media.cjs', read(desktop + '/result-media.cjs'))
-  emit('evidence-files.cjs', read(desktop + '/evidence-files.cjs'))
-  emit('work.cjs', read(desktop + '/work.cjs'))
+  journalFiles()
+}
+if (installed) {
+  crewFiles()
+  journalFiles()
+  for (const name of ['installed', 'opening', 'putting-back', 'setup', 'keeper', 'keeper-others', 'keeper-words', 'keeper-alerts', 'keeper-main', 'bring-work', 'bring-wrote', 'updates']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
 }
 if (building) {
   const engine = process.argv[6]
@@ -280,17 +295,17 @@ const root = disposable ? base + '/' + profile : undefined
 emit(
   'package.json',
   JSON.stringify({
-    name: 'marlotte-development',
-    productName: name,
-    ...(messaging ? {dialogueBundle:1} : {}),
+    name: installed ? 'marlotte' : 'marlotte-development',
+    productName: installed ? 'Marlotte' : name,
+    installed,
     ...(namedStatus ? {statusBundle:1} : {}),
-    version: '0.1.0',
+    version: installed?.version ?? '0.1.0',
     codex, assignment, development,
     voyage: voyage ? { version:1, node:process.execPath, digest:sha(read(process.execPath)), engine:process.argv[6] } : undefined,
     buildPlan,
     main: (building || observing) && silent ? 'build-test.cjs' : voyage ? 'journey-test.cjs' : assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
     silent,
-    profile: kind,
+    profile: installed ? 'installed' : kind,
     base: disposable ? base : undefined,
     folder: disposable ? profile : undefined,
     pin,
@@ -334,7 +349,7 @@ emit(
   'index.html',
   `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-${reportHash}'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'">
-<title>Marlotte Development</title><link rel="stylesheet" href="theme.css">
+<title>${installed ? 'Marlotte' : 'Marlotte Development'}</title><link rel="stylesheet" href="theme.css">
 <main-host class="development">
 <header></header>
 <div class="tools" data-rename-hint hidden><span></span><button data-done></button></div>
@@ -352,6 +367,10 @@ emit(
 <dialog class="prefs" aria-labelledby="pref-title"></dialog><dialog class="scope"></dialog></main-host>
 <script src="page.js"></script></html>`,
 )
+// A file that is always loaded and was left out would only show when the app opens.
+for (const file of fs.readdirSync(stage).filter(name => name.endsWith('.cjs')))
+  for (const [, needs] of read(stage + '/' + file).toString().matchAll(/^(?:const|let|var) .*?require\('\.\/([\w-]+\.cjs)'\)/gm))
+    assert(fs.existsSync(stage + '/' + needs), file + ' needs ' + needs + ', which is not in this build')
 if (sourceOnly && !bridge && !namedStatus) process.exit(0)
 const { prepareBundle } = await import('./development-bundle.mjs')
 const { sign, archive, seal, a, plist } = await prepareBundle({
@@ -368,7 +387,7 @@ if (bridge) {
   // signing would change the pinned digest. The app's own seal covers the file.
   const { journal } = JSON.parse(read(stage + '/package.json')).buildPlan
   emit('crew-pins.cjs', `module.exports = ${JSON.stringify({ bridgeDigest: bridge.digest,
-    journalDigest: sha(JSON.stringify(journal)), ...(messaging ? {role:process.argv[12],storage:bridge.storage} : {launcherDigest:sha(read(journal.crew.claude))}) })}\n`)
+    journalDigest: sha(JSON.stringify(journal)), launcherDigest: sha(read(journal.crew.claude)) })}\n`)
   // The source tree is never a launchable copy of an enrolled package.
   try {
     await archive()

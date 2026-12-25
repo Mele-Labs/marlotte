@@ -1,3 +1,4 @@
+import { latest } from './latest'
 import { all, changes, find, fromLayout, keeps, newId, put, readable, reverse, settled, toLayout, type Arrangement, type Layout, type Narrowest } from './arrangement'
 
 // How each Voyage's overview is arranged: what the Engine last confirmed, what he has done since, and which
@@ -16,8 +17,8 @@ export type LayoutsPort = {
 export type Standing = 'kept' | 'unsaved' | 'conflict'
 // One change of his, and what others have changed since, block by block. `followed` and `follows`: whether the
 // place followed the default before it, and after it. Undo goes by these and never by whether the two are alike. `arranged`:
-// someone else has arranged the place since, which a new default alone is not.
-type Change = { from: Arrangement; to: Arrangement; since: Set<string>; followed: boolean; follows: boolean; arranged?: boolean }
+// someone else has arranged the place since, which a new default alone is not. `n`: its place among all he has changed.
+type Change = { from: Arrangement; to: Arrangement; since: Set<string>; followed: boolean; follows: boolean; arranged?: boolean; n: number }
 type Place = {
   // Without one, it is the Ship's own, which every Voyage he hasn't arranged shows.
   voyage?: string
@@ -29,6 +30,8 @@ type Place = {
   now: Arrangement; own: boolean
   // His, and not confirmed: on its way, and still to go.
   sent?: { layout: Layout | null }; next?: { layout: Layout | null }
+  // The last try got no answer, so it goes again once there is one.
+  waits?: boolean
   standing: Standing; theirs?: Saved
   done: Change[]; undone: Change[]
 }
@@ -81,13 +84,14 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
     const said = await port!.set({ voyage: p.voyage, base: p.number, layout: p.sent.layout }).catch((): Trouble => ({ state: 'unavailable' })), { layout } = p.sent
     p.sent = undefined
     p.past = asked
+    p.waits = said.state === 'unavailable'
     if (said.state === 'saved') {
       p.number = said.saved.number
       if (p.next) return void go(p)
       p.standing = 'kept'
       if (p === ship) {
         const next = layout ? whole(layout) : usual
-        p.done.push({ from: p.now, to: next, since: new Set(), followed: !p.own, follows: !layout })
+        p.done.push({ from: p.now, to: next, since: new Set(), followed: !p.own, follows: !layout, n: 0 })
         p.now = next
         p.own = !!layout
         follow()
@@ -118,9 +122,10 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
   // there since it was asked, and none is while he is moving something.
   async function look() {
     const p = at, mine = ++asked
-    if (!port || !p || !settledAt(p)) return
+    if (!port || !p || !settledAt(p) && !p.waits) return
     const said = await port.list(p.voyage!).catch((): Trouble => ({ state: 'unavailable' }))
     if (said.state !== 'ok' || p === at && holding) return
+    for (const x of [ship, p]) if (x.waits && x.next && !x.sent) { x.waits = false; void go(x) }
     for (const x of [ship, p]) {
       if (!settledAt(x) || mine <= x.past) continue
       confirmed(x, said.layouts.find(l => (l.voyage ?? undefined) === x.voyage) ?? { number: 0, layout: null })
@@ -139,7 +144,7 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
       // The default may have changed since he left it. What came before that change must leave it alone.
       const theirs = changes(c.from, ship.now), last = from.at(-1)
       for (const x of last?.follows ? [last] : from) for (const y of theirs) x.since.add(y)
-      to.push({ from: now, to: c.from, since: theirs, followed, follows: true })
+      to.push({ from: now, to: c.from, since: theirs, followed, follows: true, n: latest.turned() })
       set(ship.now, false)
       return { state: 'done' }
     }
@@ -154,7 +159,7 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
       for (const x of from) { x.arranged = true; for (const y of own) x.since.add(y) }
       return full ? { state: 'full' } : { state: 'theirs', ids: blocked }
     }
-    to.push({ from: now, to: next, since: new Set(), followed, follows: false })
+    to.push({ from: now, to: next, since: new Set(), followed, follows: false, n: latest.turned() })
     set(next)
     return { state: 'done' }
   }
@@ -166,6 +171,8 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
     newer: () => !!at && newer(at), shipNewer,
     standing: () => at?.standing ?? 'kept', shipStanding: () => ship.standing,
     settled: () => places().every(settledAt),
+    // Something here is kept from the Engine only because it wasn't answering.
+    waits: () => !!at?.waits || !!ship.waits,
 
     // ---- What happens ----
     open(voyage: string) {
@@ -189,8 +196,8 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
       if (!at || !can() || same(next, at.now)) return true
       if (!keeps(toLayout(next))) return false
       const last = at.done.at(-1)
-      if (joins && last && !last.follows && !last.since.size && same(last.to, at.now)) last.to = next
-      else at.done = [...at.done.slice(-49), { from: at.now, to: next, since: new Set(), followed: !at.own, follows: false }]
+      if (joins && last && latest.last(last.n) && !last.follows && !last.since.size && same(last.to, at.now)) last.to = next
+      else at.done = [...at.done.slice(-49), { from: at.now, to: next, since: new Set(), followed: !at.own, follows: false, n: latest.change() }]
       at.undone = []
       set(next)
       return true
@@ -198,9 +205,14 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
     // He chooses to follow the default.
     toDefault() {
       if (!at?.own || !can() || shipNewer()) return
-      at.done = [...at.done.slice(-49), { from: at.now, to: ship.now, since: new Set(), followed: false, follows: true }]
+      at.done = [...at.done.slice(-49), { from: at.now, to: ship.now, since: new Set(), followed: false, follows: true, n: latest.change() }]
       at.undone = []
       set(ship.now, false)
+    },
+    // The number of what would be taken back or done again, or 0.
+    turn(again: boolean): number {
+      const n = can() ? (again ? at!.undone : at!.done).at(-1)?.n ?? 0 : 0
+      return !again || latest.standing(n) ? n : 0
     },
     undo: () => at && take(at.done, at.undone),
     redo: () => at && take(at.undone, at.done),
@@ -242,12 +254,12 @@ export function arranging(port: LayoutsPort | undefined, { usual, least, shortes
       if (p === ship) { confirmed(p, theirs); return follow() }
       p.done = p.undone = []
       confirmed(p, theirs)
-      p.done = same(now, p.now) ? done : [...done.slice(-49), { from: now, to: p.now, since: new Set(), followed: !own, follows: !p.own }]
+      p.done = same(now, p.now) ? done : [...done.slice(-49), { from: now, to: p.now, since: new Set(), followed: !own, follows: !p.own, n: latest.change() }]
       if (same(now, p.now)) p.undone = undone
     },
-    // Waits for what is on its way, and says whether the Engine now has everything.
+    // Waits for what is on its way, tries once more what didn't get there, and says whether the Engine now has everything.
     async close() {
-      if (places().some(p => p.sent)) await new Promise<void>(go => resting.push(go))
+      places().filter(p => !newer(p)).forEach(p => void go(p)); if (places().some(p => p.sent)) await new Promise<void>(go => resting.push(go))
       return places().every(settledAt)
     },
   }

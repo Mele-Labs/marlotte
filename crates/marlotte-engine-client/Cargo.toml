@@ -24,4 +24,4 @@ tokio-tungstenite = { version = "0.29", default-features = false, features = ["h
 
 [dev-dependencies]
 tempfile = { version = "3", default-features = false }
-tokio = { version = "1", default-features = false, features = ["macros", "rt"] }
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "test-util"] }

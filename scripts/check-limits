@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""Hold a Ship to its limits: nothing new goes over, and what is already over may not pass its cap.
+
+    scripts/check-limits                   the working tree, against where this branch left local main
+    scripts/check-limits --at HEAD         one commit
+    scripts/check-limits --base COMMIT     what the limits and caps are compared with
+    scripts/check-limits --json            the measurements, for a program to read
+    scripts/check-limits --record [FILE...]
+                                           lower the caps, of these files or of all, to today's sizes
+    scripts/check-limits --raise WHY FILE...
+                                           raise the caps of these files to exactly today's sizes, on record
+
+limits.json at the repository's root holds the rules. Each has a limit, its unit and a command that measures.
+The command can be any program in any language. It runs in a folder holding the files, and prints one JSON
+object a line, at least one: "file" and "value", and "name" and "line" where they help. A value is rounded up.
+This script knows nothing about code. scripts/measure-size is the command Marlotte uses. Where the main
+branch isn't called main, give --base.
+
+What is over its limit needs a cap, and may not pass it. Limits, caps and what is left out are compared with
+the base commit and may only get stricter. The one way up is --raise, for two finished branches that grew the
+same thing. It refuses what is new since the base, and keeps the reason in limits.json. Every run whose base is
+older prints the raise as RAISED. A cap follows a renamed file, and a function that moves to another file under
+the same name: run --record with both files at once, even if one is gone. --record adds a cap only for what a stricter limit, a new rule or a
+shorter leave_out newly covers.
+
+Exit: 0 holds, 1 broken, 2 could not check. Any program that keeps to these three can hold a rule.
+
+What it cannot see: whether the split was a good one, whether a freed cap went to another function that only
+shares the name, whether a raised function is a new one under a name the file already had, whether a reason in "raised" was written by hand, or whether a change to this script or to a
+measuring command makes them miss something. Someone has to notice that in review.
+"""
+import argparse
+import collections
+import fnmatch
+import json
+import math
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+LIMITS = "limits.json"
+RULE = {"id": str, "unit": str, "limit": int, "measure": list, "new": str, "grown": str}
+
+RAISE = {"rule", "file", "name", "from", "to", "why"}
+
+
+class CannotCheck(Exception):
+    pass
+
+
+def git(*args, index=None):
+    run = subprocess.run(["git", *args], env={**os.environ, "GIT_INDEX_FILE": index} if index else None, capture_output=True)
+    if run.returncode:
+        raise CannotCheck(f"git {args[0]}: {run.stderr.decode(errors='replace').strip()}")
+    return run.stdout
+
+
+def commit_id(name):
+    return git("rev-parse", "--verify", name + "^{commit}").decode().strip()
+
+
+# ---- the limits file
+
+def read_limits(text, where):
+    try:
+        limits = json.loads(text)
+        ids = [rule["id"] for rule in limits["rules"]]
+        good = len(set(ids)) == len(ids) and set(limits["caps"]) <= set(ids) \
+            and all(isinstance(rule[key], kind) for rule in limits["rules"] for key, kind in RULE.items()) \
+            and all(isinstance(glob, str) for glob in limits["leave_out"]) \
+            and all(set(entry) == RAISE for entry in limits.setdefault("raised", [])) \
+            and all(type(cap) is int for rule in ids for _, _, cap in flat(limits["caps"].get(rule, {})))
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise CannotCheck(f"{where} can't be read: {error!r}") from None
+    if not good:
+        raise CannotCheck(f"{where} can't be read: a rule needs {', '.join(RULE)}, and every cap needs a rule and a whole number")
+    return limits
+
+
+def flat(caps):
+    """Caps are {file: {name: [sizes]}}. Yields (file, name, size). The name is empty for a whole file."""
+    return [(file, name, size) for file, names in caps.items() for name, sizes in names.items() for size in sizes]
+
+
+def nest(rows):
+    caps = {}
+    for file, name, size in sorted(rows, key=lambda row: (row[0], row[1], -row[2])):
+        caps.setdefault(file, {}).setdefault(name, []).append(size)
+    return caps
+
+
+def write_limits(limits):
+    """One line for each file, so two branches that lower different caps don't conflict."""
+    head = {key: value for key, value in limits.items() if key not in ("caps", "raised")}
+    raises = [f"    {json.dumps(entry, ensure_ascii=False)}" for entry in limits["raised"]]
+    text = json.dumps(head, indent=2, ensure_ascii=False)[:-2] + ',\n  "raised": [' + \
+        ("\n" + ",\n".join(raises) + "\n  " if raises else "") + '],\n  "caps": {'
+    parts = []
+    for rule in limits["rules"]:
+        rows = [f"      {json.dumps(file, ensure_ascii=False)}: {json.dumps(names, ensure_ascii=False)}"
+                for file, names in limits["caps"].get(rule["id"], {}).items()]
+        parts.append(f"\n    {json.dumps(rule['id'])}: {{" + ("\n" + ",\n".join(rows) + "\n    }" if rows else "}"))
+    return text + ",".join(parts) + "\n  }\n}\n"
+
+
+# ---- measuring
+
+def place_files(folder, commit, leave_out):
+    """Puts a copy of every file that counts in `folder`, so a measuring command sees those and nothing else."""
+    if commit:
+        listed = git("ls-tree", "-r", "-z", "--full-tree", commit).decode().split("\0")
+        names = [line.split("\t", 1)[1] for line in listed if line.startswith("100")]
+    else:
+        names = git("ls-files", "-z", "-co", "--exclude-standard").decode().split("\0")
+        names = [name for name in set(names) if name and os.path.isfile(name) and not os.path.islink(name)]
+    names = [name for name in names if not any(fnmatch.fnmatchcase(name, glob) for glob in leave_out)]
+    # An index of its own, so a commit is written out without touching the repository's.
+    env = {**os.environ, "GIT_INDEX_FILE": os.path.join(folder, "index")}
+    files = os.path.join(folder, "files")
+    os.mkdir(files)
+    if commit:
+        for args, data in ((["read-tree", commit], None),
+                           (["checkout-index", "-z", "--stdin", f"--prefix={files}/"], "\0".join(names).encode())):
+            run = subprocess.run(["git", *args], env=env, input=data, capture_output=True)
+            if run.returncode:
+                raise CannotCheck(f"git {args[0]}: {run.stderr.decode(errors='replace').strip()}")
+    else:
+        for name in names:
+            target = pathlib.Path(files, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(pathlib.Path(name).read_bytes())
+    return files
+
+
+def measure(rule, folder, root):
+    command = [os.path.join(root, rule["measure"][0]) if "/" in rule["measure"][0] else rule["measure"][0], *rule["measure"][1:]]
+    try:
+        run = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+    except OSError as error:
+        raise CannotCheck(f"{rule['id']}: {error}") from None
+    if run.returncode:
+        raise CannotCheck(f"{rule['id']}: {' '.join(rule['measure'])} failed. {run.stderr.strip()}")
+    try:
+        rows = [json.loads(line) for line in run.stdout.splitlines()]
+        rows = [{"file": r["file"], "name": r.get("name", ""), "line": r.get("line"), "value": math.ceil(r["value"])} for r in rows]
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
+        raise CannotCheck(f"{rule['id']}: {' '.join(rule['measure'])} printed something that is not a measurement: {error!r}") from None
+    if not rows:
+        raise CannotCheck(f"{rule['id']}: {' '.join(rule['measure'])} measured nothing")
+    return sorted(rows, key=lambda r: -r["value"])
+
+
+# ---- comparing. Rows that share a file and a name are paired largest first.
+
+def past_cap(rule, rows, caps, renames):
+    problems, seen = [], {}
+    for row in rows:
+        if row["value"] <= rule["limit"]:
+            continue
+        key = row["file"], row["name"]
+        index = seen[key] = seen.get(key, -1) + 1
+        allowed = caps.get(row["file"], {}).get(row["name"], [])[index:index + 1]
+        if allowed and row["value"] <= allowed[0]:
+            continue
+        was = renames.get(row["file"])
+        what = f"{row['name'] or 'This file'} is {row['value']:,} {rule['unit']}"
+        say = f"{what}. It was already over and may not pass {allowed[0]:,}. {rule['grown']}" if allowed \
+            else f"{what}. The limit is {rule['limit']:,}. {rule['new']}" if row["name"] not in caps.get(was, {}) \
+            else f"{what}. It was {was}, which has a cap. Carry it over with: scripts/check-limits --record {row['file']}"
+        problems.append({**row, "rule": rule["id"], "allowed": allowed[0] if allowed else rule["limit"], "say": say})
+    return problems
+
+
+def pair(old, new, renames):
+    """Gives each size in `new` a cap from `old`, each cap counting once. Returns (row, cap, covered) for each.
+
+    A size takes the smallest cap that covers it: in the same place, then under the file's old name, then on a
+    function of the same name anywhere. What no cap covers has grown, or is new. There the largest in its place goes
+    with the place's largest cap, so what grew keeps the cap it passed.
+    """
+    rows = sorted(flat(new), key=lambda row: -row[2])
+    spare = sorted(flat(old), key=lambda row: row[2])
+    given = {}
+    home = lambda row, cap: cap[1] == row[1] and cap[0] in (row[0], renames.get(row[0]))
+
+    def cover(i, fits):
+        given[i] = next((cap for cap in spare if cap[1] == rows[i][1] and cap[2] >= rows[i][2] and fits(cap)), None)
+        if given[i]:
+            spare.remove(given[i])
+        return given[i]
+
+    for source in (lambda file: file, renames.get):
+        for i, row in enumerate(rows):
+            given.get(i) or cover(i, lambda cap: cap[0] == source(row[0]))
+    for i, row in enumerate(rows):
+        if given[i] or row[1] and cover(i, lambda cap: True):
+            continue
+        place = [n for n, other in enumerate(rows) if other[:2] == row[:2] and (n == i or given[n] and home(row, given[n]))]
+        caps = sorted([given[n] for n in place if given[n]] + [cap for cap in spare if home(row, cap)], key=lambda cap: -cap[2])
+        spare = [cap for cap in spare if not home(row, cap)]
+        for n in place:
+            given[n] = caps.pop(0) if caps else None
+        spare = sorted(spare + caps, key=lambda cap: cap[2])
+    return [(row, given[i] and given[i][2], bool(given[i]) and given[i][2] >= row[2]) for i, row in enumerate(rows)]
+
+
+def newly_covered(old, new, rule, row, renames):
+    """Whether these limits hold what the base's did not: by a new rule, a shorter leave_out or a lower limit."""
+    was = next((was for was in old["rules"] if was["id"] == rule), None) if old else None
+    return not was or row[2] <= was["limit"] or any(fnmatch.fnmatchcase(renames.get(row[0], row[0]), glob)
+                                                         for glob in set(old["leave_out"]) - set(new["leave_out"]))
+
+
+def entries(limits):
+    return collections.Counter(json.dumps(entry, sort_keys=True) for entry in limits["raised"])
+
+
+def loosened(old, new, renames):
+    """What `new` allows that `old` did not. Returns the problems, and the higher caps a new raise explains."""
+    problems, raised = [], []
+
+    def problem(rule, text):
+        problems.append({"file": LIMITS, "name": "", "line": None, "rule": rule, "say": text})
+
+    if entries(old) - entries(new):
+        problem("raised", 'An entry is gone from "raised". Put it back.')
+    spare = [json.loads(entry) for entry in (entries(new) - entries(old)).elements()]
+    rules = {rule["id"]: rule for rule in new["rules"]}
+    for was in old["rules"]:
+        now = rules.get(was["id"])
+        if not now:
+            problem(was["id"], "This rule was taken out. Put it back.")
+            continue
+        if now["limit"] > was["limit"] or now["unit"] != was["unit"]:
+            problem(was["id"], f"The limit went from {was['limit']:,} {was['unit']} to {now['limit']:,} {now['unit']}. Put it back.")
+        for row, cap, covered in pair(old["caps"].get(was["id"], {}), new["caps"].get(was["id"], {}), renames):
+            if covered or newly_covered(old, new, was["id"], row, renames):
+                continue
+            file, name, size = row
+            why = [entry for entry in spare if entry["rule"] == was["id"] and entry["name"] == name
+                   and (name or entry["file"] in (file, renames.get(file))) and entry["why"].strip()]
+            if match := next((entry for entry in why if entry["to"] >= size), None):
+                spare.remove(match)
+                raised.append({"rule": was["id"], "file": file, "name": name, "from": cap or was["limit"], "to": size,
+                               "why": "; ".join(dict.fromkeys(entry["why"] for entry in why))})
+            else:
+                problem(was["id"], f"The cap of {size:,} for {name + ' in ' if name else ''}{file} is new or higher. A cap only goes down.")
+    for glob in new["leave_out"]:
+        if glob not in old["leave_out"]:
+            problem("leave_out", f'"{glob}" is newly left out. Take it off the list.')
+    return problems, raised
+
+
+def record(limits, measured, old, renames, files):
+    """Lowers caps to today's sizes, moving them with what moved. Without files, every cap."""
+    for rule in limits["rules"]:
+        caps = flat(limits["caps"].get(rule["id"], {}))
+        near = {*files, *(renames.get(file) for file in files)}
+        mine = [row for row in caps if not files or row[0] in near]
+        now = [(row["file"], row["name"], row["value"]) for row in measured[rule["id"]]
+               if row["value"] > rule["limit"] and (not files or row["file"] in files)]
+        kept = [row for row in caps if row not in mine]
+        for row, cap, covered in pair(nest(mine), nest(now), renames):
+            if covered or cap is None and newly_covered(old, limits, rule["id"], row, renames):
+                kept.append(row)
+            elif cap is not None:
+                kept.append((row[0], row[1], cap))
+        limits["caps"][rule["id"]] = nest(kept)
+    # A raise goes with a renamed file, since a base from before the raise knows neither name.
+    for file, was in renames.items():
+        if (not files or file in files) and not os.path.exists(was):
+            carried = [{**entry, "file": file} for entry in limits["raised"] if entry["file"] == was]
+            limits["raised"] += [entry for entry in carried if entry not in limits["raised"]]
+
+
+def raise_caps(limits, measured, before, renames, files, why):
+    """Raises what is past its cap in these files to exactly its size, and writes down each raise."""
+    for rule in limits["rules"]:
+        rows = measured[rule["id"]]
+        caps = limits["caps"][rule["id"]]
+        there = collections.Counter((row["file"], row["name"]) for row in before[rule["id"]])
+        for problem in past_cap(rule, rows, caps, {}):
+            if problem["file"] not in files:
+                continue
+            file, name = problem["file"], problem["name"]
+            sizes = [row["value"] for row in rows if (row["file"], row["name"]) == (file, name) and row["value"] > rule["limit"]]
+            if len(sizes) > max(there[file, name], there[renames.get(file), name]):
+                raise CannotCheck(f"--raise is only for what the base already has. New there: {name + ' in ' if name else ''}{file}")
+            caps.setdefault(file, {})[name] = sizes
+            limits["raised"].append({"rule": rule["id"], "file": file, "name": name, "from": problem["allowed"], "to": problem["value"], "why": why})
+        limits["caps"][rule["id"]] = nest(flat(caps))
+
+
+def renames_since(base, commit):
+    """{new name: old name}. With -B, a rename whose old name another file took is there too, as a copy."""
+    diff = ["diff", "-z", "-B", "-M", "--diff-filter=RC", "--name-status", base]
+    if commit:
+        out = git(*diff, commit)
+    else:
+        # Through a copy of the index that knows the untracked files, so the repository's own stays as it is.
+        with tempfile.TemporaryDirectory() as folder:
+            index = os.path.join(folder, "index")
+            shutil.copyfile(git("rev-parse", "--git-path", "index").decode().rstrip("\n"), index)
+            git("add", "-N", ".", index=index)
+            out = git(*diff, index=index)
+    out = out.decode().split("\0")
+    return {out[i + 2]: out[i + 1] for i in range(0, len(out) - 2, 3)}
+
+
+# ---- the command
+
+def read_at(commit):
+    if not git("ls-tree", "--full-tree", commit, "--", LIMITS):
+        return None
+    return read_limits(git("show", f"{commit}:{LIMITS}"), f"{LIMITS} at {commit[:10]}")
+
+
+def measure_all(limits, commit, root):
+    with tempfile.TemporaryDirectory() as folder:
+        files = place_files(folder, commit, limits["leave_out"])
+        return {rule["id"]: measure(rule, files, root) for rule in limits["rules"]}
+
+
+def check(args):
+    root = git("rev-parse", "--show-toplevel").decode().rstrip("\n")
+    os.chdir(root)
+    commit = commit_id(args.at) if args.at else None
+    base = commit_id(args.base) if args.base else git("merge-base", commit or "HEAD", "refs/heads/main").decode().strip()
+    limits = read_at(commit) if commit else read_limits(pathlib.Path(LIMITS).read_text(), LIMITS) if os.path.exists(LIMITS) else None
+    if not limits:
+        raise CannotCheck(f"{LIMITS} is missing")
+    old = read_at(base)
+    renames = renames_since(base, commit)
+    measured = measure_all(limits, commit, root)
+    if args.record or args.why:
+        if unknown := [file for file in args.files if not os.path.isfile(file)
+                       and not any(file in caps for caps in limits["caps"].values())]:
+            raise CannotCheck(f"No such file from the repository's root: {', '.join(unknown)}")
+        record(limits, measured, old, renames, args.files)
+        if args.why:
+            raise_caps(limits, measured, measure_all(limits, base, root), renames, args.files, args.why)
+        pathlib.Path(LIMITS).write_text(write_limits(limits))
+    broken = [problem for rule in limits["rules"]
+              for problem in past_cap(rule, measured[rule["id"]], limits["caps"].get(rule["id"], {}), renames)]
+    left, raised = loosened(old, limits, renames) if old else ([], [])
+    broken += left
+    rules = [{"id": rule["id"], "unit": rule["unit"], "limit": rule["limit"], "measured": len(measured[rule["id"]]),
+              "over": sum(row["value"] > rule["limit"] for row in measured[rule["id"]]), "largest": measured[rule["id"]][0]["value"],
+              "broken": sum(problem["rule"] == rule["id"] for problem in broken)} for rule in limits["rules"]]
+    return {"holds": not broken, "commit": commit, "base": base, "rules": rules, "raised": raised, "broken": broken}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--at")
+    parser.add_argument("--base")
+    only = parser.add_mutually_exclusive_group()
+    only.add_argument("--json", action="store_true")
+    only.add_argument("--record", action="store_true")
+    only.add_argument("--raise", dest="why", metavar="WHY")
+    parser.add_argument("files", nargs="*", metavar="FILE")
+    args = parser.parse_args()
+    if (args.record or args.why is not None) and args.at:
+        parser.error("--record and --raise write the working tree, so they take no --at")
+    if args.why is not None and not (args.why.strip() and args.files):
+        parser.error("--raise needs a reason and then the files")
+    if args.files and not (args.record or args.why):
+        parser.error("only --record and --raise take files")
+    try:
+        result = check(args)
+    except CannotCheck as error:
+        print(f"Limits: could not check. {error}", file=sys.stderr)
+        return 2
+    except Exception as error:  # Python would exit 1, which means broken.
+        print(f"Limits: could not check. {error!r}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(result, indent=1, ensure_ascii=False))
+        return int(not result["holds"])
+    for problem in result["broken"]:
+        line = f":{problem['line']}" if problem["line"] else ""
+        print(f"{problem['file']}{line}  [{problem['rule']}]\n    {problem['say']}", file=sys.stderr)
+    for entry in result["raised"]:
+        print(f"RAISED  {entry['file']}{' ' + entry['name'] if entry['name'] else ''}, {entry['rule']}: {entry['from']:,} to {entry['to']:,}. {entry['why']}")
+    for rule in result["rules"]:
+        print(f"{rule['id']}: {'broken' if rule['broken'] else 'holds'}. {rule['over']:,} of {rule['measured']:,} over {rule['limit']:,} {rule['unit']}, the largest {rule['largest']:,}.")
+    return int(not result["holds"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,4 +1,4 @@
-// Local development packaging only. The caller owns a fresh private output
+// Local packaging only. The caller owns a fresh private output
 // directory, the verified tool lease and the staged sources. No installation.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,8 +11,9 @@ import assert from 'node:assert/strict'
 const run = (c, ...args) => execFileSync(c, args, { encoding: 'utf8' }).trim()
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
-export async function prepareBundle({ out, stage, name, profile, silent, STOCK_ZIP, PACK_TOOLS }) {
-  assert(name === 'Marlotte Development' && ['dev','test','preview'].includes(profile))
+// `installed` is for desktop/package-app.mjs: { identifier, version, number, icon, identity, keychain }.
+export async function prepareBundle({ out, stage, name, profile, silent, STOCK_ZIP, PACK_TOOLS, installed }) {
+  assert(installed ? name === 'Marlotte' && profile === 'dev' : name === 'Marlotte Development' && ['dev','test','preview'].includes(profile))
   assert(createRequire(import.meta.url)('./startup.cjs').disposableBase.test(path.dirname(out)) && /^[a-z]+$/.test(path.basename(out)) && fs.realpathSync.native(out) === out)
   const app = path.join(out, name + '.app')
   const c = app + '/Contents'
@@ -33,7 +34,8 @@ export async function prepareBundle({ out, stage, name, profile, silent, STOCK_Z
       '/usr/bin/codesign',
       '--force',
       '--sign',
-      '-',
+      installed?.identity ?? '-',
+      ...(installed?.keychain ? ['--keychain', installed.keychain] : []),
       '--timestamp=none',
       '--options',
       'runtime',
@@ -46,7 +48,14 @@ export async function prepareBundle({ out, stage, name, profile, silent, STOCK_Z
   fs.renameSync(c + '/MacOS/Electron', c + '/MacOS/' + name)
   for (const key of ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable'])
     pb('Set :' + key + ' ' + name)
-  pb(
+  if (installed) {
+    pb('Set :CFBundleIdentifier ' + installed.identifier)
+    pb('Set :CFBundleShortVersionString ' + installed.version)
+    pb('Set :CFBundleVersion ' + installed.number)
+    pb('Set :CFBundleIconFile marlotte.icns')
+    fs.copyFileSync(installed.icon, c + '/Resources/marlotte.icns')
+    fs.unlinkSync(c + '/Resources/electron.icns')
+  } else pb(
     'Set :CFBundleIdentifier com.melelabs.marlotte.development' +
       (profile === 'dev' ? '' : '.' + profile),
   )

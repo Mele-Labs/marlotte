@@ -31,7 +31,7 @@ if (own) {
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const note = x => { if (shots) console.log(x) }
-let engine, app
+let engine, app; require('./fixtures/known.cjs').leftIn(base)
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 async function stop(signal = 'SIGTERM') { const ended = gone(engine); engine.kill(signal); await ended }
 function ask(body, headers = {}) {
@@ -327,9 +327,9 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     assert.deepEqual(copy('Spelling').paragraphs.map(p => p.text), ['The harbor lamp is lit.', '> Second line.'])
     // Chosen under "Turn into", by a press and then by keys, and saved by itself once he leaves.
     const saved = async want => { await me.list(); for (let i = 0; i < 100 && copy('Spelling').paragraphs.at(-1).text !== want; i++) await wait(100); assert.equal(copy('Spelling').paragraphs.at(-1).text, want) }
-    const handle = async () => { await me.list(); await me.page('Spelling'); await me.run('hover', '[data-page-block]:last-of-type [data-words]'); await me.click('[data-block-grip]'); await me.until(`document.querySelector('[data-block-menu]')`) }
-    await handle(); await me.click('[data-block-menu] [aria-haspopup]'); await me.click('#page-menu-more-1'); await saved('# Second line.')
-    await handle(); for (const key of ['Up', 'Return', 'Down', 'Return']) await me.key(key); await saved('## Second line.')
+    const handle = async () => { await me.list(); await me.page('Spelling'); await me.run('hover', '[data-page-block]:last-of-type [data-words]'); await me.click('[data-block-grip]'); await me.until(`document.querySelector('dialog[data-module-menu]')`) }
+    await handle(); await me.click('dialog[data-module-menu] [aria-haspopup]'); await me.click('[data-sub-menu] [data-edits]:nth-of-type(2)'); await saved('# Second line.')
+    await handle(); for (const key of ['T', 'Right', 'Down', 'Down', 'Return']) await me.key(key); await saved('## Second line.')
   })
 
   await step('3b. two copies change different lines: they join and save, on screen and after he has left', async () => {

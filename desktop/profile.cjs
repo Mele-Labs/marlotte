@@ -1,7 +1,7 @@
 // One synchronous writer behind the main process lock. The receipt is independent
 // of marker removal. Absence of a marker alone never confirms a replacement.
 const fs = require('node:fs')
-const path = require('node:path')
+const path = require('node:path'), attention = require('./attention.cjs')
 const { createHash } = require('node:crypto')
 const { isDeepStrictEqual: same } = require('node:util')
 const bound = 65536
@@ -52,7 +52,8 @@ function flush(dir) {
     fs.closeSync(fd)
   }
 }
-function write(dir, name, obj) {
+// `last` runs once the whole of it is on disk, right before it takes its place.
+function write(dir, name, obj, last) {
   const data = JSON.stringify(obj)
   valid(Buffer.byteLength(data) <= bound)
   const file = path.join(dir, 'pending')
@@ -63,6 +64,7 @@ function write(dir, name, obj) {
   } finally {
     fs.closeSync(fd)
   }
+  last?.()
   fs.renameSync(file, path.join(dir, name))
   flush(dir)
 }
@@ -222,7 +224,7 @@ function desktop(root, model) {
   }
   const port = open(dir, model, undefined, legacy ? '' : history || 'invalid', first)
   if (!history || port.draft.snapshot().problem) ship = undefined
-  return { ...port, preferences: withChoices(port.preferences, apart(dir, 'choices', { revision: 0, set: {} }, model.choices), model), first, history, ship, sections: apart(dir, 'sections', '', model.arranged), beside: apart(dir, 'beside', undefined, model.besideWidth) }
+  return { ...port, preferences: withChoices(port.preferences, apart(dir, 'choices', { revision: 0, set: {} }, model.choices), model), first, history, ship, sections: apart(dir, 'sections', '', model.arranged), blocks: apart(dir, 'blocks', '', model.blocked), away: apart(dir, 'away', '', model.awayFrom), sidebar: apart(dir, 'sidebar', '', model.railed), attention: apart(dir, 'attention', attention.BLANK, attention.fits), beside: apart(dir, 'beside', undefined, model.besideWidth) }
 }
 // Profile identity. A write-once record named `profile` at the root states
 // the profile's kind and data schema. It is assessed before anything in the
@@ -490,14 +492,18 @@ function apart(dir, name, none, fits) {
   }
   return {
     read: () => value,
+    // There is a file, and it is damaged or from a later version.
+    unread: () => aside,
     save(next) {
       if (!fits(next)) return false
       try {
         directory(dir)
-        if (aside) fs.renameSync(file, `${file}-unread-${Date.now()}`)
-        aside = false
         fs.rmSync(path.join(dir, 'pending'), { force: true })
-        write(dir, name, { schema: 1, [name]: next })
+        // A save that fails leaves the old file where it is, so the next launch still says it can't be read.
+        write(dir, name, { schema: 1, [name]: next }, () => {
+          if (aside) fs.renameSync(file, `${file}-unread-${Date.now()}`)
+          aside = false
+        })
         value = next
         return true
       } catch {

@@ -1,6 +1,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::Since;
+
 /// Why an update step failed. Each failure state the updater shows has its own variant, so the UI never has to read a
 /// message to know which one it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,16 +21,43 @@ pub enum UpdateError {
     UnpackFailed { cause: String },
     /// There is no kept previous build to go back to.
     NoPreviousBuild,
+    /// Going back means going back to an earlier copy of the data too, and this was written since. The person agrees to
+    /// exactly this before it is done, so data that changed meanwhile in any way is refused with the new count.
+    WrittenSince(Since),
+    /// Another program is replacing the app, or the last update is not settled yet. Nothing was changed.
+    UnderWay,
+    /// The data is not there, or it is empty, and there has been some. Nothing was changed.
+    DataGone,
     /// Reading, writing or moving a file failed.
     Io { cause: String },
     /// The Engine a switch replaced could not be stopped, or the new one could not be started.
     EngineRestartFailed { cause: String },
+    /// An Engine or another program has the data open. Nothing was changed.
+    EngineBusy { cause: String },
 }
 
 impl UpdateError {
     /// One line for the operation log's `cause`.
     pub fn cause(&self) -> String {
         self.to_string()
+    }
+
+    /// What the window says a sentence of its own for. `cause` is the detail under it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::CheckFailed { .. } => "offline",
+            Self::DownloadInterrupted { .. } => "interrupted",
+            Self::NotEnoughSpace { .. } => "noRoom",
+            Self::ShaMismatch { .. } | Self::UnpackFailed { .. } => "damaged",
+            Self::SignatureMismatch { .. } => "notMarlotte",
+            Self::NoPreviousBuild => "noEarlier",
+            Self::WrittenSince(_) => "writtenSince",
+            Self::UnderWay => "underWay",
+            Self::EngineBusy { .. } => "engineBusy",
+            Self::DataGone => "dataGone",
+            Self::EngineRestartFailed { .. } => "engineStopped",
+            Self::Io { .. } => "unknown",
+        }
     }
 }
 
@@ -46,7 +75,20 @@ impl fmt::Display for UpdateError {
             Self::SignatureMismatch { cause } => write!(f, "signature mismatch: {cause}"),
             Self::UnpackFailed { cause } => write!(f, "unpack failed: {cause}"),
             Self::NoPreviousBuild => write!(f, "no previous build is kept"),
-            Self::Io { cause } => write!(f, "{cause}"),
+            Self::DataGone => write!(f, "Marlotte's data is not there, or it is empty, so nothing was installed"),
+            Self::WrittenSince(Since { written, .. }) => write!(
+                f,
+                "going back would leave {} Pages, {} Voyages, {} messages, {} reports, {} decisions, {} rules{}",
+                written.pages,
+                written.voyages,
+                written.messages,
+                written.reports,
+                written.decisions,
+                written.rules,
+                if written.more { " and more" } else { "" }
+            ),
+            Self::UnderWay => write!(f, "another update is under way; nothing was changed"),
+            Self::Io { cause } | Self::EngineBusy { cause } => write!(f, "{cause}"),
             Self::EngineRestartFailed { cause } => write!(f, "Engine restart failed: {cause}"),
         }
     }

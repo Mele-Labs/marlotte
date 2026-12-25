@@ -15,9 +15,8 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', base,
   'workspace/components/journal.ts', 'workspace/components/rail.ts', 'workspace/components/desktop.ts', 'workspace/model/preferences.ts'],
   { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, needsYouFocus, railVoyage, journalWaiting, oldestFirst, recordLabel, needsYouShortcut,
-  sittingHTML, sittingCount, sittingName, sittingListed, sittingChosen, sittingFocus, sittingNext, sittingOutcome, railSitting,
-  stepHTML, reviewHTML } = require(join(base, 'components/journal.js'))
+const { journalHTML, railVoyage, journalWaiting, oldestFirst, recordLabel, needsYouShortcut, waitingIn, tabsIn,
+  sittingHTML: sitting, sittingOutcome, questionsHTML, planHTML, stepHTML, resultsHTML } = require(join(base, 'components/journal.js'))
 const { icon } = require(join(base, 'design/ui.js'))
 const { railMove, railWidth, railKey, railStep, railTip, trail } = require(join(base, 'components/rail.js'))
 const prefs = require(join(base, 'model/preferences.js'))
@@ -32,6 +31,10 @@ const view = (over = {}) => ({
   state: 'ready', read: at, voyage: { slug: 'v', title: 'Desktop restyle', status: 'open', recorded: at },
   revision: 1, steps: [], decisions: [], decided: [], omitted: 0, partial: false, ...over,
 })
+// The Sitting with one thing on show, the first that can be answered unless another is named.
+const keys = v => waitingIn(v).map(w => w.key + (w.sent ? ' sent' : ''))
+const sittingHTML = (v, key = waitingIn(v).find(w => !w.sent)?.key) => sitting(v, { key, at: 1, of: waitingIn(v).length, later: 0, sending: waitingIn(v).filter(w => w.sent).length })
+const tabs = v => tabsIn(v).map(t => t.tab + ' ' + t.html.replace(/<span class="visually-hidden">.*?<\/span>/g, '').replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, '|').split('|').filter(Boolean).slice(1).join('')).map(x => x.trim())
 const band = html => html.match(/<section data-waiting[\s\S]*?<\/section>/)[0]
 // A step whose assignment has a handback waiting on the owner, recorded at `seq`.
 const handback = (id, title, hseq, extra = {}) => ({ level: 'recorded', at, id, title, status: 'in_progress',
@@ -39,6 +42,7 @@ const handback = (id, title, hseq, extra = {}) => ({ level: 'recorded', at, id, 
     handback: { level: 'recorded', at, entry: 'hb-' + id, seq: hseq, outcome: 'Done.', claims: [], commits: [], refs: [] }, ...extra } })
 
 // One row in Needs you: its diamond, its question, and Open, described by the question.
+const resultCard = (entry, title) => new RegExp(`<li data-need="${entry}" data-need-card>(?:(?!</li>)[^])*data-open-handback="${entry}" id="need-${entry}">(?:<[^>]+>)*${title}<(?:(?!</li>)[^])* finished this<(?:(?!</li>)[^])*id="open-${entry}" data-open-handback="${entry}"[^>]*aria-describedby="need-${entry}">Look at it</button>`)
 const needRow = (entry, attr) => new RegExp(`<li data-need="${entry}"><span data-diamond>[\\s\\S]*?<p id="need-${entry}">[\\s\\S]*?<button type="button" id="open-${entry}" ${attr}="${entry}"[^>]*aria-describedby="need-${entry}">Open</button>`)
 
 test('the overview: the title as h1 with no label over it, that focus can land on, then Needs you, the plan, the handoff and Decided in that order', () => {
@@ -46,7 +50,7 @@ test('the overview: the title as h1 with no label over it, that focus can land o
   const handoff = { from: 'first-mate', at, next: 'Build it.', inFlight: [], questions: [] }
   const html = journalHTML(view({ sitting: {}, decisions: [decision('d1', 'A?')], decided: [ruling], handoff,
     steps: [{ level: 'recorded', at, id: 's1', title: 'Build', status: 'running' }] }))
-  assert.match(html, /<\/div>\s*<h1 id="journal-title" tabindex="-1">Desktop restyle<\/h1>/)
+  assert.match(html, /<div data-voyage-head><h1 id="journal-title" tabindex="-1">Desktop restyle<\/h1>\s*<button type="button" id="voyage-waiting"[^>]*>.*?<span>1 needs you<\/span>/)
   // The markup runs in the stacked order; at 1200 pt and up the plan takes the right column.
   const order = ['<div data-columns>', 'data-waiting', '<div data-plan-column>', 'data-handoff', 'data-decided']
   order.reduce((last, s) => { const i = html.indexOf(s); assert.ok(i > last, s); return i }, -1)
@@ -94,58 +98,51 @@ test('nothing waits: the calm line alone, focusable, with no glyph, heading, cou
   assert.ok(html.indexOf('data-plan-column') < html.indexOf('Other open decisions'))
 })
 
-test('not ready: no Needs you at all, and ⌘⇧D lands on the status line that says why', () => {
+test('not ready: no Needs you at all, and ⌘⇧D opens the Voyage on the status line that says why', () => {
   for (const state of ['empty', 'unreachable', 'unavailable', 'outdated']) {
     assert.doesNotMatch(journalHTML({ state }), /data-waiting|Needs you/)
-    assert.equal(needsYouFocus({ state }), 'journal-status')
+    if (state !== 'empty') assert.deepEqual(needsYouShortcut({ state }), { open: 'overview' })
     assert.match(journalHTML({ state }), /<p id="journal-status" tabindex="-1" role="status">/)
   }
-  assert.equal(needsYouFocus(null), 'journal-status')
+  assert.deepEqual(needsYouShortcut(null), { open: 'overview' })
   assert.match(journalHTML(null), /id="journal-status" tabindex="-1" role="status">Reading the journal…</)
 })
 
-test('⌘⇧D on the overview: the first Open, or the calm line when nothing waits', () => {
-  const sitting = {}
-  assert.equal(needsYouFocus(view({ sitting, decisions: [decision('d1', 'A?'), decision('d2', 'B?')] })), 'open-d1')
-  // An answered decision is passed over; a refused one is open again.
+test('what waits is counted once, in the order a Sitting takes it, on its own tab', () => {
+  const v = view({ sitting: {}, decisions: [decision('d1', 'A?'), decision('d2', 'B?')], steps: [handback('s1', 'Build', 5)] })
+  assert.deepEqual(keys(v), ['result:as-s1', 'question:d1', 'question:d2'])
+  assert.deepEqual(tabs(v), ['overview', 'plan 0 of 1', 'questions 2', 'results 1'])
+  assert.match(journalHTML(v), /<span>3 need you<\/span>/)
+  // An answer on its way still waits, and is marked as his already. A refused one is open again.
   const recorded = { state: 'recorded', kind: 'decision', said: 'Yes' }
-  assert.equal(needsYouFocus(view({ sitting: { d1: recorded }, decisions: [decision('d1', 'A?'), decision('d2', 'B?', [])] })), 'open-d2')
-  assert.equal(needsYouFocus(view({ sitting: { d1: { ...recorded, state: 'refused' } }, decisions: [decision('d1', 'A?')] })), 'open-d1')
-  assert.equal(needsYouFocus(view({ sitting: { d1: recorded }, decisions: [decision('d1', 'A?')] })), 'journal-waiting')
-  // Read only, the Open still goes to the Sitting, where the question can be read.
-  assert.equal(needsYouFocus(view({ decisions: [decision('d1', 'A?')] })), 'open-d1')
-  assert.equal(needsYouFocus(view()), 'journal-waiting')
-  // The target exists in the markup the overview draws.
-  for (const v of [view({ sitting, decisions: [decision('d1', 'A?')] }), view({ decisions: [decision('d1', 'A?')] }), view({ sitting, steps: [handback('s1', 'Build', 5)] }), view()])
-    assert.match(journalHTML(v), new RegExp('id="' + needsYouFocus(v) + '"'))
+  for (const state of ['sending', 'unknown', 'held', 'unchecked']) assert.deepEqual(keys(view({ sitting: { d1: { ...recorded, state } }, decisions: [decision('d1', 'A?')] })), ['question:d1 sent'], state)
+  assert.deepEqual(keys(view({ sitting: { d1: { ...recorded, state: 'refused' } }, decisions: [decision('d1', 'A?')] })), ['question:d1'])
+  assert.deepEqual(keys(view({ sitting: { d1: recorded }, decisions: [decision('d1', 'A?')] })), [])
+  // Someone else's decision isn't his, and is still there to read.
+  const theirs = view({ sitting: {}, decisions: [decision('d3', 'C?', ['Yes'], 'first-mate')] })
+  assert.deepEqual([keys(theirs), tabs(theirs)], [[], ['overview', 'questions']])
+  // A part with nothing in it has no tab.
+  assert.deepEqual(tabs(view()), ['overview'])
+  assert.deepEqual(tabs(null), [])
 })
 
-test('⌘⇧D: the Sitting on the first open decision from anywhere, the first Open on the overview, a line when no Voyage was ever opened', () => {
+test('⌘⇧D: through everything that waits, or a line when nothing does', () => {
   const sitting = {}
-  // From anywhere but the overview: the Sitting, the oldest open decision chosen, its first option focused.
-  assert.deepEqual(needsYouShortcut(view({ sitting, decisions: [decision('d1', 'A?'), decision('d2', 'B?')] })), { open: 'sitting', chosen: 'd1', focus: 'answer-d1-0' })
-  assert.deepEqual(needsYouShortcut(view({ sitting, decisions: [decision('d1', 'A?', [])] })), { open: 'sitting', chosen: 'd1', focus: 'answer-d1-text' })
-  // On the overview: its first Open.
-  assert.deepEqual(needsYouShortcut(view({ sitting, decisions: [decision('d1', 'A?')] }), true), { open: 'overview', focus: 'open-d1' })
-  // Nothing waiting: the overview on its calm line. A handback alone is judged in its step, from Needs you.
-  assert.deepEqual(needsYouShortcut(view({ sitting })), { open: 'overview', focus: 'journal-waiting' })
-  assert.deepEqual(needsYouShortcut(view({ sitting, steps: [handback('s1', 'Build', 5)] })), { open: 'overview', focus: 'open-as-s1' })
-  // An answer in flight isn't open: nothing else waits, so the overview.
-  assert.deepEqual(needsYouShortcut(view({ sitting: { d1: { state: 'sending', kind: 'decision', said: 'Yes' } }, decisions: [decision('d1', 'A?')] })), { open: 'overview', focus: 'journal-waiting' })
-  // Read only: the Sitting, on the question.
-  assert.deepEqual(needsYouShortcut(view({ decisions: [decision('d1', 'A?')] })), { open: 'sitting', chosen: 'd1', focus: 'q-d1' })
+  assert.deepEqual(needsYouShortcut(view({ sitting, decisions: [decision('d1', 'A?')] })), { open: 'sitting' })
+  // A result is judged in the Sitting too.
+  assert.deepEqual(needsYouShortcut(view({ sitting, steps: [handback('s1', 'Build', 5)] })), { open: 'sitting' })
+  assert.deepEqual(needsYouShortcut(view({ sitting })), { say: 'Nothing needs you in Desktop restyle' })
+  // An answer in flight leaves nothing to do, and isn't nothing.
+  assert.deepEqual(needsYouShortcut(view({ sitting: { d1: { state: 'sending', kind: 'decision', said: 'Yes' } }, decisions: [decision('d1', 'A?')] })), { say: 'Your last answers aren’t recorded yet' })
+  // Read only, nothing can be answered: the Voyage, where it can be read.
+  assert.deepEqual(needsYouShortcut(view({ decisions: [decision('d1', 'A?')] })), { open: 'overview' })
   // The Engine away: the host keeps the Voyage last opened, marked lost, and ⌘⇧D still opens its Sitting.
-  assert.deepEqual(needsYouShortcut(view({ sitting, lost: 'unreachable', decisions: [decision('d2', 'B?', [])] })), { open: 'sitting', chosen: 'd2', focus: 'answer-d2-text' })
-  // No Voyage ever opened: say so, go nowhere, move no focus.
+  assert.deepEqual(needsYouShortcut(view({ sitting, lost: 'unreachable', decisions: [decision('d2', 'B?', [])] })), { open: 'sitting' })
+  // No Voyage ever opened: say so, go nowhere.
   assert.deepEqual(needsYouShortcut({ state: 'empty', voyages: [] }), { say: 'Nothing needs you' })
-  // Away with nothing known to wait, the overview doesn't say nothing does: focus goes to its title.
-  for (const v of [view({ sitting, lost: 'unreachable' }), view({ sitting, partial: true })]) {
-    assert.deepEqual(needsYouShortcut(v), { open: 'overview', focus: 'journal-title' })
-    assert.doesNotMatch(journalHTML(v), /Nothing needs you/)
-  }
-  // Not read yet, or the read failed: nothing is known, so the overview's status line, which says what is true.
-  for (const v of [null, { state: 'unreachable' }, { state: 'unavailable' }, { state: 'outdated' }]) {
-    assert.deepEqual(needsYouShortcut(v), { open: 'overview', focus: 'journal-status' })
+  // Away or read in part with nothing known to wait, it never says that nothing does.
+  for (const v of [view({ sitting, lost: 'unreachable' }), view({ sitting, partial: true }), null, { state: 'unreachable' }, { state: 'unavailable' }, { state: 'outdated' }]) {
+    assert.deepEqual(needsYouShortcut(v), { open: 'overview' })
     assert.doesNotMatch(journalHTML(v), /Nothing needs you/)
   }
 })
@@ -162,11 +159,11 @@ test('oldest first by journal seq, whatever order the decisions arrive in', () =
   assert.deepEqual(oldestFirst([{ entry: 'd-unread' }, { entry: 'hb-step1', seq: 5, at }, { entry: 'hb-step2', seq: 10, at }]).map(d => d.entry), ['hb-step1', 'hb-step2', 'd-unread'])
   assert.deepEqual(oldestFirst([{ entry: 'u1', at: '2026-12-02T00:00:00Z' }, { entry: 'hb', seq: 10 }, { entry: 'u0', at: '2026-12-01T00:00:00Z' }]).map(d => d.entry), ['hb', 'u0', 'u1'])
   assert.deepEqual(oldestFirst([{ entry: 'newest' }, { entry: 'middle' }, { entry: 'oldest' }]).map(d => d.entry), ['oldest', 'middle', 'newest'])
-  // Needs you and ⌘⇧D follow it: the oldest row first and focused, not the array's first.
+  // Needs you and the Sitting follow it: the oldest first, not the array's first.
   const v = view({ sitting: {}, decisions: [c, a, b] })
   const html = band(journalHTML(v))
   assert.ok(html.indexOf('data-need="a"') < html.indexOf('data-need="b"') && html.indexOf('data-need="b"') < html.indexOf('data-need="c"'))
-  assert.equal(needsYouFocus(v), 'open-a')
+  assert.deepEqual(keys(v), ['question:a', 'question:b', 'question:c'])
 })
 
 test('answered: Needs you only while something is open; answers stay below, quiet, until recorded', () => {
@@ -180,7 +177,7 @@ test('answered: Needs you only while something is open; answers stay below, quie
     assert.match(b, /Nothing needs you in this Voyage\.<\/p>\s*<ul data-settled><li>A\?/, state)
     assert.doesNotMatch(b, /<h2|data-diamond|kbd|data-need=/, state)
     assert.equal(journalWaiting(v), '', state)
-    assert.equal(needsYouFocus(v), 'journal-waiting', state)
+    assert.ok(!keys(v).some(k => !k.endsWith(' sent')), state)
   }
   // Refused is open again: Needs you, a row, and counted.
   const refused = view({ sitting: { d1: { ...recorded, state: 'refused' } }, decisions: [d1] })
@@ -203,12 +200,9 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
   const b = band(journalHTML(v))
   assert.match(b, /data-needs-you="several"[\s\S]*<span data-count>3<\/span>/)
   // Oldest first across both kinds: step 2's handback, step 1's, then the decision.
-  assert.match(b, needRow('as-s2', 'data-open-handback'))
-  assert.match(b, /<p id="need-as-s2">Review step 2, Lay out the overview<\/p>/)
+  assert.match(b, resultCard('as-s2', 'Lay out the overview'))
   assert.ok(b.indexOf('data-need="as-s2"') < b.indexOf('data-need="as-s1"') && b.indexOf('data-need="as-s1"') < b.indexOf('data-need="d1"'))
-  assert.equal(needsYouFocus(v), 'open-as-s2', '⌘⇧D on the overview goes to the first Open')
-  // From elsewhere ⌘⇧D still opens the Sitting on the oldest decision.
-  assert.deepEqual(needsYouShortcut(v), { open: 'sitting', chosen: 'd1', focus: 'answer-d1-0' })
+  assert.deepEqual(keys(v), ['result:as-s2', 'result:as-s1', 'question:d1'])
   assert.equal(journalWaiting(v), '1 question and 2 reviews wait on you in Desktop restyle')
   // Pressed and not yet recorded: below, quiet, with how it stands; nothing open shows the calm line.
   const held = { kind: 'acceptance', state: 'held', handback: 'hb-s2', said: 'Meets the brief.' }
@@ -216,7 +210,7 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
   const q = band(journalHTML(p))
   assert.match(q, /data-needs-you="none"[\s\S]*<ul data-settled><li>Review step 1, Lay out the overview <span>· Not recorded yet<\/span><\/li><\/ul>/)
   assert.equal(journalWaiting(p), '')
-  assert.equal(needsYouFocus(p), 'journal-waiting')
+  assert.deepEqual(keys(p), ['result:as-s2 sent'])
   // Refused is open again.
   assert.match(band(journalHTML(view({ sitting: { 'as-s2': { ...held, state: 'refused' } }, steps: [s2] }))), /data-needs-you="one"[\s\S]*id="open-as-s2"/)
   // Recorded, or accepted: it no longer waits and isn't listed.
@@ -228,8 +222,8 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
   }
   // Read only: listed and open, with Open to its step.
   const ro = view({ steps: [s2] })
-  assert.match(band(journalHTML(ro)), needRow('as-s2', 'data-open-handback'))
-  assert.equal(needsYouFocus(ro), 'open-as-s2')
+  assert.match(band(journalHTML(ro)), resultCard('as-s2', 'Lay out the overview'))
+  assert.deepEqual(keys(ro), ['result:as-s2'])
 })
 
 test('plan glyphs: one per row from the v28 set; a waiting handback takes the diamond and "Waiting on you" in attention', () => {
@@ -425,90 +419,40 @@ test('rail keys: up, down, ends, expand and collapse, open', () => {
   assert.equal(railMove([], 0, 'ArrowDown'), null)
 })
 
-// The Sitting: its rail item, its list and card, and how each answer stands.
+// The Sitting and Questions, and how each answer stands.
 const pressed = (state, said = 'Yes', extra = {}) => ({ state, kind: 'decision', said, ...extra })
-const list = html => html.match(/<ol id="sitting-list"[\s\S]*?<\/ol>/)[0]
 
-test('Sitting rail item: counts open decisions only, drops on press, counts a refusal again', () => {
-  const [d1, d2] = [decision('d1', 'A?'), decision('d2', 'B?')]
-  const two = view({ sitting: {}, decisions: [d1, d2], steps: [handback('s1', 'Build', 5)] })
-  // A handback waits too, but the Sitting counts decisions only.
-  assert.equal(sittingCount(two), 2)
-  assert.equal(sittingName(two), 'Sitting, 2 open decisions')
-  assert.equal(railSitting(two), icon('sitting') + '<span>Sitting</span><span data-count aria-hidden="true">2</span>')
-  // Record answer pressed: the count drops at once, while the press is in flight.
-  for (const state of ['sending', 'unknown']) {
-    const v = view({ sitting: { d1: pressed(state) }, decisions: [d1, d2] })
-    assert.equal(sittingCount(v), 1, state)
-    assert.equal(sittingName(v), 'Sitting, 1 open decision', state)
-  }
-  const flying = view({ sitting: { d1: pressed('sending') }, decisions: [d1] })
-  assert.equal(sittingCount(flying), 0)
-  assert.equal(railSitting(flying), icon('sitting') + '<span>Sitting</span>', 'no count drawn at zero')
-  assert.equal(sittingName(flying), 'Sitting, recording your answer')
-  assert.ok(sittingListed(flying), 'listed while an answer is in flight')
-  // Refused: open and counted again.
-  const refused = view({ sitting: { d1: pressed('refused', 'Yes', { reason: 'closed' }) }, decisions: [d1] })
-  assert.equal(sittingCount(refused), 1)
-  assert.equal(sittingName(refused), 'Sitting, 1 open decision')
-  // Recorded, or answered elsewhere: not listed, not counted.
-  for (const state of ['recorded', 'stale']) {
-    const v = view({ sitting: { d1: pressed(state) }, decisions: [d1] })
-    assert.equal(sittingCount(v), 0, state)
-    assert.equal(sittingListed(v), false, state)
-    assert.equal(sittingName(v), 'Sitting, nothing needs you', state)
-  }
-  // Nothing at all, or no Voyage read: not listed.
-  assert.equal(sittingListed(view({ sitting: {} })), false)
-  assert.equal(sittingListed(null), false)
-  assert.equal(sittingCount({ state: 'unreachable' }), 0)
-  // A decision waiting on someone else is not the owner's.
-  assert.equal(sittingCount(view({ sitting: {}, decisions: [decision('d3', 'C?', ['Yes'], 'first-mate')] })), 0)
+test('Sitting: one thing at a time, where it is among them, Later and Close, and how it ends', () => {
+  const v = view({ sitting: {}, decisions: [decision('d1', 'A?'), decision('d2', 'B?')], steps: [handback('s1', 'Build', 5)] })
+  const place = (key, more = {}) => ({ key, at: 2, of: 3, later: 0, sending: 0, ...more })
+  const html = sitting(v, place('question:d1'))
+  assert.match(html, /data-view="sitting"[^>]*aria-labelledby="journal-title"/)
+  assert.match(html, /<h2 id="sitting-title" tabindex="-1">Sitting, 2 of 3<\/h2>\s*<button type="button" data-sit="later">Later<\/button><button type="button" data-sit="close">Close<\/button>/)
+  assert.deepEqual([html.includes('id="q-d1"'), html.includes('id="q-d2"'), html.includes('data-result')], [true, false, false])
+  // Over, there is nothing to leave for later.
+  assert.match(sitting(v, place('question:d1', { over: true })), /data-sit="later">Next</)
+  // A result comes with what was asked for, what was reported and the way to its evidence.
+  const result = sitting(v, place('result:as-s1'))
+  assert.match(result, /<article data-result="as-s1"[^]*<dt>Asked for<\/dt><dd>The plan doesn’t say<\/dd>[^]*Done\.[^]*data-proof data-open-step="s1"[^]*No checks recorded[^]*data-sitting-action="accept"/)
+  // At the end: what he left, what isn't recorded yet, or that nothing waits.
+  assert.match(sitting(v, place(undefined, { later: 2 })), />2 left for later<[^]*Back to the Voyage/)
+  assert.match(sitting(v, place(undefined, { sending: 1 })), />Your last answers aren’t recorded yet</)
+  assert.match(sitting(view({ sitting: {} }), place()), /data-of="calm"[^]*>Nothing waits for you</)
+  assert.match(sitting(null, place()), /Reading the journal/)
 })
 
-test('Sitting list: oldest first, one tab stop, the chosen row current, each state named', () => {
-  const [d1, d2, d3, d4] = [decision('d1', 'A?'), decision('d2', 'B?'), decision('d3', 'C?'), decision('d4', 'D?')]
-  const v = view({ sitting: { d2: pressed('sending'), d3: pressed('held'), d4: pressed('refused') }, decisions: [d4, d3, d2, d1] })
-  const html = sittingHTML(v, 'd3')
-  const l = list(html)
-  assert.match(html, /<section class="journey" data-journal="ready" data-view="sitting"[^>]*aria-labelledby="sitting-title">/)
-  assert.match(html, /<h1 id="sitting-title" tabindex="-1">[^<]+<span class="visually-hidden">, Sitting<\/span><\/h1>/)
-  assert.match(l, /aria-label="Open decisions"/)
-  assert.deepEqual([...l.matchAll(/data-choose="(\w+)" data-row-state="(\w+)"/g)].map(m => m[1] + ':' + m[2]),
-    ['d1:waiting', 'd2:recording', 'd3:held', 'd4:refused'])
-  assert.equal(l.match(/tabindex="0"/g).length, 1)
-  assert.equal(l.match(/aria-current="true"/g).length, 1)
-  assert.match(l, /data-choose="d3" data-row-state="held" tabindex="0" aria-current="true">/)
-  // The glyph's meaning is in words, for whoever doesn't see it; waiting has none to say.
-  assert.match(l, /B\?<\/span><span class="visually-hidden">, Recording<\/span>/)
-  assert.match(l, /C\?<\/span><span class="visually-hidden">, Not recorded yet<\/span>/)
-  assert.match(l, /D\?<\/span><span class="visually-hidden">, Not recorded<\/span>/)
-  assert.doesNotMatch(l, /A\?<\/span><span class="visually-hidden">/)
-  // Waiting takes the decision diamond, as the rail and Needs you do; never the ring, which
-  // means "not started". The pressed states keep their own glyphs.
-  const glyphOf = id => l.match(new RegExp(`data-choose="${id}"[^>]*>(.*?)<span>`, 's'))[1]
-  assert.equal(glyphOf('d1'), '<span data-diamond>' + icon('diamond') + '</span>')
-  assert.equal(glyphOf('d2'), icon('pending'))
-  assert.equal(glyphOf('d3'), icon('pause'))
-  assert.equal(glyphOf('d4'), icon('refused'))
-  assert.ok(!l.includes(icon('ring')), 'no ring in the list')
-  // The card is the chosen one's; the fold row names it and the count.
-  // The fold row names the count, not the question the card's heading already asks.
-  assert.match(html, /<div data-sitting-columns="2"><div data-sitting-side><button type="button" id="sitting-fold" data-sitting-fold aria-expanded="false" aria-controls="sitting-list"><svg[^>]*>.*?<\/svg><span>2 open decisions<\/span><\/button>/s)
-  assert.match(sittingHTML(view({ sitting: {}, decisions: [d1] })), /<span>1 open decision<\/span><\/button>/)
-  assert.match(sittingHTML(view({ sitting: {}, decisions: [] })), /Nothing needs you/)
-  // While a plan waits it never says so, whoever changed the plan and whether or not it was asked about.
-  const plan = sittingHTML(view({ sitting: {}, decisions: [], quiz: { approval: { covers: [], open: 'p2' } } }))
-  assert.match(plan, /data-quiz-plan-first>A plan to approve<\/button>/); assert.doesNotMatch(plan, /Nothing needs you/)
-  assert.match(sittingHTML(view({ sitting: { d1: pressed('sending') }, decisions: [d1] })), /<span>Recording your answer<\/span><\/button>/)
-  assert.match(html, /<div data-sitting-main><article data-decision="d3" data-sitting-card aria-labelledby="q-d3">\s*<h2 id="q-d3" tabindex="-1">C\?<\/h2>/)
-  assert.match(sittingHTML(v, 'd3', true), /<ol id="sitting-list" data-sitting-list aria-label="Open decisions" data-unfolded>/)
-  // A choice that isn't listed falls back to the first row.
-  assert.equal(sittingChosen(v, 'nope'), 'd1')
-  assert.equal(sittingChosen(v), 'd1')
-  assert.match(list(sittingHTML(v, 'nope')), /data-choose="d1" data-row-state="waiting" tabindex="0" aria-current="true">/)
-  // Nothing in Not in it yet: no "Question 1 of 3", no Review and submit, no Discuss.
-  assert.doesNotMatch(html, /Question \d+ of|Review and submit|Discuss/)
+test('Questions: each on its own card with how it stands, one that left stays while kept, then what was answered', () => {
+  const [d1, d2, d3] = [decision('d1', 'A?'), decision('d2', 'B?'), decision('d3', 'C?', ['Yes'], 'first-mate')]
+  const ruling = { level: 'recorded', by: 'owner', at, entry: 'd0', question: 'Z?', resolution: 'Later.' }
+  const v = view({ sitting: { d2: pressed('sending') }, decisions: [d2, d1, d3], decided: [ruling] })
+  const html = questionsHTML(v), at_ = s => { const i = html.indexOf(s); assert.ok(i > 0, s); return i }
+  assert.ok(at_('id="q-d1"') < at_('id="q-d2"') && at_('id="q-d2"') < at_('Other open decisions') && at_('C?') < at_('>Answered<') && at_('>Answered<') < at_('Later.'))
+  // Recorded and gone from the list, it keeps its card until he leaves, and isn't under Answered as well.
+  const gone = view({ sitting: { d1: pressed('recorded', 'Yes', { question: 'A?' }) }, decisions: [], decided: [{ ...ruling, entry: 'd1', question: 'A?', resolution: 'Yes' }] })
+  const kept = questionsHTML(gone, ['d1'])
+  assert.match(kept, /<article data-decision="d1" data-sitting-card><h2>A\?<\/h2><p data-sitting-state="recorded"/)
+  assert.doesNotMatch(kept, />Answered</)
+  assert.match(questionsHTML(gone), />Answered<[^]*A\?/)
 })
 
 test('Sitting card: full-width options and Record answer with its keycap; read only shows no form', () => {
@@ -524,111 +468,58 @@ test('Sitting card: full-width options and Record answer with its keycap; read o
   assert.match(ro, /<p data-meta class="journey-note">Read only<\/p>/)
   assert.doesNotMatch(ro, /<form|<textarea|data-asserted/)
   assert.match(ro, /<ul><li>Yes<\/li><li>No<\/li><\/ul>/)
-  assert.equal(sittingFocus(view({ decisions: [d] }), 'd1'), 'q-d1')
 })
 
 test('refused: the card opens again with the option sent still chosen, and says why', () => {
   const d = decision('d1', 'Ship it?', ['Yes', 'No'])
   const v = view({ sitting: { d1: pressed('refused', 'No', { reason: 'closed' }) }, decisions: [d] })
   const html = sittingHTML(v)
-  assert.match(list(html), /data-choose="d1" data-row-state="refused"/)
   assert.match(html, /<form data-answer="d1"/)
   assert.match(html, /id="answer-d1-1" value="No" data-draft checked> <span>No/)
   assert.doesNotMatch(html, /id="answer-d1-0" value="Yes" data-draft checked/)
   assert.match(html, /data-sitting-state="refused"[^>]*>.*Not recorded\.<\/strong> The Engine refused it/)
-  // Focus stays on the refused decision: it is still the next open one.
-  assert.equal(sittingNext(v), 'd1')
-  assert.equal(sittingFocus(v, 'd1'), 'answer-d1-0')
+  // It is open again, and counted.
+  assert.deepEqual(keys(v), ['question:d1'])
 })
 
-test('offline hold: the answer is held, not counted, listed as not recorded yet, and nothing to submit', () => {
+test('offline hold: the answer is held, on its card as not recorded yet, and nothing to submit', () => {
   const d = decision('d1', 'Ship it?', ['Yes', 'No'])
   for (const p of [pressed('held'), pressed('unchecked')]) {
     const v = view({ lost: 'unreachable', sitting: { d1: p }, decisions: [d] })
-    assert.equal(sittingCount(v), 0, p.state)
-    assert.ok(sittingListed(v), p.state)
-    // Unchecked, it may not be sent by itself, so the name doesn't promise that.
-    assert.equal(sittingName(v), p.state === 'held' ? 'Sitting, your answer is sent when the connection is back' : 'Sitting, your answer isn’t recorded yet', p.state)
-    const html = sittingHTML(v)
+    assert.deepEqual(keys(v), ['question:d1 sent'], p.state)
+    const html = questionsHTML(v)
     assert.match(html, /<p data-lost role="status"><strong>Connection lost\.<\/strong>/)
-    assert.match(list(html), /data-row-state="held"/)
     // The held card: the chosen option kept, the form closed, no second send.
     assert.match(html, /<fieldset aria-labelledby="q-d1" disabled>.*value="Yes" checked> <span>Yes/s)
     assert.doesNotMatch(html, /<form|data-sitting-action|Review and submit/)
-    assert.equal(sittingNext(v), undefined)
-    assert.equal(sittingFocus(v, 'd1'), 'sitting-nothing')
   }
-  assert.match(sittingHTML(view({ sitting: { d1: pressed('held') }, decisions: [d] })), /Not recorded yet\.<\/strong> It will be sent when the connection is back/)
-  // Refused: the outcome sits just above Record answer, beside the press it answers.
+  assert.match(questionsHTML(view({ sitting: { d1: pressed('held') }, decisions: [d] })), /Not recorded yet\.<\/strong> It will be sent when the connection is back/)
+  // Refused: the outcome sits just above his words and Record answer, beside the press it answers.
   assert.match(sittingHTML(view({ sitting: { d1: pressed('refused', 'Yes', { reason: 'not_found' }) }, decisions: [d] })),
-    /<\/fieldset>\s*<label for="answer-d1-text">[\s\S]*<\/textarea>\s*<p data-both role="status"><\/p>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
+    /<\/fieldset>\s*<p data-both role="status"><\/p>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<div data-answer-row><label class="visually-hidden" for="answer-d1-text">[^<]*<\/label><textarea [^>]*>[^<]*<\/textarea>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
   // Unchecked for good: listed as not recorded, and can't be sent again.
   const final = view({ sitting: { d1: pressed('unchecked', 'Yes', { final: true }) }, decisions: [d] })
-  assert.match(list(sittingHTML(final)), /data-row-state="refused"/)
-  assert.equal(sittingCount(final), 0)
-  assert.doesNotMatch(sittingHTML(final), /<form/)
-})
-
-test('focus after recording: the next open decision, or "Nothing needs you" beside the last answer', () => {
-  const [d1, d2, d3] = [decision('d1', 'A?'), decision('d2', 'B?', []), decision('d3', 'C?')]
-  // d1 recorded: the next open is d2, longest waiting first, on its words since it has no options.
-  const next = view({ sitting: { d1: pressed('recorded') }, decisions: [d1, d2, d3] })
-  assert.equal(sittingNext(next), 'd2')
-  assert.equal(sittingFocus(next, sittingNext(next)), 'answer-d2-text')
-  assert.equal(sittingOutcome(next, 'd1'), '<p data-sitting-state="recorded" role="status" tabindex="-1"><strong>Recorded.</strong></p>\n    ')
-  // The answered card stays in view while it was chosen: what became of it.
-  assert.equal(sittingChosen(next, 'd1'), 'd1')
-  assert.match(sittingHTML(next, 'd1'), /<article data-decision="d1" data-sitting-card[\s\S]*data-sitting-state="recorded"/)
-  // A press in flight is skipped too: it isn't open.
-  const flying = view({ sitting: { d1: pressed('sending'), d2: pressed('recorded') }, decisions: [d1, d2, d3] })
-  assert.equal(sittingNext(flying), 'd3')
-  assert.equal(sittingFocus(flying, 'd3'), 'answer-d3-0')
-  // The last one recorded: nothing is open, so "Nothing needs you".
-  const done = view({ sitting: { d1: pressed('recorded') }, decisions: [d1] })
-  assert.equal(sittingNext(done), undefined)
-  assert.equal(sittingFocus(done, sittingNext(done)), 'sitting-nothing')
-  // A decision gone from the list after recording keeps its card with the outcome.
-  const gone = view({ sitting: { d1: pressed('recorded', 'Yes', { question: 'A?' }) }, decisions: [] })
-  assert.match(sittingHTML(gone, 'd1'), /<article data-decision="d1" data-sitting-card><h2>A\?<\/h2><p data-sitting-state="recorded"/)
-})
-
-test('empty: "Nothing needs you", focusable, with no glyph, no list and no count', () => {
-  const html = sittingHTML(view({ sitting: {} }))
-  // The calm line takes no status glyph (design ledger v28, status glyphs). The Lookout keeps it company.
-  assert.match(html, /<div data-sitting-columns="1"><div data-sitting-side><div class="life" data-life="place" data-of="calm" aria-hidden="true"><\/div><p id="sitting-nothing" data-nothing tabindex="-1"><span>Nothing needs you<\/span><\/p><\/div><\/div>/)
-  assert.doesNotMatch(html, /sitting-list|data-sitting-fold|data-count|data-sitting-main/)
-  // A handback alone waits: no open decisions, but not "Nothing needs you". It is judged
-  // in its step, so the Sitting links there and offers no form of its own.
-  const alone = view({ sitting: {}, steps: [handback('s1', 'Build', 5)] })
-  const hb = sittingHTML(alone)
-  assert.match(hb, /<p id="sitting-nothing" data-nothing tabindex="-1"><span>No open decisions<\/span><\/p><p data-waiting-handback><svg[^>]*>.*?<\/svg><button type="button" id="open-as-s1" data-open-handback="as-s1">Review step 1, Build<\/button><\/p>/)
-  assert.doesNotMatch(hb, /Nothing needs you|data-accept/)
-  assert.equal(sittingName(alone), 'Sitting, no open decisions')
-  // The last decision answered with a handback still waiting reads the same.
-  const last = view({ sitting: { d1: pressed('recorded') }, decisions: [decision('d1', 'A?')], steps: [handback('s2', 'Build', 5)] })
-  assert.match(sittingHTML(last, 'd1'), /No open decisions[\s\S]*Review step 1, Build[\s\S]*data-sitting-state="recorded"/)
-  assert.equal(sittingName(last), 'Sitting, no open decisions')
-  // Pressed for and not yet recorded, the handback no longer waits on the owner.
-  const accepted = view({ sitting: { 'as-s1': { kind: 'acceptance', state: 'held', handback: 'hb-s1', said: 'Fine.' } }, steps: [handback('s1', 'Build', 5)] })
-  assert.match(sittingHTML(accepted), /Nothing needs you/)
-  assert.equal(sittingName(accepted), 'Sitting, nothing needs you')
-  // Not ready: the overview's own status markup, nothing invented.
-  assert.match(sittingHTML(null), /Reading the journal/)
+  assert.match(questionsHTML(final), /id="q-d1"/)
+  assert.deepEqual(keys(final), [])
+  assert.doesNotMatch(questionsHTML(final), /<form/)
+  // What became of an answer, for a line where he is.
+  assert.equal(sittingOutcome(view({ sitting: { d1: pressed('recorded') }, decisions: [d] }), 'd1'), '<p data-sitting-state="recorded" role="status" tabindex="-1"><strong>Recorded.</strong></p>\n    ')
 })
 
 test('plan rows open their step; the step holds the evidence, the handback and Accept', () => {
   const s = handback('s1', 'Build the rail', 5)
   const v = view({ sitting: {}, steps: [s] })
-  const html = journalHTML(v)
-  assert.match(html, /<button type="button" data-open-step="s1"><span class="visually-hidden">Step 1, <\/span>Build the rail<\/button>/)
+  const html = planHTML(v)
+  assert.match(html, /<button type="button" data-open-step="s1"><span class="visually-hidden">Step 1, <\/span><span>Build the rail<\/span><\/button>/)
   const plan = html.slice(html.indexOf('data-plan-column'))
   assert.doesNotMatch(plan, /data-evidence|data-accept|data-sitting-action/)
   const step = stepHTML(v, 's1')
-  assert.match(step, /<section class="journey" data-journal="ready" data-view="step"[^>]*>[\s\S]*?<h1 id="step-title" tabindex="-1">Build the rail<\/h1>/)
+  assert.match(step, /<section class="journey" data-journal="ready" data-view="step"[^>]*>[^]*<button type="button" data-step-back>[^]*?<span>Overview<\/span><\/button>\s*<h2 id="step-title" tabindex="-1">Build the rail<\/h2>/)
   // The evidence is the page's content: shown, never folded behind a disclosure.
   assert.doesNotMatch(step, /<details data-evidence/)
   assert.match(step, /<section data-evidence="as-s1" aria-labelledby="evidence-as-s1">[\s\S]*?<h2 id="evidence-as-s1" tabindex="-1">[^<]*’s result<\/h2>[\s\S]*Done\.[\s\S]*<div data-accept="as-s1">[\s\S]*data-sitting-action="accept">Accept<\/button>[\s\S]*data-sitting-action="return">Send back<\/button>/)
   assert.match(step, /data-stands data-waits>[\s\S]*finished and waiting for you\./)
+  assert.match(stepHTML(v, 's1', false, 'Results'), /data-step-back>.*?<span>Results</)
   // A step with no assignment says there is nothing to show; an unknown step is the overview.
   const bare = stepHTML(view({ sitting: {}, steps: [{ level: 'recorded', at, id: 's2', title: 'Plan', status: 'pending' }] }), 's2')
   assert.match(bare, /<p class="journey-note" data-no-evidence>No evidence recorded yet\.<\/p>/)
@@ -640,28 +531,29 @@ test('plan rows open their step; the step holds the evidence, the handback and A
   assert.doesNotMatch(readonly, /data-accept(?:=|\s|>)|data-sitting-action|<form/)
 })
 
-test('Review: each step with evidence, its receipts, a button to the step; Accept stays in the step', () => {
-  const s1 = handback('s1', 'Build the rail', 5)
+test('Results: what was handed back first, then what he accepted; the reason and receipts are on the step', () => {
+  const s1 = { ...handback('s1', 'Build the rail', 5), outcome: 'A rail that folds.' }
   const s2 = { level: 'recorded', at, id: 's2', title: 'Not started', status: 'pending' }
-  const html = reviewHTML(view({ sitting: {}, steps: [s1, s2] }))
-  assert.match(html, /<section class="journey" data-journal="ready" data-view="review"[^>]*aria-labelledby="review-title">/)
-  assert.equal(html.match(/<article data-review=/g).length, 1, 'only steps with something recorded')
-  assert.match(html, /<article data-review="as-s1">[\s\S]*<h2><button type="button" data-open-step="s1"><span class="visually-hidden">Step 1, <\/span>Build the rail<\/button><\/h2>/)
-  assert.match(html, /<div data-receipts><p data-outcome>Done\.<\/p>/)
-  assert.doesNotMatch(html, /data-accept|data-sitting-action|Not started/)
-  // The window's title-bar rule styles every <header> in the app, so the card's head is a div.
+  const ok = handback('s3', 'Shell', 6, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Matches the note.' } })
+  const v = view({ sitting: {}, steps: [ok, s1, s2] }), html = resultsHTML(v)
+  assert.match(html, /<article data-result="as-s1"[^]*A rail that folds\.[^]*Done\.[^]*data-accept="as-s1"[^]*<h2 id="results-accepted">Accepted<\/h2><article data-step="s3"/)
+  assert.doesNotMatch(html, /Not started/)
+  // The window's title-bar rule styles every <header> in the app, so nothing here is one.
   assert.doesNotMatch(html, /<header/)
   // Accepted: who accepted is said once, in the verification line; the receipts give the reason.
-  const ok = handback('s3', 'Shell', 6, { accepted: { level: 'recorded', at, acceptedBy: 'owner', own: true, judgment: 'Matches the note.' } })
-  for (const page of [reviewHTML(view({ sitting: {}, steps: [ok] })), stepHTML(view({ sitting: {}, steps: [ok] }), 's3')]) {
-    assert.equal(page.match(/Accepted by you/g).length, 1)
-    assert.match(page, /<h3>Your reason<\/h3>\s*<p data-outcome>Matches the note\.<\/p>/)
-  }
+  const page = stepHTML(v, 's3')
+  assert.equal(page.match(/Accepted by you/g).length, 1)
+  assert.match(page, /<h3>Your reason<\/h3>\s*<p data-outcome>Matches the note\.<\/p>/)
   const theirs = handback('s4', 'Shell', 7, { accepted: { level: 'recorded', at, acceptedBy: 'ux-principal', judgment: 'Fine.' } })
-  assert.match(reviewHTML(view({ sitting: {}, steps: [theirs] })), /<h3>Reason<\/h3>\s*<p data-outcome>Fine\.<\/p>/)
-  const empty = reviewHTML(view({ sitting: {}, steps: [s2] }))
-  assert.match(empty, /No evidence recorded yet\./)
-  assert.doesNotMatch(empty, /data-reviews/)
+  assert.match(stepHTML(view({ sitting: {}, steps: [theirs] }), 's4'), /<h3>Reason<\/h3>\s*<p data-outcome>Fine\.<\/p>/)
+  assert.deepEqual(tabs(view({ sitting: {}, steps: [s2] })), ['overview', 'plan 0 of 1'])
+  // A long report shows its start, with the rest a press away.
+  const long = handback('s5', 'Long', 8); long.assignment.handback.outcome = 'A line of the report.\n'.repeat(40)
+  assert.match(resultsHTML(view({ sitting: {}, steps: [long] })), /<dd><details data-said/)
+  // Checks that failed say so on the way to them.
+  const failed = handback('s6', 'Broken', 9, { checks: [{ level: 'recorded', at, ranBy: 'reviewer', candidate: 'a'.repeat(40), command: 'npm test', exit: 1, independent: true, refs: [] }] })
+  failed.assignment.handback.commits = ['a'.repeat(40)]
+  assert.match(resultsHTML(view({ sitting: {}, steps: [failed] })), /data-proof="bad"[^]*1 check failed/)
 })
 
 test('historical evidence is inert text and stale judgments are hidden', () => {

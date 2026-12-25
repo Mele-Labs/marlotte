@@ -25,6 +25,8 @@ messaging-review = ["marlotte-crew-bridge/messaging-review"]
 # scripts/check-opener-native only. The addon then opens a disposable fixture and never the dogfood
 # home, and has no release build.
 disposable-desktop = ["marlotte-approvals/disposable-desktop"]
+# The desktop app's build. It is sealed to the owner's home, `Marlotte Desktop`, and refuses the dogfood home.
+owner-desktop = ["marlotte-approvals/owner-desktop"]
 
 [dependencies]
 marlotte-crew-bridge = { path = "..", features = ["node"] }

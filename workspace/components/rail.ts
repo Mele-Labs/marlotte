@@ -1,9 +1,8 @@
 // The rail: a tree of the Ship's places and Voyages, one tab stop with a roving tabindex.
 import { icon } from '../design/ui'
 
-// The open Voyage's row, until the journal names it, and its first view.
+// The open Voyage's row, until the journal names it.
 export const railOpen = () => '<span data-row>' + icon('voyage') + '<span>Voyage</span></span>'
-export const railOverview = () => icon('overview') + '<span>Overview</span>'
 
 // A group's name, and the button that adds to it.
 export const railHeadHTML = (id: string, name: string, add = '', says = '') =>
@@ -43,7 +42,7 @@ export function railMove(rows: RailRow[], at: number, key: string): RailMove | n
 // The rows a person can reach: every treeitem not hidden and not inside a collapsed row.
 function visible(tree: HTMLElement): HTMLElement[] {
   return Array.from(tree.querySelectorAll<HTMLElement>('[role=treeitem]')).filter(el =>
-    !el.hidden && !el.parentElement?.closest('[role=group][hidden], [role=treeitem][aria-expanded=false]'))
+    !el.hidden && !el.closest('[data-rail-past]') && !el.parentElement?.closest('[role=group][hidden], [role=treeitem][aria-expanded=false]'))
 }
 
 // One row holds the tab stop: the current one, else the one that held it, else the first.

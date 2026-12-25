@@ -1,18 +1,18 @@
 'use strict'
 // What of a Voyage's plan the owner approved, read from its journal. The one rule: a step starts only while its exact
-// words, and what must be true when it is done, are in the plan the owner last approved by their own press, and no plan
+// words, what must be true when it is done and the lines about it under the plan (plan-lines.cjs) are in the plan the owner last approved by their own press, and no plan
 // since has been without it: dropping a step ends its approval. `approves` is the only place that decides it. The tool that records a plan asks it (tools-server.cjs), and so does the page.
 //
 // First mate asks with one decision that names the plan's entry. The owner's press names the plan they had in front of
 // them too, so an answer is always about exactly that revision, whoever wrote it and whether or not it was asked about.
-const decision = require('./decision-text.cjs')
+const decision = require('./decision-text.cjs'), { bare, on, stepsOf } = require('./plan-lines.cjs')
 
 const OWNER = 'person:owner'
 const APPROVE = 'Approve', CHANGES = 'Ask for changes'
 const QUESTION = { question: 'Approve this plan?', choices: [{ choice: APPROVE }, { choice: CHANGES }] }
 const mate = caller => /^agent:first-mate(@|$)/.test(caller)
 // What the plan is, however its steps stand. The Engine gives a step's fields back in its own order.
-const work = plan => plan.body.steps.map(s => JSON.stringify([s.id, s.title, s.outcome ?? '', s.role ?? '', s.needs ?? []])).join('\n')
+const work = plan => stepsOf(plan).map(s => JSON.stringify([s.id, s.title, s.outcome ?? '', s.role ?? '', s.needs ?? [], bare(s.lines)])).join('\n')
 
 // The steps that some plan recorded after this one was without, by id. One of them that is there again was dropped and
 // came back. Saving a plan again, moving its steps or changing their words drops nothing.
@@ -49,17 +49,27 @@ function approvalOf(all, pressed) {
     current: all.filter(x => x.kind === 'plan' && !next.has(x.id)).reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined) }
 }
 
-const same = (a, b) => a.id === b.id && a.title === b.title && (a.outcome ?? '') === (b.outcome ?? '')
-// Whether the owner approved a step as it is worded now.
-function approves(all, pressed) {
-  const plan = approvalOf(all, pressed)?.approved?.plan
+// With their lines where they were read with them, as stepsOf gives them.
+const same = (a, b) => a.id === b.id && a.title === b.title && (a.outcome ?? '') === (b.outcome ?? '') && bare(a.lines).join() === bare(b.lines).join()
+const named = role => String(role ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+// The same work for the same crew member. Given to somebody else, a step hasn't started.
+const alike = (a, b) => same(a, b) && named(a.role) === named(b.role)
+// Whether the owner approved a step as it is worded now, for whoever does it now. One that no longer waits for a step it
+// needed would start before they expect it, so it is theirs to approve again. One that waits for more isn't. Its lines are
+// those of the plan in force, or of `next`, which is about to be recorded.
+function approves(all, pressed, next) {
+  const { approved, current } = approvalOf(all, pressed) ?? {}, plan = approved?.plan
   if (!plan) return () => false
-  const gone = dropped(all, plan)
-  return step => !gone.has(step.id) && plan.body.steps.some(s => same(s, step))
+  const gone = dropped(all, plan), agreed = stepsOf(plan)
+  return step => !gone.has(step.id) && agreed.some(s => alike(s, on(next ?? current, step)) && (s.needs ?? []).every(id => step.needs?.includes(id)))
 }
 
+// Whether the last thing the owner said to the plan is to change it. What was started goes on, and nothing new starts.
+const paused = (all, pressed) => approvalOf(all, pressed)?.answers.at(-1)?.choice === CHANGES
 const begun = s => ['queued', 'running', 'done', 'failed'].includes(s?.status)
+// Whether a started step goes on as it was. One recorded as done before steps named anybody is still done when it gets a name.
+const goesOn = (was, step) => alike(was, step) || was.status === 'done' && !was.role && same(was, step)
 // Whether recording `step` in the place of `was` starts it. Reporting how started work ended starts nothing.
-const starts = (was, step) => begun(step) && !(begun(was) && same(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
+const starts = (was, step) => begun(step) && !(begun(was) && goesOn(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
 
-module.exports = { asks, ofPlan, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, same, starts, still }
+module.exports = { alike, asks, ofPlan, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, goesOn, named, paused, same, starts, still }

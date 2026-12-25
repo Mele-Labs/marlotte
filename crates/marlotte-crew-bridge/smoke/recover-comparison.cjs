@@ -7,7 +7,7 @@ async function recover() {
   assert.equal(process.env.STRUCTURE_SMOKE_OPEN,'recover-replay')
   const lib = {exports:{}}
   process.dlopen(lib,path.resolve(__dirname,'../../../target/structure-smoke/debug/libmarlotte_structure_smoke.dylib'))
-  require('../../../desktop/crew-startup.cjs').checkAddon(lib.exports)
+  require('../../../desktop/crew-startup.cjs').checkAddon((({ NativeOwnerWatch, NativeDialogue, ...shipped }) => shipped)(lib.exports))
   const native = lib.exports.takeDesktop()
   const decisions = await native.pendingDecisions()
   assert.equal(decisions.length,1)

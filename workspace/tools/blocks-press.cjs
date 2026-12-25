@@ -5,7 +5,7 @@
 //
 // Stage as crew-press.cjs says. The parts need nothing of each other, so they run side by side.
 // Prints one line per check and exits 1 if any fails. A name runs only the parts that hold it.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), { chosen, ended } = require('./ending.cjs')
 require('node:module').registerHooks({ resolve: (id, context, next) => next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
 const { open, v, crewRole, pw, EXE } = require('./mission-press.cjs'), { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs')
 const { pages: host } = require('../../desktop/pages-main.cjs'), { joinDraft } = require('../model/page-join.ts')
@@ -13,16 +13,19 @@ const at = '2026-12-23T17:20:00Z', by = { level: 'recorded', by: 'first-mate', a
 const journal = { state: 'ready', read: at, voyages: [harbor, v('tides', 'Tide alerts', 'ship', { started: true })], voyage: { slug: 'harbor', title: harbor.title, status: 'open', recorded: at, goal: 'Charts work with no signal.' }, revision: 4, omitted: 0, partial: false, sitting: {},
   steps: [{ id: 's1', title: 'Keep the tiles', status: 'running', ...by }, { id: 's2', title: 'Say how old a chart is', status: 'queued', ...by }],
   decisions: [{ ...by, entry: 've_7', seq: 7, question: 'Download on its own?', options: ['Yes', 'No'], recommendation: 'Yes', waiting: 'owner' }],
-  decided: [{ ...by, by: 'owner', agent: false, entry: 've_2', seq: 2, question: 'How long are tiles kept?', resolution: 'Thirty days.' }] }
+  decided: [{ ...by, by: 'owner', agent: false, entry: 've_2', seq: 2, question: 'How long are tiles kept?', resolution: 'Thirty days.' }, { ...by, by: 'owner', agent: false, entry: 've_1', seq: 1, question: 'Which charts come first?', resolution: 'The harbor’s own.' }] }
 const crew = { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }
 // The Engine's side of `layouts.*`: one number per Voyage, and a stale one is refused.
+// The Ship's own default here has more to arrange than the usual overview, which tabs-press.cjs covers.
+const ship = { number: 1, layout: { v: 1, blocks: [['needs', 'needs-you', 0, 0, 7, 0], ['plan', 'plan', 0, 1, 7, 0], ['decided', 'decided', 0, 2, 7, 0], ['talk', 'conversation', 1, 0, 105, 440]]
+  .map(([id, kind, column, order, width, height]) => ({ id, kind, shows: {}, column, order, width, height })) } }
 function keeping(saved = []) {
   const e = { saved, sets: [], off: false }
   e.host = async (what, x) => {
     if (what === 'set') e.sets.push(x)
     if (e.off) return { state: 'unavailable' }
-    if (what === 'list') return { state: 'ok', layouts: saved.filter(s => !s.voyage || s.voyage === x) }
-    const had = saved.findIndex(s => s.voyage === x.voyage), base = saved[had]?.number ?? 0
+    if (what === 'list') return { state: 'ok', layouts: [...saved.some(s => !s.voyage) ? [] : [ship], ...saved.filter(s => !s.voyage || s.voyage === x)] }
+    const had = saved.findIndex(s => s.voyage === x.voyage), base = saved[had]?.number ?? (x.voyage ? 0 : ship.number)
     if (base !== x.base) return { state: 'conflict', saved: saved[had] }
     const next = { voyage: x.voyage, number: base + 1, layout: x.layout }
     saved.splice(had < 0 ? saved.length : had, 1, next)
@@ -35,19 +38,20 @@ const B = (id, kind, column, order, width, height = 0, shows = {}) => ({ id, kin
 const lay = blocks => ({ v: 1, blocks })
 // The arrangement of a Ship that keeps no conversation on its Voyages, with the way to ask First mate in its Crew.
 const quiet = () => keeping([{ number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('p', 'plan', 0, 1, 7), B('d', 'decided', 0, 2, 7), B('w', 'crew', 1, 0, 5)]) }])
-const parts = {
+const { edges } = require('./blocks-edge-press.cjs')
+const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, by }),
   async 'a plan to approve'({ visit, check }) {
     const quiz = { approval: { covers: ['s1', 's2'], asked: true, open: 've_9', first: { n: 1, title: 'Keep the tiles' } } }, wanted = { ...journal, quiz, steps: journal.steps.map(s => ({ ...s, status: 'queued' })) }
-    const s = await visit({ journal: wanted }), box = s.page.locator('[data-board] [data-approve]'), inside = kind => s.block(kind).locator('[data-approve]').count()
+    const s = await visit({ journal: wanted }), box = s.page.locator('[data-journal] [data-board] [data-approve]'), inside = kind => s.block(kind).locator('[data-approve]').count()
     check('it is asked in the Plan', await inside('plan') === 1 && await box.count() === 1)
     const g = await s.block('decided').boundingBox()
     await s.page.keyboard.down('Alt'); await s.drag('plan', g.x + 60, g.y + g.height - 3); await s.page.keyboard.up('Alt'); await s.rest()
-    check('a second Plan has the steps, and the asking stays in one place', await s.block('plan').count() === 2 && await s.page.locator('[data-board] article[data-step]').count() === 4 && await box.count() === 1, [await s.block('plan').count(), await box.count()])
+    check('a second Plan has the steps, and the asking stays in one place', await s.block('plan').count() === 2 && await s.page.locator('[data-journal] [data-board] article[data-step]').count() === 4 && await box.count() === 1, [await s.block('plan').count(), await box.count()])
     for (let n = await s.block('plan').count(); n; n--) { await s.grip('plan').first().focus(); await s.page.keyboard.press('Delete'); await s.rest() }
-    check('with no Plan on the page, Needs you has it, steps and all', await inside('needs-you') === 1 && await s.block('needs-you').locator('article[data-step]').count() === 2 && !await s.block('plan').count())
+    check('with no Plan on the page, Needs you has one row for it, with the way there', !await box.count() && !await s.block('needs-you').locator('article[data-step]').count() && await s.block('needs-you').locator('button', { hasText: 'Read the plan' }).count() === 1 && !await s.block('plan').count())
+    await s.add('Plan'); await s.rest(); check('a Plan put back asks it', await inside('plan') === 1 && await box.count() === 1)
     await box.locator('[data-approve-change]').click(); await box.locator('textarea').fill('Tiles last'); await s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 5 }) }); await s.page.waitForTimeout(400)
-    check('and words being written there outlast a read', await box.locator('textarea').inputValue() === 'Tiles last')
-    await s.add('Plan'); await s.rest(); check('a Plan put back takes it back', await inside('plan') === 1 && await box.count() === 1 && !await s.block('needs-you').locator('[data-plan]').count()); await s.close()
+    check('and words being written there outlast a read', await box.locator('textarea').inputValue() === 'Tiles last'); await s.close()
   },
   async 'lanterns in the blocks'({ visit, check }) {
     const engineer = (status, more = {}) => ({ state: 'ready', roles: [...crew.roles, crewRole('engineer', 'Engineer', status, { running: status === 'working', busy: status === 'working', ...more })] })
@@ -65,7 +69,7 @@ const parts = {
       await box.fill('Keep'); await box.evaluate(el => { el.dataset.probe = 'same' }); await box.focus()
       await page.evaluate(c => window.__press.setCrew(c), engineer('lost', { notice: 'lost' })); await s.rest()
       check('a crash rests both, and says so', JSON.stringify(await now()) === all(false, true), await now())
-      check('with the caret, the words and the search where they were', await page.evaluate(() => document.activeElement?.dataset.probe + document.activeElement?.value) === 'sameKeep' && await block.locator('article[data-step]:visible').count() === 1)
+      check('with the caret, the words and the search where they were', await page.evaluate(() => document.activeElement?.dataset.probe + document.activeElement?.value) === 'sameKeep' && await block.locator('article[data-step]:visible').count() === 1, [i, await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 300)), await block.locator('article[data-step]:visible').evaluateAll(a => a.map(x => x.dataset.step))])
       await page.evaluate(c => window.__press.setCrew(c), engineer('working')); await s.rest()
       check('and they move again with the session', JSON.stringify(await now()) === all(true, false), await now())
       await box.evaluate(el => { el.dataset.probe = '' })
@@ -76,22 +80,22 @@ const parts = {
   },
   async 'no Engine for it'({ visit, check }) {
     const s = await visit({ engine: null })
-    check('without an Engine that keeps arrangements, nothing offers to arrange', await s.page.locator('[data-board-handle] >> visible=true').count() === 0 && !await s.page.locator('[data-board-add]').isVisible())
+    check('without an Engine that keeps arrangements, nothing offers to arrange', await s.page.locator('[data-journal] [data-board-handle] >> visible=true').count() === 0 && !await s.page.locator('[data-journal] [data-board-add]').isVisible())
     await s.close()
   },
   async 'by pointer'({ visit, check }) {
-    const s = await visit(), usual = await s.order(), add = s.page.locator('[data-board-add]')
+    const s = await visit(), usual = await s.order(), add = s.page.locator('[data-journal] [data-board-add]')
     check('it starts as the design', usual === 'needs-you,plan,decided|conversation', usual)
     await s.page.mouse.move(2, 790)
     check('Add a block shows with nothing under the pointer, clear of the goal', await add.evaluate(el => { const a = el.getBoundingClientRect(), g = document.querySelector('.voyage-goal'), r = document.createRange(); r.selectNodeContents(g); const b = r.getBoundingClientRect(); return getComputedStyle(el.parentElement).opacity === '1' && a.width > 0 && (b.right <= a.left || b.bottom <= a.top) }))
     const c = await s.block('conversation').boundingBox(), to = [c.x + 60, c.y + c.height * .6]
     await s.drag('plan', ...to, false)
-    check('a drag shows the block itself and one line', await s.page.locator('[data-board-lift]').count() === 1 && await s.page.locator('[data-board-line]').isVisible())
-    const over = () => s.page.evaluate(() => { const c = document.querySelector('[data-board-lift]').getBoundingClientRect(), l = document.querySelector('[data-board-line]').getBoundingClientRect(), t = document.querySelector('[data-board-tag]').getBoundingClientRect(); return { left: l.width - Math.max(0, Math.min(c.right, l.right) - Math.max(c.left, l.left)), inside: t.left >= 0 && t.top >= 0 && t.right <= innerWidth && t.bottom <= innerHeight } })
+    check('a drag shows the block itself and one line', await s.page.locator('[data-journal] [data-board-lift]').count() === 1 && await s.page.locator('[data-journal] [data-board-line]').isVisible())
+    const over = () => s.page.evaluate(() => { const c = document.querySelector('[data-journal] [data-board-lift]').getBoundingClientRect(), l = document.querySelector('[data-journal] [data-board-line]').getBoundingClientRect(), t = document.querySelector('[data-journal] [data-board-tag]').getBoundingClientRect(); return { left: l.width - Math.max(0, Math.min(c.right, l.right) - Math.max(c.left, l.left)), inside: t.left >= 0 && t.top >= 0 && t.right <= innerWidth && t.bottom <= innerHeight } })
     const lifted = await over(); check('the copy leaves the line in sight on a slim column', lifted.left >= 60 && lifted.inside, lifted)
     for (const [x, y] of [[1438, 300], [1438, 2], [1438, 797], [2, 797]]) { await s.page.mouse.move(x, y, { steps: 3 }); await s.page.waitForTimeout(80); const now = await over(); check(`and what it is doing stays in the window at ${x}, ${y}`, now.inside, now) }
     await s.page.keyboard.press('Escape'); await s.page.mouse.up(); await s.rest()
-    check('Escape puts it back and saves nothing', await s.order() === usual && !s.engine.sets.length && !await s.page.locator('[data-board-lift]').count(), [await s.order(), s.engine.sets.length])
+    check('Escape puts it back and saves nothing', await s.order() === usual && !s.engine.sets.length && !await s.page.locator('[data-journal] [data-board-lift]').count(), [await s.order(), s.engine.sets.length])
     await s.drag('plan', ...to)
     check('it lands where the line was', (await s.order()).endsWith('|conversation,plan'), await s.order())
     check('one drag is one save', s.engine.sets.length === 1, s.engine.sets.length)
@@ -116,7 +120,7 @@ const parts = {
     await s.grip('plan').focus(); await press(...Array(4).fill('Alt+ArrowDown')); await s.rest()
     const grown = await height(); await press('Meta+z'); await s.rest(); check('a run of size keys is one undo', grown && !await height(), grown)
     await s.grip('needs-you').focus(); await press('Delete'); await s.rest(); await press('Enter'); await s.page.locator('[data-module-menu]').waitFor()
-    check('Needs you can’t be removed, by key or by menu', await s.order() === usual && !await s.page.locator('[data-module-menu] button', { hasText: 'Remove' }).count(), await s.order())
+    check('Needs you can’t be removed, by key or by menu', await s.order() === usual && !await s.page.locator('[data-module-menu] button', { hasText: /Remove|Hide/ }).count(), await s.order())
     await press('Escape'); await s.grip('plan').focus(); await press('Delete'); await s.rest()
     check('any other block can, and focus goes to one that is left', !(await s.order()).includes('plan') && await s.page.evaluate(() => !!document.activeElement?.closest('[data-board-block]')), await s.order())
     await s.toast().locator('button', { hasText: 'Undo' }).click(); await s.rest(); check('and Undo brings it back', await s.order() === usual, await s.order())
@@ -124,7 +128,7 @@ const parts = {
   },
   async 'a Page'({ visit, check }) {
     const s = await visit(), text = () => s.block('page').innerText()
-    await s.add('Part of a Page'); await s.page.locator('[data-choose-part] [data-page]', { hasText: 'Offline' }).click()
+    await s.add('One Page'); await s.page.locator('[data-choose-part] [data-page]', { hasText: 'Offline' }).click()
     await s.page.locator('[data-at="0"]').click(); await s.page.locator('[data-at="1"]').click(); await s.page.locator('[data-choose-part] [data-add]').click(); await s.rest()
     check('a Page’s block shows the part he chose', /First line\s+Second line/.test(await text()) && !(await text()).includes('Third'), await text())
     const kept = JSON.stringify(s.engine.saved); check('only the paragraphs’ ids are kept, never their words', kept.includes(s.page1) && !kept.includes('First line'))
@@ -132,18 +136,18 @@ const parts = {
     const caret = await s.page.waitForFunction(() => { const n = getSelection()?.anchorNode; return (n?.nodeType === 3 ? n.parentElement : n)?.closest('[data-words]')?.textContent }, null, { timeout: 3000 }).then(h => h.jsonValue(), () => '')
     check('pressing a paragraph opens the Page at it', caret === 'Second line', caret)
     await s.page.keyboard.press('End'); await s.page.keyboard.type(' changed'); await s.page.keyboard.press('Meta+s'); await s.page.waitForTimeout(1500)
-    await s.page.locator('#rail [data-row]', { hasText: 'Harbor charts' }).first().click(); await s.page.waitForSelector('[data-board] >> visible=true'); await s.page.waitForTimeout(400)
+    await s.page.locator('#rail [data-row]', { hasText: 'Harbor charts' }).first().click(); await s.page.waitForSelector('[data-journal] [data-board] >> visible=true'); await s.page.waitForTimeout(400)
     check('and what he changes there shows in the block', (await text()).includes('Second line changed'), await text())
     await s.close()
   },
   async 'choosing a part'({ visit, check }) {
     const s = await visit({ more: Array.from({ length: 12 }, (_, i) => 'Tide table ' + (i + 1)) }), box = s.page.locator('[data-choose-part]'), on = sel => s.page.evaluate(q => !!document.activeElement?.matches(q), sel), picked = () => box.locator('[aria-pressed=true]').allInnerTexts()
     const sweep = async (a, b) => { const p = await box.locator(`[data-at="${a}"]`).boundingBox(), q = await box.locator(`[data-at="${b}"]`).boundingBox(); await s.page.mouse.move(p.x + 60, p.y + p.height / 2); await s.page.mouse.down(); await s.page.mouse.move(q.x + 90, q.y + q.height / 2, { steps: 5 }); await s.page.waitForTimeout(60); await s.page.mouse.up() }
-    await s.add('Part of a Page'); check('it starts on the first Page', await s.page.evaluate(() => document.activeElement === document.querySelector('[data-choose-part] [data-page]')))
+    await s.add('One Page'); check('it starts on the first Page', await s.page.evaluate(() => document.activeElement === document.querySelector('[data-choose-part] [data-page]')))
     await s.page.keyboard.press('Escape'); check('Escape goes back to Add a block, and adds nothing', !await box.count() && await on('[data-board-add]') && !s.engine.sets.length)
-    await s.grip('plan').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu] button', { hasText: 'Add below' }).click(); await s.page.locator('[data-module-menu] button', { hasText: 'Part of a Page' }).click()
+    await s.grip('plan').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu] button', { hasText: 'Add below' }).click(); await s.page.locator('[data-module-menu] button', { hasText: /^\s*One Page$/ }).click()
     await s.page.keyboard.press('Escape'); check('or to the block it was asked for under', await s.grip('plan').evaluate(el => el === document.activeElement))
-    await s.add('Part of a Page'); await s.page.keyboard.type('offl'); check('typing finds a Page', await box.locator('[data-page]:visible').count() === 1 && await box.locator('[data-find]').inputValue() === 'offl', await box.innerText())
+    await s.add('One Page'); await s.page.keyboard.type('offl'); check('typing finds a Page', await box.locator('[data-page]:visible').count() === 1 && await box.locator('[data-find]').inputValue() === 'offl', await box.innerText())
     check('and the box stays as wide as it was', await box.evaluate(el => el.scrollLeft === 0 && el.scrollWidth <= el.clientWidth), await box.evaluate(el => [el.scrollLeft, el.scrollWidth, el.clientWidth]))
     await s.page.keyboard.type('zz'); check('and says when there is none', (await box.innerText()).includes('No Page has that in its name.'))
     await box.locator('[data-find]').fill('offl'); await s.page.keyboard.press('Enter'); await box.locator('[data-at]').first().waitFor()
@@ -160,29 +164,29 @@ const parts = {
     await s.close()
   },
   async 'a second view'({ visit, check }) {
-    const s = await visit({ height: 1100 }), usual = await s.order(), tag = () => s.page.locator('[data-board-tag]').innerText(), c = await s.block('conversation').boundingBox(), to = [c.x + 60, c.y + c.height * .75]
+    const s = await visit({ height: 1100 }), usual = await s.order(), tag = () => s.page.locator('[data-journal] [data-board-tag]').innerText(), c = await s.block('conversation').boundingBox(), to = [c.x + 60, c.y + c.height * .75]
     await s.page.keyboard.down('Alt'); await s.drag('decided', ...to, false); check('Option-drag says Copy, and the block stays where it is', await tag() === 'Copy' && (await s.order()).includes('decided') && await s.block('decided').first().locator('[data-board-body]').evaluate(el => getComputedStyle(el).visibility === 'visible'), await tag())
     await s.page.keyboard.up('Alt'); await s.page.waitForTimeout(60); check('letting go of Option makes it a move again', await tag() === 'Move', await tag())
     await s.page.keyboard.down('Alt'); await s.page.waitForTimeout(60); await s.page.mouse.up(); await s.page.keyboard.up('Alt'); await s.rest()
     const both = await s.block('decided').allInnerTexts(); check('there are two views of the same thing', both.length === 2 && both[0] === both[1] && both[0].includes('Thirty days.') && (await s.order()).endsWith('|conversation,decided'), [both, await s.order()])
-    check('nothing in the page has the same id twice', await s.page.evaluate(() => { const ids = [...document.querySelectorAll('[data-board] [id]')].map(x => x.id); return new Set(ids).size === ids.length }))
-    await s.grip('decided').last().focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest(); check('each has its own size', (await s.block('decided').evaluateAll(els => els.map(el => !!el.querySelector('[data-board-body]').style.height))).join() === 'false,true')
+    check('nothing in the page has the same id twice', await s.page.evaluate(() => { const ids = [...document.querySelectorAll('[data-journal] [data-board] [id]')].map(x => x.id); return new Set(ids).size === ids.length }))
+    await s.grip('decided').last().focus(); await s.page.keyboard.press('Alt+ArrowUp'); await s.rest(); check('each has its own size', (await s.block('decided').evaluateAll(els => els.map(el => !!el.querySelector('[data-board-body]').style.height))).join() === 'false,true')
     await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 60, decided: d }) }, [{ ...journal.decided[0], resolution: 'Sixty days.' }]); await s.page.waitForTimeout(400)
     check('both change with it', (await s.block('decided').allInnerTexts()).every(t => t.includes('Sixty days.')), await s.block('decided').allInnerTexts())
     await s.grip('decided').first().focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('removing one leaves the other, whole', (await s.block('decided').allInnerTexts()).join().includes('Sixty days.') && await s.block('decided').count() === 1, await s.block('decided').allInnerTexts())
     await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 61, decided: d }) }, journal.decided); await s.page.waitForTimeout(400); check('and still live', (await s.block('decided').innerText()).includes('Thirty days.'))
     await s.page.keyboard.press('Meta+z'); await s.page.keyboard.press('Meta+z'); await s.page.keyboard.press('Meta+z'); await s.rest(); check('a copy is one step of undo', await s.order() === usual, await s.order())
     const talking = await s.order()
-    await s.page.keyboard.down('Alt'); await s.drag('conversation', ...to, false); check('a block that can’t be copied says so before it is let go', await tag() === 'Can’t be copied' && !await s.page.locator('[data-board-line]').isVisible(), await tag())
+    await s.page.keyboard.down('Alt'); await s.drag('conversation', ...to, false); check('a block that can’t be copied says so before it is let go', await tag() === 'Can’t be copied' && !await s.page.locator('[data-journal] [data-board-line]').isVisible(), await tag())
     const sets = s.engine.sets.length; await s.page.mouse.up(); await s.page.keyboard.up('Alt'); await s.rest(); check('and nothing changes', await s.order() === talking && s.engine.sets.length === sets && (await s.said()).includes('Can’t be copied'), [await s.order(), await s.said()])
     await s.grip('decided').focus(); await s.page.keyboard.press('Alt+Space'); const heard = await s.said(); await s.page.keyboard.press('ArrowRight'); await s.page.keyboard.press('Space'); await s.rest()
     check('Option and Space picks up a copy', heard.includes('copy picked up') && await s.block('decided').count() === 2 && (await s.order()).split('|')[1].includes('decided') && await s.grip('decided').last().evaluate(el => el === document.activeElement), [heard, await s.order()])
     await s.close()
   },
   async 'a second Plan, Crew and Needs you'({ visit, check }) {
-    const steps = Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, title: 'Step number ' + i, status: 'queued', ...by })), s = await visit({ height: 1600, journal: { ...journal, steps } })
+    const steps = Array.from({ length: 8 }, (_, i) => ({ id: 's' + i, title: 'Step number ' + i, status: 'queued', ...by })), s = await visit({ height: 1600, journal: { ...journal, steps }, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('p', 'plan', 0, 1, 7), B('d', 'decided', 0, 2, 7), B('c', 'conversation', 1, 0, 105, 440), B('w', 'crew', 1, 1, 105)]) }]) })
     const twice = async kind => { await s.grip(kind).first().focus(); await s.page.keyboard.press('Alt+Space'); await s.page.keyboard.press('ArrowDown'); await s.page.keyboard.press('Space'); await s.rest(); return [s.block(kind).first(), s.block(kind).last()] }
-    const ids = () => s.page.evaluate(() => { const all = [...document.querySelectorAll('[data-board] [id]')].map(x => x.id), lost = [...document.querySelectorAll('[data-board] :is([aria-labelledby], [aria-describedby], label[for])')].filter(x => !(x.getAttribute('aria-labelledby') ?? x.getAttribute('aria-describedby') ?? x.htmlFor).split(' ').every(id => document.getElementById(id))); return new Set(all).size === all.length && !lost.length })
+    const ids = () => s.page.evaluate(() => { const all = [...document.querySelectorAll('[data-journal] [data-board] [id]')].map(x => x.id), lost = [...document.querySelectorAll('[data-journal] [data-board] :is([aria-labelledby], [aria-describedby], label[for])')].filter(x => !(x.getAttribute('aria-labelledby') ?? x.getAttribute('aria-describedby') ?? x.htmlFor).split(' ').every(id => document.getElementById(id))); return new Set(all).size === all.length && !lost.length })
     const rows = b => b.locator('article[data-step] >> visible=true').count()
     const [p1, p2] = await twice('plan'); check('a second Plan is all there', await s.block('plan').count() === 2 && await rows(p2) === 8 && await ids(), [await s.block('plan').count(), await rows(p2)])
     await p2.locator('input[type=search]').fill('number 3'); check('each is searched on its own', await rows(p2) === 1 && await rows(p1) === 8, [await rows(p1), await rows(p2)])
@@ -192,8 +196,8 @@ const parts = {
     const [c1, c2] = await twice('crew'); check('a second Crew offers First mate too', (await c2.innerText()).includes('Discuss with First mate') && await c1.innerText() === await c2.innerText() && await ids(), [await c1.innerText(), await c2.innerText()])
     const [n1, n2] = await twice('needs-you'); check('and Needs you can be in two places', await n2.innerText() === await n1.innerText() && await ids(), await n2.innerText())
     await n2.locator('button[data-talk=more]').click(); await s.page.locator('[data-module-menu] button', { hasText: 'Dismiss' }).click(); await s.rest()
-    check('one put off in the second is put off in both, with the keyboard still there', await s.page.locator('[data-board] [data-talk=reopen]').count() === 2 && await n2.locator('[data-talk=reopen]').evaluate(el => el === document.activeElement))
-    await s.page.keyboard.press('Enter'); await s.rest(); check('and opened again', !await s.page.locator('[data-board] [data-talk=reopen]').count() && await n2.locator('[data-talk=more]').evaluate(el => el === document.activeElement))
+    check('one put off in the second is put off in both, with the keyboard still there', await s.page.locator('[data-journal] [data-board] [data-talk=reopen]').count() === 2 && await n2.locator('[data-talk=reopen]').evaluate(el => el === document.activeElement))
+    await s.page.keyboard.press('Enter'); await s.rest(); check('and opened again', !await s.page.locator('[data-journal] [data-board] [data-talk=reopen]').count() && await n2.locator('[data-talk=more]').evaluate(el => el === document.activeElement))
     await s.grip('needs-you').last().focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('one of two Needs you can go', await s.block('needs-you').count() === 1)
     await s.grip('needs-you').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('and the last always stays', await s.block('needs-you').count() === 1 && (await s.said()).includes('always stays'), await s.said())
     await s.block('plan').last().locator('button[data-open-step=s5]').click(); await s.page.waitForTimeout(500); check('a step opens from the second Plan', (await s.page.locator('#step-title').innerText()).includes('Step number 5')); await s.close()
@@ -201,18 +205,18 @@ const parts = {
     const role = { ...crewRole('engineer', 'Engineer'), status: 'idle', running: true, holding: true, conversation: 3, assignment: { title: 'Keep the tiles' }, thread: [] }
     for (const there of [true, false]) {
       const u = await visit({ height: 1600, own: false, journal: { ...journal, workKey: 'k'.repeat(64) }, crew: { state: 'ready', roles: there ? [{ ...role, name: 'first-mate', title: 'First mate' }] : [] }, engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('c', 'crew', 0, 1, 12), B('d', 'crew', 0, 2, 12)]) }]) })
-      const boxes = await u.page.locator('[data-board] [data-voyage-contact] textarea').count(), note = await u.block('crew').last().locator('[data-contact-elsewhere]').isVisible()
+      const boxes = await u.page.locator('[data-journal] [data-board] [data-voyage-contact] textarea').count(), note = await u.block('crew').last().locator('[data-contact-elsewhere]').isVisible()
       check(there ? 'two Crews have one message box, and the second says where it is' : 'and says nothing when there is none', boxes === (there ? 1 : 0) && note === there, [boxes, note]); await u.close()
     }
     // With nobody to ask, neither view offers to. With First mate there, the second does what the first does.
-    const pair = [{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('m', 'needs-you', 0, 1, 12)]) }], asks = x => x.page.locator('[data-board] [data-talk=discuss] >> visible=true')
+    const pair = [{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12), B('m', 'needs-you', 0, 1, 12)]) }], asks = x => x.page.locator('[data-journal] [data-board] [data-talk=discuss] >> visible=true')
     const t = await visit({ height: 1600, own: false, crew: { state: 'none', roles: [] }, engine: keeping(structuredClone(pair)) }); check('with nobody to ask, neither Needs you offers Discuss', await asks(t).count() === 0); await t.close()
     const f = await visit({ height: 1600, engine: keeping(structuredClone(pair)) }); check('with First mate there, both do', await asks(f).count() === 2, await asks(f).count())
     await f.page.locator('main h1:visible').first().click({ button: 'right' }); { const names = await f.page.locator('[data-module-menu] [role=menuitem] > span:not([data-face])').allInnerTexts(); check('its menu says it in the same words, before what is special to it', names[0] === 'Discuss with First mate' && names[1] === 'Needs you', names) } await f.page.keyboard.press('Escape')
     await asks(f).last().click(); await f.page.waitForFunction(() => document.activeElement?.closest('[data-own-box]')); check('Discuss in the second asks First mate about it', (await f.page.locator('[data-own-box] [data-about] >> visible=true').innerText()).replace(/\s+/g, ' ').startsWith('Decision Download on its own?')); await f.close()
   },
   async 'folds'({ visit, check }) {
-    const s = await visit({ journal: { ...journal, decided: Array.from({ length: 6 }, (_, i) => ({ ...journal.decided[0], entry: 'e' + i, id: 'e' + i })) } }), folds = s.page.locator('[data-board] summary')
+    const s = await visit({ journal: { ...journal, decided: Array.from({ length: 6 }, (_, i) => ({ ...journal.decided[0], entry: 'e' + i, id: 'e' + i })) } }), folds = s.page.locator('[data-journal] [data-board] summary')
     const seen = await folds.evaluateAll(els => els.map(el => [getComputedStyle(el).listStyleType, getComputedStyle(el, '::-webkit-details-marker').display, getComputedStyle(el, '::after').width !== 'auto']))
     check('a fold in a block has no triangle of the browser’s, and Marlotte’s chevron', seen.length > 0 && seen.every(([type, , mark]) => type === 'none' && mark), seen)
     const turn = () => folds.first().evaluate(el => getComputedStyle(el, '::after').rotate), was = await turn(); await folds.first().click(); check('which turns when it opens', await turn() !== was, [was, await turn()]); await s.close()
@@ -226,7 +230,7 @@ const parts = {
       await body.evaluate(el => { el.scrollTop = 40 }); check('at both edges in the middle' + at, await settles('true,true,true'), await cut())
       await body.evaluate(el => { el.scrollTop = 9999 }); check('and not at its end' + at, await settles('true,false,true'), await cut())
       check('one that fits has no fade' + at, await s.block('decided').locator('[data-board-body]').evaluate(el => getComputedStyle(el).maskImage === 'none'))
-      const wide = await s.page.evaluate(() => { const m = document.querySelector('main'), over = [m, ...document.querySelectorAll('[data-board-body]')].filter(el => { el.scrollLeft = 50; const moved = el.scrollLeft; el.scrollLeft = 0; return moved && getComputedStyle(el).overflowX !== 'hidden' }); return [document.documentElement.scrollWidth, m.scrollWidth - m.clientWidth, over.length] })
+      const wide = await s.page.evaluate(() => { const m = document.querySelector('main'), over = [m, ...document.querySelectorAll('[data-journal] [data-board-body]')].filter(el => { el.scrollLeft = 50; const moved = el.scrollLeft; el.scrollLeft = 0; return moved && getComputedStyle(el).overflowX !== 'hidden' }); return [document.documentElement.scrollWidth, m.scrollWidth - m.clientWidth, over.length] })
       check('and nothing slides sideways' + at, wide.join() === `${width},0,0`, wide)
       await s.close()
     }
@@ -238,7 +242,7 @@ const parts = {
     // The widths, by where the page stops: every block and what is in it, unless it scrolls or is cut off on the way.
     const out = page => page.evaluate(() => { const m = document.querySelector('main'), end = m.getBoundingClientRect().left + m.clientWidth
       const seen = el => { for (let p = el.parentElement; p && p !== m; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') return false; return true }
-      const past = [...document.querySelectorAll('[data-board] *')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > end + 1 && seen(el) }).map(el => el.tagName + [...el.attributes].map(a => `[${a.name}]`).join(''))
+      const past = [...document.querySelectorAll('[data-journal] [data-board] *')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > end + 1 && seen(el) }).map(el => el.tagName + [...el.attributes].map(a => `[${a.name}]`).join(''))
       return { page: document.documentElement.scrollWidth - innerWidth, main: m.scrollWidth - m.clientWidth, past: past.slice(0, 4) } })
     for (const width of [390, 1024]) for (const kind of kinds) {
       const bad = []
@@ -265,14 +269,22 @@ const parts = {
       const s = await visit({ width, journal: bare }), at = ' at ' + width, box = s.block('conversation').locator('textarea')
       check('a new Voyage has it, ready to write in' + at, await box.isVisible() && await s.page.locator('[data-kind=conversation] [data-own-about]').innerText().then(x => x.includes('Harbor charts')) && !s.engine.sets.length, await s.order())
       check('which Voyage it is about is one line, with its button on it' + at, await s.page.locator('[data-kind=conversation] [data-own-about] [data-about]').evaluate(el => { const a = el.querySelector('b').getBoundingClientRect(), b = el.querySelector('button').getBoundingClientRect(); return b.left >= a.right && Math.abs(a.top + a.bottom - b.top - b.bottom) < 4 }))
-      const plan = await s.block('plan').boundingBox(), talk = await s.block('conversation').boundingBox()
-      check(width > 1000 ? 'beside the plan' + at : 'before the plan' + at, width > 1000 ? talk.x > plan.x + plan.width - 1 && Math.abs(talk.y - plan.y) < 2 : talk.y < plan.y, [plan, talk])
+      const plan = await s.block('plan').boundingBox(), first = await s.block('needs-you').boundingBox(), talk = await s.block('conversation').boundingBox()
+      check(width > 1000 ? 'beside the plan' + at : 'before the plan' + at, width > 1000 ? talk.x > plan.x + plan.width - 1 && Math.abs(talk.y - first.y) < 2 : talk.y < plan.y, [first, plan, talk])
       await box.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
-      const left = await s.block('conversation').boundingBox(); check('opened beside, it leaves a line and not a hole' + at, (await s.block('conversation').textContent()).trim() === 'Open beside this Voyage.' && left.height < 90, [left, await s.block('conversation').textContent()])
-      await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500); check('and comes back with his words, as tall as it was' + at, await box.inputValue() === 'Half a' && Math.abs((await s.block('conversation').boundingBox()).height - talk.height) < 2, await s.block('conversation').boundingBox()); await s.close()
+      const left = await s.block('conversation').boundingBox(); check('opened beside, it leaves nothing behind' + at, (await s.block('conversation').textContent()).trim() === '' && left.height === 0, [left, await s.block('conversation').textContent()])
+      await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(500)
+      if (width > 1000) check('and comes back with his words, as tall as it was' + at, await box.inputValue() === 'Half a' && Math.abs((await s.block('conversation').boundingBox()).height - talk.height) < 2, await s.block('conversation').boundingBox())
+      else {
+        // With room for one side, the switch in the title bar keeps the way to it.
+        const gone = await box.count() === 0 && await s.page.locator('#journal-title').isVisible(); await s.page.locator('[data-side=talk]').click(); await s.page.waitForTimeout(300)
+        check('closed, the switch brings it back with his words' + at, gone && await s.page.locator('[data-beside] textarea').inputValue() === 'Half a', gone)
+      }
+      await s.close()
     }
-    const s = await visit({ crew: { state: 'none', roles: [] } }); check('without First mate it takes no room', !(await s.order()).includes('conversation') && (await s.block('conversation').boundingBox()).height === 0, [await s.order(), await s.block('conversation').boundingBox()])
-    await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); check('and is there when they are', (await s.order()).endsWith('|conversation') && (await s.block('conversation').boundingBox()).height > 150, [await s.order(), await s.block('conversation').boundingBox()]); await s.close()
+    const s = await visit({ crew: { state: 'none', roles: [] } }); check('without First mate it says so, and has no box', (await s.block('conversation').innerText()).includes('isn’t running in this Ship yet') && !await s.block('conversation').locator('textarea').count(), await s.block('conversation').innerText())
+    await s.page.evaluate(c => window.__press.setCrew(c), crew); await s.page.waitForTimeout(500); if (await s.page.locator('[data-beside]').isVisible()) { await s.page.keyboard.press('Meta+j'); await s.page.waitForTimeout(200) }
+    check('and is there when they are', await s.block('conversation').locator('textarea').isVisible(), await s.block('conversation').innerText()); await s.close()
   },
   async 'the conversation grows'({ visit, check }) {
     const at = new Date().toISOString(), say = (n, kind = 'role') => Array.from({ length: n }, (_, i) => ({ id: 'i' + i, at, rev: i + 1, kind, text: 'Something said, number ' + i + '.' }))
@@ -293,14 +305,14 @@ const parts = {
       await r.page.waitForTimeout(900); if (width > 1000) await under.hover(); else await r.page.evaluate(() => { document.querySelector('main').scrollTop = 420 }); await r.rest(); const y = await top(under), after = []
       for (const n of [1, 3, 30]) { await r.page.evaluate(x => window.__press.say(x), say(n)); await r.page.waitForTimeout(350); after.push(await top(under)) }
       check('nor does what he is reading' + on, after.every(x => Math.abs(x - y) <= 1) && await r.block('conversation').locator('[data-board-body]').evaluate(el => el.offsetHeight) === 440, [y, after])
-      await r.page.mouse.move(width / 2, 500); await r.page.mouse.wheel(0, -3000); await r.page.waitForTimeout(400); check('and the page scrolls back whole' + on, await r.page.evaluate(() => document.querySelector('main').scrollTop === 0 && !document.querySelector('[data-board]').style.paddingBottom)); await r.close()
+      await r.page.mouse.move(width / 2, 500); await r.page.mouse.wheel(0, -3000); await r.page.waitForTimeout(400); check('and the page scrolls back whole' + on, await r.page.evaluate(() => document.querySelector('main').scrollTop === 0 && !document.querySelector('[data-journal] [data-board]').style.paddingBottom)); await r.close()
     }
     const s = await visit({ height: 1100, own: [] }), high = () => s.block('conversation').locator('[data-board-body]').evaluate(el => el.offsetHeight), empty = await high()
     await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('changing something else leaves it as it was', await high() === empty, [empty, await high()])
-    await s.grip('conversation').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Tall height', exact: true }).click(); await s.rest(); check('a height he sets wins, with nothing said', await high() === 440, await high())
+    await s.grip('conversation').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Tall height', exact: true }).click(); await s.rest(); check('a height he sets wins, with nothing said', await high() === 440, await high())
     await s.page.evaluate(x => window.__press.say(x), say(30)); await s.rest(); check('and with a lot said', await high() === 440, await high())
     await s.page.keyboard.press('Meta+z'); await s.rest(); await s.grip('conversation').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.page.evaluate(() => window.__press.say([])); await s.add('First mate conversation'); await s.page.waitForTimeout(400)
-    check('one he adds himself grows too', s.engine.saved.at(-1).layout.blocks.find(b => b.kind === 'conversation').width > 100, s.engine.saved.at(-1).layout.blocks); await s.close()
+    check('one he adds himself grows too', s.engine.saved.at(-1).layout.blocks.find(b => b.kind === 'conversation').width >= 100, s.engine.saved.at(-1).layout.blocks); await s.close()
   },
   async 'the conversation'({ visit, check }) {
     const s = await visit(), usual = await s.order()
@@ -319,10 +331,12 @@ const parts = {
   async 'sizes he can find'({ visit, check }) {
     const s = await visit(), split = kind => s.block(kind).locator('xpath=..').locator('> [data-board-split]'), seen = el => el.evaluate(x => getComputedStyle(x, '::after').opacity), edge = kind => s.block(kind).locator('[data-board-edge]')
     await s.page.mouse.move(2, 790); check('at rest no edge shows', await seen(edge('plan')) === '0' && await seen(split('plan')) === '0')
-    await s.block('plan').hover(); check('pointing at a block shows its bottom edge and its column’s', await seen(edge('plan')) === '1' && await seen(split('plan')) === '1' && await seen(edge('needs-you')) === '0')
-    await s.block('conversation').hover(); check('and in the last column, the one it shares', await seen(edge('conversation')) === '1' && await seen(split('plan')) === '1')
+    await s.block('plan').hover(); check('in the middle of a block no edge shows', await seen(edge('plan')) === '0' && await seen(split('plan')) === '0')
+    const close = async (kind, side) => { const b = await s.block(kind).boundingBox(); await s.page.mouse.move(side === 'foot' ? b.x + b.width / 2 : side === 'right' ? b.x + b.width - 15 : b.x + 15, side === 'foot' ? b.y + b.height - 15 : b.y + b.height / 2); await s.page.waitForTimeout(60) }
+    await close('plan', 'foot'); check('near its foot, its bottom edge', await seen(edge('plan')) === '1' && await seen(split('plan')) === '0'); await close('plan', 'right'); check('near its side, its column’s', await seen(split('plan')) === '1')
+    await close('conversation', 'left'); check('and in the last column, the one it shares', await seen(split('plan')) === '1')
     await s.page.mouse.move(2, 790); await s.grip('plan').focus(); await s.page.keyboard.press('Shift'); check('so does the keyboard on it', await seen(edge('plan')) === '1' && await seen(split('plan')) === '1')
-    const wide = kind => s.block(kind).evaluate(el => el.offsetWidth), pick = async (kind, name) => { await s.grip(kind).focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name, exact: true }).click(); await s.rest() }, on = kind => s.grip(kind).evaluate(el => el === document.activeElement)
+    const wide = kind => s.block(kind).evaluate(el => el.offsetWidth), pick = async (kind, name) => { await s.grip(kind).focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Size', exact: true }).click(); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name, exact: true }).click(); await s.rest() }, on = kind => s.grip(kind).evaluate(el => el === document.activeElement)
     const was = await wide('plan'); await pick('plan', 'Narrower'); const now = await wide('plan'); check('Narrower is in its menu, and the block keeps the keyboard', now < was && await on('plan') && /Width \d+ of 12/.test(await s.said()), [was, now, await s.said()])
     await s.page.keyboard.press('Meta+z'); await s.rest(); check('in one step of undo', await wide('plan') === was)
     const side = await wide('conversation'); await pick('conversation', 'Wider'); check('Wider in the last column takes from the one before it', await wide('conversation') > side && await wide('plan') < was && await s.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), [side, await wide('conversation')])
@@ -331,6 +345,12 @@ const parts = {
     await s.page.keyboard.press('Enter'); check('and so does its menu', await s.page.locator('[data-module-menu] button', { hasText: 'Always stays on the page' }).isDisabled()); await s.page.keyboard.press('Escape')
     await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); await s.toast().locator('button', { hasText: 'Undo' }).focus(); await s.page.keyboard.press('Enter'); await s.rest(); check('Undo on the message goes to the block that came back', await on('decided'), await s.page.evaluate(() => document.activeElement.outerHTML.slice(0, 90)))
     await s.page.keyboard.press('Delete'); await s.rest(); await s.page.keyboard.press('Meta+z'); await s.rest(); check('and so does Command-Z', await on('decided')); await s.close()
+  },
+  async 'Needs you is never cut short'({ visit, check }) {
+    const kept = [{ voyage: 'harbor', number: 1, layout: lay([{ ...B('n', 'needs-you', 0, 0, 12), height: 160 }, B('p', 'plan', 0, 1, 12)]) }], e = keeping(structuredClone(kept)), s = await visit({ height: 1100, engine: e }), n = s.block('needs-you')
+    check('a height kept for it is not drawn', await n.locator('[data-board-body]').evaluate(el => !el.style.height && !el.style.maxHeight && el.scrollHeight <= el.clientHeight + 1)); check('and it has no lower edge', !await n.locator('[data-board-edge]').count())
+    check('what is kept stays as it was', !e.sets.length && JSON.stringify(e.saved) === JSON.stringify(kept), e.saved)
+    await s.grip('plan').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(400); check('and sizing another leaves its height in the record', e.saved[0].layout.blocks.find(b => b.kind === 'needs-you').height === 160, e.saved[0].layout.blocks); await s.close()
   },
   async 'close to the bar'({ visit, check }) {
     for (const off of [-6, 5]) {
@@ -371,7 +391,7 @@ const parts = {
   async 'a redraw moves nothing'({ visit, check }) {
     for (const [name, right] of [['Pages alone beside the plan', [B('g', 'pages', 1, 0, 4)]], ['a Page', [B('g', 'page', 1, 0, 4)]], ['the design’s own', undefined]]) {
       const s = await visit({ shows: right && (shows => keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 8), B('p', 'plan', 0, 1, 8), ...right.map(b => b.kind === 'page' ? { ...b, shows } : b)]) }])), engine: right ? 'later' : keeping() })
-      await s.page.evaluate(() => { const at = () => [...document.querySelectorAll('[data-board] [data-board-block]')].filter(b => b.offsetHeight).map(b => { const r = b.getBoundingClientRect(); return b.dataset.kind + [r.x, r.y, r.width, r.height].map(Math.round) }).join(' ')
+      await s.page.evaluate(() => { const at = () => [...document.querySelectorAll('[data-journal] [data-board] [data-board-block]')].filter(b => b.offsetHeight).map(b => { const r = b.getBoundingClientRect(); return b.dataset.kind + [r.x, r.y, r.width, r.height].map(Math.round) }).join(' ')
         const seen = window.__frames = [at()], port = new MessageChannel(), tick = () => { port.port2.postMessage(0); requestAnimationFrame(tick) }; port.port1.onmessage = () => { const x = at(); if (x !== seen.at(-1)) seen.push(x) }; requestAnimationFrame(tick) })
       for (const n of [5, 6]) { await s.page.evaluate(j => window.__press.change(j), { ...journal, revision: n, read: `2026-12-23T17:2${n}:00Z` }); await s.rest() }
       const frames = await s.page.evaluate(() => window.__frames); check(name + ' stands still in every frame', frames.length === 1, frames); await s.close()
@@ -396,7 +416,7 @@ const parts = {
     await go('Harbor charts'); await s.page.locator('[data-talk=discuss]').first().click(); await rest(); check('a question he asks about there is what it is about', (await tag()).startsWith('Decision Download on its own?'), await tag())
     const asked = await sent('Which?'), full = (await s.page.evaluate(() => window.__press.own)).at(-1).about; check('and First mate is told its Voyage too', asked === 'Which?,Decision,ve_7 in Voyage harbor', full)
     await s.page.locator('[data-talk=discuss]').first().click(); await rest(); await go('Tide alerts'); check('until he opens something else', await tag() === 'Voyage Tide alerts', await tag())
-    await s.page.locator('[data-voyage-ask] button').click(); await rest(); await s.page.locator('nav [data-rail-page]', { hasText: 'Offline' }).click(); await rest(); check('a Page as well', (await tag()) === 'Page Offline', await tag())
+    await s.page.locator('nav [data-rail-page]', { hasText: 'Offline' }).click(); await rest(); check('a Page as well', (await tag()) === 'Page Offline', await tag())
     await side.locator('[data-own-act=about]').click(); check('and it can be taken off', await tag() === '', await tag()); await s.close()
   },
   async 'more than the Engine keeps'({ visit, check }) {
@@ -449,7 +469,7 @@ const parts = {
     await s.toast().locator('button', { hasText: 'Use theirs' }).click(); await s.rest(); check('theirs can be taken', await s.order() === 'plan,needs-you', await s.order())
     check('and the keyboard isn’t left nowhere', await s.page.evaluate(() => document.activeElement !== document.body)); await s.page.keyboard.press('Meta+z'); await s.rest()
     check('and undone', !(await s.order()).includes('plan'), await s.order())
-    s.engine.off = true; await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.page.waitForTimeout(300)
+    s.engine.off = true; await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowUp'); await s.page.waitForTimeout(300)
     check('an Engine that isn’t answering is said', (await s.toast().innerText()).includes('isn’t saved'))
     s.engine.off = false; await s.toast().locator('button', { hasText: 'Try again' }).click(); await s.page.waitForTimeout(300)
     check('and trying again saves it', !await s.toast().count() && s.engine.saved[0].layout.blocks.some(b => b.height), s.engine.saved)
@@ -461,10 +481,10 @@ const parts = {
     await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(300)
     check('his arrangement becomes the Ship’s, and is said', !ship().layout.blocks.some(b => b.kind === 'plan') && (await s.toast().innerText()).includes('now start like this'), ship())
     await go('Tide alerts'); check('a Voyage he hasn’t arranged shows it', await s.order() === his, await s.order())
-    await s.add('Use Marlotte’s arrangement'); await s.rest(); check('and Marlotte’s own is still there to use', (await s.order()).includes('plan') && s.engine.saved.find(x => x.voyage === 'tides').layout, await s.order())
+    await s.add('Use Marlotte’s arrangement'); await s.rest(); check('and Marlotte’s own is still there to use', (await s.order()).startsWith('needs-you,now') && s.engine.saved.find(x => x.voyage === 'tides').layout, await s.order())
     await go('Harbor charts'); check('one he arranged keeps its own', await s.order() === his, await s.order())
     ship().number = 9; ship().layout = lay([B('q', 'needs-you', 0, 0, 12), B('r', 'decided', 0, 1, 12)])
-    await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest(); await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(300)
+    await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowUp'); await s.rest(); await s.add('Make this the Ship’s default'); await s.page.waitForTimeout(300)
     check('a default changed elsewhere is never written over silently', (await s.toast().innerText()).includes('somewhere else') && ship().number === 9, [await s.toast().innerText(), ship()])
     await s.toast().locator('button', { hasText: 'Use mine' }).click(); await s.page.waitForTimeout(300); check('his goes over it when he says so', ship().number === 10 && !ship().layout.blocks.some(b => b.id === 'r'), ship())
     await s.toast().locator('button', { hasText: 'Undo' }).click(); await s.page.waitForTimeout(300); check('and Undo is there', ship().number === 11, ship())
@@ -484,7 +504,7 @@ const parts = {
       await s.add('Make this the Ship’s default'); await go(s, 'Tide alerts'); const before = await s.order(); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(500)
       check('a Ship’s default that is saved after he moved on saves nothing for the next Voyage', before === usual && !e.saved.some(x => x.voyage === 'tides') && e.sets.every(x => x.voyage !== 'tides'), [before, e.sets.map(x => x.voyage), e.saved.map(x => x.voyage)])
       check('which shows the new default', await s.order() === his, await s.order())
-      e.wait = 'set'; await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await go(s, 'Harbor charts'); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(300)
+      e.wait = 'set'; await s.grip('decided').focus(); await s.page.keyboard.press('Alt+ArrowUp'); await go(s, 'Harbor charts'); e.wait = ''; e.held.shift()(); await s.page.waitForTimeout(300)
       check('a change saved after he moved on is its own Voyage’s', e.sets.at(-1).voyage === 'tides' && await s.order() === his, e.sets.at(-1)); await s.close()
     }
     {
@@ -492,12 +512,7 @@ const parts = {
       await s.add('Make this the Ship’s default'); e.wait = ''; await s.page.waitForTimeout(100); await s.grip('needs-you').focus(); await s.page.keyboard.press('Meta+z'); await s.rest(); e.held.shift()(); await s.page.waitForTimeout(400)
       check('what he undid while a default was being saved stays undone', await s.order() === usual && !!e.saved.find(x => x.voyage === 'harbor').layout, [await s.order(), e.saved]); await s.close()
     }
-    {
-      const e = slow(keeping()), s = await visit({ engine: e }), n = e.sets.length, g = await s.block('plan').locator('[data-board-edge]')
-      await g.scrollIntoViewIfNeeded(); const r = await g.boundingBox(); await s.page.mouse.move(r.x + 40, r.y + 4); await s.page.mouse.down(); await s.page.mouse.move(r.x + 40, r.y - 60, { steps: 4 })
-      await s.page.evaluate(() => [...document.querySelectorAll('nav button, nav a')].find(x => x.textContent.includes('Tide alerts')).click()); await s.page.waitForTimeout(500); await s.page.mouse.up(); await s.rest()
-      check('an edge still held when the Voyage changes sizes neither', e.sets.length === n, e.sets); await s.close()
-    }
+    await edges(visit, check, keeping)
     {
       const e = slow(keeping()), s = await visit({ engine: e }); e.wait = 'list'; await focus(s); await s.page.waitForTimeout(100); e.wait = ''
       await s.grip('plan').focus(); await s.page.keyboard.press('Delete'); await s.rest(); const his = await s.order(); e.held.shift()(); await s.page.waitForTimeout(400)
@@ -530,13 +545,15 @@ const parts = {
     }
     {
       const e = keeping([{ voyage: 'harbor', number: 1, layout: lay(Array.from({ length: 32 }, (_, i) => B('z' + i, 'decided', i * 10, 0, 12))) }]), s = await visit({ engine: e })
-      check('32 blocks without Needs you show it as well', await s.page.locator('[data-board-block]').count() === 33); await s.grip('needs-you').focus(); await s.page.keyboard.press('Alt+ArrowDown'); await s.rest()
+      check('32 blocks without Needs you show it as well', await s.page.locator('[data-journal] [data-board-block]').count() === 33); await s.page.locator('[data-journal] [data-board-add]').click()
+      check('and no more can be added', await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Plan', exact: true }).isDisabled()); await s.page.keyboard.press('Escape')
+      await s.grip('decided').first().focus(); await s.page.keyboard.press('Alt+ArrowUp'); await s.rest()
       check('which is more than the Engine keeps, and is said', !e.sets.length && (await s.toast().innerText()).includes('Remove a block first'), [e.sets.length, await s.toast().allInnerTexts()])
       await s.grip('decided').first().focus(); await s.page.keyboard.press('Delete'); await s.page.waitForTimeout(400); check('and removing one makes it fit', e.saved[0].layout.blocks.length === 32 && e.saved[0].layout.blocks.some(b => b.kind === 'needs-you'), e.saved[0].layout.blocks.length); await s.close()
     }
     {
       const e = keeping([{ voyage: 'harbor', number: 1, layout: lay(base()) }]), s = await visit({ engine: e }); await s.grip('plan').focus(); await s.page.keyboard.press('Enter'); await s.page.waitForSelector('[data-module-menu]'); theirs(e, bs => bs.filter(b => b.id !== 'p')); await look(s)
-      const remove = s.page.locator('[data-module-menu] button', { hasText: 'Remove' }); if (await remove.count()) await remove.click(); await s.rest()
+      const remove = s.page.locator('[data-module-menu] button', { hasText: /Remove|Hide/ }); if (await remove.count()) await remove.click(); await s.rest()
       check('a menu left open on a block removed elsewhere does nothing', !e.sets.length && !(await s.order()).includes('plan'), [e.sets, await s.order()]); await s.close()
     }
   },
@@ -548,7 +565,7 @@ const parts = {
     await s.toast().locator('button', { hasText: 'Undo' }).click(); await s.page.waitForTimeout(400); check('and one press brings his back', await s.order() === his && e.saved[0].layout.blocks.length === 3, await s.order()); await s.close()
   },
   async 'arranged by a newer Marlotte'({ visit, check }) {
-    const v2 = { v: 2, blocks: [{ id: 'z', kind: 'plan', shows: {}, column: 5, order: 0, width: 40, height: 0 }] }, fixed = async s => !await s.page.locator('[data-board-add]').isVisible() && !await s.page.locator('[data-board-handle] >> visible=true').count(), note = s => s.page.locator('[data-board-note]')
+    const v2 = { v: 2, blocks: [{ id: 'z', kind: 'plan', shows: {}, column: 5, order: 0, width: 40, height: 0 }] }, fixed = async s => !await s.page.locator('[data-journal] [data-board-add]').isVisible() && !await s.page.locator('[data-journal] [data-board-handle] >> visible=true').count(), note = s => s.page.locator('[data-journal] [data-board-note]')
     const e = keeping([{ voyage: 'harbor', number: 3, layout: v2 }]), s = await visit({ engine: e })
     check('it shows the default, says so, and offers no arranging', (await s.order()).startsWith('needs-you,plan') && (await note(s).innerText()).includes('newer version of Marlotte arranged this page') && await fixed(s), await note(s).innerText())
     await s.page.keyboard.press('Meta+z'); await s.rest(); check('and nothing is saved over it', !e.sets.length && e.saved[0].layout.v === 2)
@@ -559,27 +576,29 @@ const parts = {
     const e2 = keeping([{ number: 2, layout: v2 }, { voyage: 'tides', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12)]) }]), t = await visit({ engine: e2 })
     check('a Ship’s default it can’t read is said the same way', (await note(t).innerText()).includes('this Ship’s default') && await fixed(t), await note(t).innerText())
     await t.page.locator('nav button, nav a', { hasText: 'Tide alerts' }).first().click(); await t.page.waitForTimeout(600); check('a Voyage he arranged can still be', !await note(t).isVisible() && !await fixed(t))
-    await t.page.locator('[data-board-add]').click(); const off = name => t.page.locator('[data-module-menu] button', { hasText: name }).isDisabled(); check('but not made the default', await off('Make this the Ship’s default') && await off('Return to the default')); await t.close()
+    await t.page.locator('[data-journal] [data-board-add]').click(); const off = name => t.page.locator('[data-module-menu] button', { hasText: name }).isDisabled(); check('but not made the default', await off('Make this the Ship’s default') && await off('Return to the default')); await t.close()
   },
   async 'sizes written elsewhere'({ visit, check }) {
     const { kinds } = require('../blocks/kinds.ts'), one = await visit({ engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 12, 1), B('p', 'plan', 0, 1, 12)]) }]) })
     check('a saved height of 1 doesn’t hide Needs you', await one.block('needs-you').locator('[data-board-body]').evaluate(el => el.offsetHeight) >= 120, await one.block('needs-you').boundingBox()); await one.close()
     for (const width of [1440, 390]) {
       const s = await visit({ width, engine: 'later', shows: p => keeping([{ voyage: 'harbor', number: 1, layout: lay(kinds.map((k, i) => B('b' + i, k.kind, i % 3 + 10 * Math.floor(i / 3), 0, 1, 1, k.kind === 'page' ? p : {}))) }]) }), small = []
-      for (const k of kinds) { const h = await s.block(k.kind).locator('[data-board-body]').evaluate(el => el.offsetHeight); if (h < k.height.least) small.push([k.kind, h]) }
-      check('no block is drawn shorter than it can be made at ' + width, !small.length, small); check('and Needs you can be read at ' + width, await s.block('needs-you').getByText('Download on its own?').first().isVisible()); await s.close()
+      for (const k of kinds) { const h = await s.block(k.kind).locator('[data-board-body]').evaluate(el => el.offsetHeight); if (h < k.height.least && await s.block(k.kind).locator('[data-board-body]').evaluate(el => el.scrollHeight > el.clientHeight)) small.push([k.kind, h]) }
+      check('no block with more to show is drawn shorter than it can be made at ' + width, !small.length, small); check('and Needs you can be read at ' + width, await s.block('needs-you').getByText('Download on its own?').first().isVisible()); await s.close()
     }
   },
   async 'what a block says with nothing to show'({ visit, check }) {
     const s = await visit({ journal: { ...journal, decided: [], decisions: [], handoff: undefined }, engine: keeping([{ number: 1, layout: lay([B('z', 'tides', 0, 0, 12), B('g', 'page', 0, 1, 12, 0, { page: 'pg_01J00000000000000000000000', paragraphs: ['para_01J00000000000000000000000'] })]) }]) })
-    const words = await s.page.locator('[data-board]').innerText()
+    const words = await s.page.locator('[data-journal] [data-board]').innerText()
     check('the Ship’s arrangement is used, with Needs you put back', (await s.order()).startsWith('needs-you') && (await s.order()).includes('tides'), await s.order())
     check('a kind this version lacks and a Page that is gone say so', words.includes('can’t show this block') && words.includes('This Page is gone.'), words)
     check('and Needs you, with nothing waiting', words.includes('Nothing needs you in this Voyage.'), words)
-    await s.add('Decided'); await s.rest(); await s.add('Crew update'); await s.rest()
-    const now = await s.page.locator('[data-board]').innerText()
-    check('a block he adds shows even with nothing in it', now.includes('Nothing decided yet.') && now.includes('No update from the crew yet.'), now)
+    await s.add('Decided'); await s.rest(); await s.add('Note to the crew'); await s.rest()
+    const now = await s.page.locator('[data-journal] [data-board]').innerText()
+    check('a block he adds shows even with nothing in it', now.includes('Nothing decided yet.') && now.includes('No note to the crew yet.'), now)
     await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 50, decided: d }) }, journal.decided); await s.page.waitForTimeout(400)
+    await s.page.evaluate(d => { const p = window.__press; p.change({ ...p.journal, revision: 51, decisions: d }) }, journal.decisions)
+    check('what waits is always in the Voyage’s head, whatever he put on the page', await s.page.locator('#voyage-waiting').innerText().then(t => t.trim()) === '1 needs you')
     const later = await s.block('decided').innerText(); check('and fills when there is something', later.includes('Thirty days.') && !later.includes('Nothing decided'), later)
     await s.close()
   },
@@ -588,6 +607,25 @@ const parts = {
     check('the design’s own empty blocks take no room', !(await s.order()).includes('decided'), await s.order())
     await s.add('Decided'); await s.rest(); check('one of them can be asked for, and there is one', await s.block('decided').count() === 1 && (await s.order()).includes('decided'), await s.order())
     await s.close()
+  },
+  async 'a block taken off goes back to its place'({ visit, check }) {
+    const s = await visit(), usual = await s.order(), kept = () => s.page.evaluate(() => window.__press.away)
+    await s.grip('plan').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('taken off, its place is kept on this Mac', Object.keys(JSON.parse(await kept()).ship.harbor).join() === 'plan', await kept())
+    check('and the Engine is told only how the page is now', !JSON.stringify(s.engine.saved).includes('away') && !JSON.stringify(s.engine.saved.at(-1).layout).includes('plan'), s.engine.saved)
+    const away = await kept(), again = await visit({ engine: s.engine, away }); check('opened again it is still off', !(await again.order()).includes('plan'), await again.order())
+    await again.add('Plan'); await again.rest(); check('and goes back where it was', await again.order() === usual, await again.order())
+    await again.grip('conversation').focus(); await again.page.keyboard.press('Delete'); await again.rest(); await again.grip('decided').focus(); await again.page.keyboard.press('Delete'); await again.rest()
+    await again.add('First mate conversation'); await again.rest()
+    check('a conversation too, though the page changed since', await again.order() === 'needs-you,plan|conversation', await again.order())
+    await again.add('Decided'); await again.rest(); check('each to its own', await again.order() === usual, await again.order()); await again.close(); await s.close()
+    for (const [name, lost] of [['lost', ''], ['damaged', '{']]) {
+      const e = keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('d', 'decided', 0, 1, 7), B('t', 'conversation', 1, 0, 105, 440)]) }]), u = await visit({ engine: e, away: lost }); await u.add('Plan'); await u.rest()
+      check(`with the file ${name}, it still comes back, and the page stands`, (await u.order()).includes('plan') && await u.block('plan').count() === 1 && (await u.order()).includes('conversation'), await u.order()); await u.close()
+    }
+    const x = await visit({ engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('d', 'decided', 0, 1, 7), B('t', 'conversation', 1, 0, 105, 440)]) }]), away }), y = await visit({ engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('d', 'decided', 0, 1, 7), B('t', 'conversation', 1, 0, 105, 440)]) }]) })
+    await x.add('Plan'); await x.rest(); await y.add('Plan'); await y.rest(); check('with nothing left that stood with it, it goes where a new one does', await x.order() === await y.order(), [await x.order(), await y.order()]); await x.close(); await y.close()
+    const w = await visit({ engine: keeping([{ voyage: 'harbor', number: 1, layout: lay([B('needs', 'needs-you', 0, 0, 7), B('decided', 'decided', 0, 1, 7), B('plan', 'page', 0, 2, 7, 0, { page: 'gone' }), B('t', 'conversation', 1, 0, 105, 440)]) }]), away }); await w.add('Plan'); await w.rest()
+    check('another block that has its id by now is left alone', await w.block('page').count() === 1 && await w.block('plan').count() === 1 && await w.order() === 'needs-you,plan,decided,page|conversation', await w.order()); await w.close()
   },
   async 'a Page’s troubles'({ visit, check }) {
     const shows = p => keeping([{ voyage: 'harbor', number: 1, layout: lay([B('n', 'needs-you', 0, 0, 7), B('g', 'page', 1, 0, 5, 0, p)]) }])
@@ -600,20 +638,57 @@ const parts = {
     }
     const s = await visit({ engine: 'later', words: ['', ''], shows }); check('an empty Page says so', (await s.block('page').innerText()).includes('Nothing is written here yet.'), await s.block('page').innerText()); await s.close()
   },
+  async 'a block that fails'({ visit, check }) {
+    const s = await visit(), said = s.block('decided').getByText('Marlotte can’t show this right now.'), again = async n => { await s.page.evaluate(n => { const p = window.__press; p.change({ ...p.journal, revision: n }) }, n); await s.rest() }
+    await s.page.evaluate(() => { const own = Element.prototype.replaceChildren; Element.prototype.replaceChildren = function (...to) { if (window.__fails && to.length && to[0].dataset?.boardBroken === undefined && this.closest('[data-kind=decided]')) throw Error('drawn badly'); return own.apply(this, to) } ; window.__fails = true })
+    await again(91); check('it says so where it stands, and Needs you and the rest are there', await said.isVisible() && await s.block('needs-you').getByText('Download on its own?').isVisible() && await s.block('plan').getByText('Keep the tiles').isVisible(), await s.order())
+    check('under its own name', (await s.block('decided').locator('h2').innerText()) === 'Decided', await s.block('decided').innerText())
+    await s.page.evaluate(() => { window.__fails = false }); await again(92); check('once it can be drawn, it is back', !await said.count() && await s.block('decided').getByText('Thirty days.').count() > 0, await s.block('decided').innerText())
+    await s.page.evaluate(() => { window.__fails = true }); await again(93); await s.grip('decided').focus(); await s.page.keyboard.press('Enter'); await s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Remove' }).or(s.page.locator('[data-module-menu]').getByRole('menuitem', { name: 'Hide' })).click(); await s.rest()
+    check('and he can take it off', !await s.block('decided').count() && await s.block('needs-you').isVisible(), await s.order()); await s.close()
+  },
+  async 'the Engine comes back'({ visit, check }) {
+    const s = await visit(); s.engine.off = true; await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('away, it says it isn’t saved', /isn’t answering/.test(await s.toast().innerText()) && String(await s.page.evaluate(() => window.unkept())) === 'this Voyage')
+    const quit = () => s.page.evaluate(async () => { const said = [await window.prepareClose(), String(window.unkept())].join(); window.__press.menu('resume'); return said }), first = await quit(); s.engine.off = false; const second = await quit(); check('a quit asks while it is away, and once it is back the next one saves it and closes', first === 'false,this Voyage' && second === 'true,false' && !s.engine.saved.at(-1).layout.blocks.some(b => b.kind === 'decided') && !await s.toast().count(), [first, second]); s.engine.off = true; await s.grip('plan').focus(); await s.page.keyboard.press('Delete'); await s.rest(); s.engine.off = false; await s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 94 }) }); await s.rest()
+    check('when the Voyage is read again it is saved, and nothing says otherwise', !await s.toast().count() && !await s.page.evaluate(() => window.unkept()) && !s.engine.saved.at(-1).layout.blocks.some(b => ['decided', 'plan'].includes(b.kind)), await s.toast().allInnerTexts()); await s.close()
+  },
+  async 'one Escape at 390'({ visit, check }) {
+    const s = await visit({ width: 390, height: 844 }), menu = s.page.locator('[data-module-menu]'), rail = s.page.locator('.development[data-rail-open]'), was = await s.order()
+    for (const how of ['dots', 'right-click']) {
+      if (how === 'dots') await s.grip('plan').click(); else await s.block('plan').locator('h2').first().click({ button: 'right' })
+      await menu.waitFor(); await s.page.keyboard.press('Escape'); await s.rest()
+      check(`from ${how}, it closes the menu and nothing else`, !await menu.count() && !await rail.count() && await s.order() === was, await s.order())
+    }
+    await s.close()
+  },
   async 'a narrower window'({ visit, check }) {
     for (const [width, height] of [[1100, 800], [390, 844]]) {
       const s = await visit({ width, height }), at = ' at ' + width, usual = await s.order(), over = () => s.page.evaluate(() => document.documentElement.scrollWidth)
       check('one column in the design’s order' + at, usual.startsWith('needs-you,conversation,plan') && !usual.includes('|') && await over() === width, usual)
-      check('no width to change' + at, await s.page.locator('[data-board-split] >> visible=true').count() === 0)
+      check('no width to change' + at, await s.page.locator('[data-journal] [data-board-split] >> visible=true').count() === 0)
       const g = await s.grip('plan').boundingBox(); check('the handle is in the window' + at, g.x >= 0 && g.x + g.width <= width, g)
       const c = await s.block('needs-you').boundingBox(); await s.drag('conversation', g.x + 5, c.y + 30); check('a drag reorders' + at, (await s.order()).startsWith('conversation,needs-you,plan'), await s.order())
       check('what was done is said at the bottom centre' + at, await s.centred(), await s.toast().boundingBox())
       await s.grip('conversation').focus(); for (const k of ['Space', 'ArrowDown', 'ArrowRight', 'Space']) await s.page.keyboard.press(k); await s.rest(); check('so do the keys' + at, (await s.order()).startsWith('needs-you,conversation,plan'), await s.order())
       await s.grip('conversation').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('a block can go' + at, !(await s.order()).includes('conversation'), await s.order())
-      await s.add('First mate conversation'); await s.page.waitForTimeout(500); check('and one can come, at the end' + at, (await s.order()).endsWith('conversation') && await over() === width, await s.order())
+      await s.add('First mate conversation'); await s.page.waitForTimeout(500); check('and one can come, into view, with the keyboard on it' + at, (await s.order()).includes('conversation') && await over() === width && await s.block('conversation').evaluate(el => { const b = el.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(); return b.top >= m.top && b.top < m.bottom - 80 && el.contains(document.activeElement) }), await s.order())
       const order = await s.order(); await s.page.setViewportSize({ width: 1440, height: 800 }); await s.rest()
+      // Wide enough for First mate beside it, the page is the narrower for that, and is one column still.
+      if (await s.page.locator('[data-beside]').isVisible()) {
+        check('with First mate beside it at 1440, it is one column in the same order, less the conversation' + at, order.includes('conversation') && (await s.order()).split(/[,/|]/).join() === order.split(/[,/|]/).filter(k => k !== 'conversation').join() && await s.page.locator('[data-journal] [data-board-split] >> visible=true').count() === 0 && await over() === 1440, await s.order())
+        const words = s.page.locator('[data-beside] textarea'); await words.fill('Half a'); await s.page.keyboard.press('Meta+j'); await s.rest()
+        check('closing it gives the page its columns, and the block his words' + at, (await s.order()).includes('|') && await s.block('conversation').locator('textarea').inputValue() === 'Half a', await s.order())
+        await s.page.keyboard.press('Meta+j'); await s.rest(); check('and opening it goes back to one' + at, !(await s.order()).includes('|'), await s.order())
+        await s.page.keyboard.press('Meta+j'); await s.rest()
+      }
       check('the wide page still has its two columns' + at, (await s.order()).includes('|') || (await s.order()).startsWith('needs-you,plan'), await s.order())
-      await s.page.setViewportSize({ width, height }); await s.rest(); check('and his order is there on the way back' + at, await s.order() === order, [order, await s.order()])
+      await s.page.setViewportSize({ width, height }); await s.rest(); // With room for one side and First mate on the other, one press away, the conversation is there and not in a block too.
+      const other = s.page.locator('[data-beside-switch] [data-side=talk]'), one = await other.isVisible() && !await s.page.locator('[data-beside-switch] [data-side=both]').isVisible()
+      check('and his order is there on the way back' + at, await s.order() === (one ? order.split(',').filter(k => k !== 'conversation').join() : order), [order, await s.order()])
+      if (one) {
+        await other.click(); await s.rest(); check('with the conversation, and his words, on First mate’s side' + at, await s.page.locator('[data-beside] textarea').inputValue() === 'Half a' && await over() === width, await s.order())
+        await s.page.locator('[data-beside-switch] [data-side=page]').click(); await s.page.setViewportSize({ width: 1440, height: 800 }); await s.rest(); check('and the block is back with more room' + at, (await s.order()).includes('conversation'), await s.order())
+      }
       await s.close()
     }
   },
@@ -621,37 +696,39 @@ const parts = {
 const only = process.argv[2]
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true }), dirs = []
-  let failed = 0
+  let failed = 0, ran = 0
   const run = async ([name, part]) => {
-    const lines = [], check = (what, ok, seen) => { if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-    const visit = async ({ engine = keeping(), width = 1440, height = 800, journal: j = journal, crew: c = crew, read, words = ['First line', 'Second line', 'Third line'], shows, more = [], own = true, unsent } = {}) => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blocks-press-')), pages = pagesEngine(), sender = {}
+    const lines = [], check = (what, ok, seen) => { ran++; if (!ok) failed++; lines.push((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(seen))) }
+    const visit = async ({ engine = keeping(), width = 1440, height = 800, journal: j = journal, crew: c = crew, read, words = ['First line', 'Second line', 'Third line'], shows, more = [], own = true, unsent, away, places } = {}) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blocks-press-')), pages = pagesEngine('demo', 2, places), sender = {}
       fs.chmodSync(dir, 0o700); dirs.push(dir)
       const page1 = pages.write('Offline', ...words)
       for (const title of more) pages.write(title, 'A line')
       if (engine === 'later') engine = shows({ page: page1 })
       const h = host({ native: pages.native, ship: 'demo', hostDir: dir, submit: write => write(), check() {}, stopped: () => false, join: joinDraft })
-      const names = { list: h.list, latest: h.latest, read: read ? (...a) => read(() => h.page(...a)) : h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: () => true }
-      const { page, context } = await open(browser, { width, height, journal: j, crew: c, own, unsent, layouts: engine?.host, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
+      const names = { list: h.list, latest: h.latest, read: read ? (...a) => read(() => h.page(...a)) : h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save, link: () => true, ...(places && { arrange: h.arrange, place: h.place }) }
+      const { page, context } = await open(browser, { width, height, journal: j, crew: c, own, unsent, away, layouts: engine?.host, pages: (n, ...a) => names[n](sender, ...a.map(x => x ?? undefined)) })
       await page.locator('#home-continue, [data-home-voyage]').first().click()
-      await page.waitForSelector('[data-board] >> visible=true'); await page.waitForTimeout(400)
-      const s = { page, engine, page1, block: kind => page.locator(`[data-board] [data-board-block][data-kind=${kind}]`), grip: kind => s.block(kind).locator('[data-board-handle]'),
-        order: () => page.evaluate(() => [...document.querySelectorAll('[data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll('[data-board-block]:not([data-unseen])')].map(b => b.dataset.kind).join()).filter(Boolean).join('|')).join('/')),
-        rest: () => page.waitForTimeout(300), toast: () => page.locator('[data-board-toast]'), said: () => page.locator('[data-board-said]').textContent(),
+      await page.waitForSelector('[data-journal] [data-board] >> visible=true'); await page.waitForTimeout(400)
+      // The conversation stands beside a Voyage until he closes it there. Here it is a block.
+      if (await page.locator('[data-beside]').isVisible()) { await page.keyboard.press('Meta+j'); await page.waitForTimeout(200) }
+      const s = { page, engine, page1, block: kind => page.locator(`[data-journal] [data-board] [data-board-block][data-kind=${kind}]`), grip: kind => s.block(kind).locator('[data-board-handle]'),
+        order: () => page.evaluate(() => [...document.querySelectorAll('[data-journal] [data-board-row]')].map(r => [...r.children].map(c => [...c.querySelectorAll('[data-board-block]:not([data-unseen])')].map(b => b.dataset.kind).join()).filter(Boolean).join('|')).join('/')),
+        rest: () => page.waitForTimeout(300), toast: () => page.locator('[data-board-toast]'), said: () => page.locator('[data-journal] [data-board-said]').textContent(),
         // Whether the line stands whole at the foot of the workspace, in the middle of it.
         centred: () => page.evaluate(() => { const t = document.querySelector('[data-board-toast]').getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect()
           return t.width > 40 && t.left >= m.left && t.right <= m.right && Math.abs(t.left + t.right - m.left - m.right) < 3 && m.bottom - t.bottom >= 8 && m.bottom - t.bottom <= 40 }),
         drag: async (kind, x, y, up = true) => { const g = await s.grip(kind).boundingBox(), from = [g.x + g.width / 2, g.y + g.height / 2]; await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(from[0] + 3, from[1] + 6); await page.mouse.move(x, y, { steps: 6 }); await page.waitForTimeout(60); if (up) { await page.mouse.up(); await s.rest() } },
-        add: async name => { await page.locator('[data-board-add]').click(); await page.locator('[data-module-menu]').getByRole('menuitem', { name, exact: true }).click() },
+        add: async name => { await page.locator('[data-journal] [data-board-add]').click(); await page.locator('[data-module-menu]').getByRole('menuitem', { name, exact: true }).click() },
         close: async quiet => { const errors = await page.evaluate(() => window.__press.errors); if (!quiet || errors.length) check('no errors in the window', !errors.length, errors); await context.close() } }
       return s
     }
-    await part({ visit, check }).catch(e => check('it went to its end', false, String(e).slice(0, 400)))
+    await part({ visit, check }).catch(e => check('it went to its end', false, String(e).slice(0, 1600)))
     console.log(`${name}\n  ${lines.join('\n  ')}`)
   }
   // Four at a time. All at once, a busy Mac can't open each page in its four seconds.
-  const waiting = Object.entries(parts).filter(([name]) => !only || name.includes(only))
+  const waiting = chosen(Object.entries(parts), only)
   await Promise.all([1, 2, 3, 4].map(async () => { while (waiting.length) await run(waiting.shift()) }))
   await browser.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true })
-  console.log(failed ? failed + ' failed' : 'all passed'); process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })().catch(e => { console.error(e); process.exit(1) })

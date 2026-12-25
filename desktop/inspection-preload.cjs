@@ -20,8 +20,8 @@ if (process.argv.includes('--operator-view')) {
     let pressed
     window.addEventListener('click', event => {
       if (!event.isTrusted) return
-      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
-      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
+      const button = event.target.closest?.('button[data-voyage-row]:enabled, button[data-quiz-open]:enabled, button[data-notice][data-slug]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled, button[data-open-evidence]:enabled')
+      pressed = button?.dataset?.openEvidence ? 'evidence:' + button.dataset.openEvidence : button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting + (button.dataset.handback ? ':' + button.dataset.handback : '') : 'choose:' + (button.dataset.slug ?? button.dataset.quizOpen)) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     // ⌘↵ in an answer is a press of that form's own Record answer. The page then clicks the button
@@ -33,22 +33,15 @@ if (process.argv.includes('--operator-view')) {
       pressed = 'act:' + button.dataset.sitting
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
+    if (process.argv.includes('--attention')) actions.attention = attentionActions(ipc, subscribe, press => { pressed = press })
     const consume = permit => {
       const ok = pressed === permit
       pressed = undefined
       return ok
     }
     if (process.argv.includes('--journal-only') && process.argv.includes('--crew-status')) {
-      let checking = false
-      window.addEventListener('click', event => {
-        checking = !!(event.isTrusted && event.target.closest?.('button[data-check-roster]:enabled'))
-        setTimeout(() => { checking = false }, 0)
-      }, true)
-      actions.roster = () => {
-        if (!checking) return Promise.resolve(null)
-        checking = false
-        return ipc.invoke('journal-roster')
-      }
+      const checked = pressOf('button[data-check-roster]:enabled')
+      actions.roster = () => checked() ? ipc.invoke('journal-roster') : Promise.resolve(null)
     }
     actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
       ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)
@@ -63,8 +56,13 @@ if (process.argv.includes('--operator-view')) {
     // Reads only, and names nothing, so it needs no press.
     actions.records = () => ipc.invoke('journal-records')
     actions.planOf = page => ipc.invoke('journal-plan-of', page)
-    actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
-    actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
+    actions.naming = page => ipc.invoke('journal-naming', page)
+    actions.choose = slug => consume('choose:' + slug) || linkPress.consume(slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
+    // Only a Voyage First mate has just recorded, which the host checks. Nothing else opens without a press.
+    actions.followNew = slug => ipc.invoke('journal-follow-new', slug)
+    // The owner went on in the Voyage on show while another was opening. It names nothing: main keeps the one it has.
+    actions.stay = () => navigator.userActivation.isActive ? ipc.invoke('journal-stay') : Promise.resolve(false)
+    actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target + (request.handback ? ':' + request.handback : ''))
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
     // A quiz answer goes out from a trusted press of its button, or ⌘↵ in the quiz, once. The permit is what
     // was pressed, on which question, and the choice and words there at that moment, so nothing else can go.
@@ -81,7 +79,7 @@ if (process.argv.includes('--operator-view')) {
     }, true)
     actions.quiz = request => {
       const { action, voyage, question, pick, words } = request ?? {}
-      const ok = quizPress !== undefined && quizPress === JSON.stringify(['answer', 'change'].includes(action) ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'approve', 'ruling', 'ruling-back'].includes(action) ? question : voyage])
+      const ok = quizPress !== undefined && quizPress === JSON.stringify(['answer', 'change'].includes(action) ? [action, question, pick === undefined ? null : String(pick), String(words).trim()] : [action, ['skip', 'approve', 'start', 'retry', 'bring', 'leave', 'there', 'close', 'reopen', 'ruling', 'ruling-back'].includes(action) ? question : voyage])
       quizPress = undefined
       return ok ? ipc.invoke('quiz-act', request) : Promise.resolve(false)
     }
@@ -164,10 +162,24 @@ if (process.argv.includes('--operator-view')) {
       setTimeout(() => { started = undefined }, 0)
     }
     const named = action => ['again', 'repeat'].includes(action)
-    const startOf = (action, at) => JSON.stringify([action, at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
-    window.addEventListener('click', event => starts(event, at => { const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled'); return b && startOf(b.dataset.ownAct, b) }), true)
-    window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => !event.shiftKey && at.matches?.('[data-own] textarea[data-crew-composer]:enabled') && startOf('send', at)) }, true)
-    const start = ({ action, role, id }) => { const ok = started !== undefined && started === JSON.stringify([action, role, named(action) ? id : undefined]); if (ok) started = undefined; return ok }
+    const runOf = block => block && JSON.stringify(['run', block.closest('[data-own]')?.dataset.own, block.closest('[data-id]')?.dataset.id, Number(block.dataset.ownBlock), block.dataset.ownWorks]) // the message, its place there and the folder shown
+    const startOf = (action, at) => JSON.stringify([action, at.dataset.ownFor ?? at.closest('[data-own]')?.dataset.own, named(action) ? at.closest('[data-id]')?.dataset.id : undefined])
+    // An answer names the request it is for, as the page does (its item and which of its requests), and what it says. The second press of a double-click is for no one.
+    const answerOf = (at, says) => { const ask = at.closest('[data-own-ask]'); return ask?.dataset.request && JSON.stringify(['answer', at.closest('[data-own]')?.dataset.own, ask.dataset.request, says]) }
+    const ANSWERS = { allow: 'allow', always: 'always', deny: 'deny', instead: 'deny', answers: 'allow' }
+    window.addEventListener('click', event => starts(event, at => {
+      const b = at.closest?.('[data-own] button:is([data-own-act=send], [data-own-act=again], [data-own-act=repeat], [data-own-act=retry]):enabled, button[data-own-for][data-own-act=send]:enabled')
+      if (b) return startOf(b.dataset.ownAct, b)
+      const says = !(event.detail > 1) && at.closest?.('[data-own-ask] button[data-own-act]:enabled')
+      return runOf(!(event.detail > 1) && at.closest?.('button[data-own-act=run]:enabled')?.closest('[data-own-block]')) || says && ANSWERS[says.dataset.ownAct] && answerOf(says, ANSWERS[says.dataset.ownAct])
+    }), true)
+    window.addEventListener('keydown', event => { if (event.key === 'Enter') starts(event, at => {
+      if (event.shiftKey || (event.metaKey && at.closest?.('[data-own-block]'))) return event.metaKey && runOf(at.closest?.('[data-own-block]'))
+      if (at.matches?.('[data-own] textarea[data-crew-composer]:enabled')) return startOf('send', at)
+      // Return in the reply, or on an option of a question.
+      if (at.matches?.('[data-own-ask] :is([data-own-words], [data-own-choice]):enabled')) return answerOf(at, at.closest('[data-own-ask]').querySelector('[data-own-act=answers]') ? 'allow' : 'deny')
+    }) }, true)
+    const start = ({ action, role, id, request, behavior, block, folder }) => { const ok = started !== undefined && started === JSON.stringify(action === 'answer' ? [action, role, id + ' ' + request, behavior] : action === 'run' ? [action, role, id, block, folder] : [action, role, named(action) ? id : undefined]); if (ok || action === 'run') started = undefined; return ok }
     // Send beside a Page waits for the Page to be saved, so its press is held for that one message, for a while.
     const held = new Map()
     let last = 0
@@ -185,6 +197,8 @@ if (process.argv.includes('--operator-view')) {
       else if (request.action !== 'open' && !navigator.userActivation.isActive) return Promise.resolve(false)
       const pressed = was || start(request)
       if (request.action !== 'open') crewPressed = undefined
+      // What a session may do is never answered by a script, nor a command played by one.
+      if (['answer', 'run'].includes(request.action) && !pressed) return Promise.resolve(false)
       return ipc.invoke('own-act', request, pressed)
     }
     if (process.argv.includes('--own-sessions')) actions.crew.own = {
@@ -305,8 +319,7 @@ if (process.argv.includes('--operator-view')) {
       left.delete(id)
       if (text) left.set(id, text)
     }
-    function edit(field) {
-      const editor = editorShown()
+    function edit(field, editor = editorShown()) {
       if (!editor || (field && !editor.contains(field))) return
       edited = editor
       const id = editor.dataset.pageEditor
@@ -333,19 +346,22 @@ if (process.argv.includes('--operator-view')) {
     // the bar over what he selected, and Return in its field for a link.
     window.addEventListener('keydown', event => {
       if (!event.isTrusted || event.isComposing) return
+      if (event.metaKey && event.shiftKey && !event.ctrlKey && !event.altKey && event.key?.toLowerCase() === 'j' && event.target.closest?.('[data-page-text]')) return discuss()
       const styles = event.metaKey && !event.ctrlKey && !event.altKey && (event.shiftKey ? 'sx' : 'bie').includes(event.key?.toLowerCase()) && event.target.closest?.('[data-page-text]')
       if (styles || (event.key === 'Enter' && event.target.closest?.('[data-page-editor] [data-format-bar] input'))) edit(event.target)
     }, true)
-    window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href])')
-      if (button) edit(button)
-    }, true)
-    // His acts on whole blocks: a choice from their menu, "+", the keys that move or nest them, and a
+    // Discuss saves the Page he asks about, and gives one without a title its first. It is his act only where an edit
+    // of his is still to be saved: on any other Page it would make a script's change his.
+    const discuss = (editor = editorShown()) => { if (editor && (edited === editor || left.has(editor.dataset.pageEditor))) edit(undefined, editor) }
+    // His acts on whole blocks: a choice from their menu, "+", the keys that move, nest or delete them, and a
     // handle let go somewhere else than it was taken. A press that only opens the menu is no edit.
     let taken
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('[data-block-menu] button:enabled:not([aria-haspopup]), button[data-block-add]:enabled')
-      if (button) edit(button)
+      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled:not([data-href],[data-comment],[aria-haspopup]), [data-block-menu] button:enabled, button[data-block-add]:enabled, dialog[data-module-menu] button[data-edits]:enabled')
+      if (!button) return
+      // The app's menu stands over the Page, outside its editor.
+      const over = button.closest('dialog'), editor = !over ? editorShown() : document.querySelectorAll('dialog[open]').length === 1 ? editorOnScreen() : undefined
+      if (button.matches('[data-discuss],[data-edits=kept]')) discuss(editor); else edit(over ? undefined : button, editor)
     }, true)
     window.addEventListener('pointerdown', event => {
       taken = event.isTrusted && event.target.closest?.('button[data-block-grip]') ? [event.clientX, event.clientY] : undefined
@@ -358,9 +374,10 @@ if (process.argv.includes('--operator-view')) {
       if (!event.isTrusted || event.isComposing) return
       const moves = /^Arrow(Up|Down)$/.test(event.key) && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest?.(FIELDS)
       const nests = event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target.closest?.('[data-page-text]')
-      if (moves || nests || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]') && !document.querySelector('[data-block-menu] [data-at][aria-expanded=false]'))) edit(event.target)
+      const deletes = ['Backspace', 'Delete'].includes(event.key) && event.target.closest?.('[data-page-text][data-picked]')
+      if (moves || nests || deletes || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
     }, true)
-    ipc.on('menu', (_, id) => { if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
+    ipc.on('menu', (_, id) => { if (id === 'discuss') discuss(); else if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
 
     async function send(draft, mine) {
       const editor = edited?.dataset.pageEditor === draft.id ? edited : undefined

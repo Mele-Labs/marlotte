@@ -1,0 +1,62 @@
+#!/bin/sh
+# Takes the right turn for each half of a check that builds and then walks the app.
+#
+#     scripts/lane build <command> [args...]   the one heavy turn, or at once if it already has it
+#     scripts/lane walk <command> [args...]    at once if there is room, or in its turn
+#     scripts/lane held                        whether this already has the heavy turn
+#
+# A walk is a hidden window, or a browser, that mostly waits, so several fit beside a build. While memory
+# isn't short, one may always run. Another starts when scripts/room says there are two cores to spare.
+# Nothing is stopped once it has started. Whatever a walk starts must be its own: a folder from mktemp,
+# copies of what was built and of the tests made in the build's turn, and no fixed port.
+# Build before you walk. A walk that then asked for the heavy turn could wait for ever, so it is refused.
+# Inside the heavy turn a walk starts at once, so that it never keeps that turn while it waits.
+#
+# WALK_WAIT is the longest wait for a place in seconds (default 7200). Then it stops with 75. In CI both
+# run at once. Like scripts/heavy it is advisory, and it uses /usr/bin/lockf, or flock(1) where there is none.
+set -eu
+[ $# -gt 1 ] || [ "${1:-}" = held ] || { echo "usage: scripts/lane build|walk <command> [args...] | held" >&2; exit 64; }
+kind=$1; shift
+case $kind in build | walk | held) ;; *) echo "lane: build or walk, not $kind" >&2; exit 64 ;; esac
+[ "$kind" = walk ] || [ -z "${WALK_HELD:-}" ] || { echo "lane: build before the walk, not in it" >&2; exit 64; }
+# scripts/heavy waits on itself when it is run inside itself, so look for its lock above this one.
+# A lockf that has started something holds its lock. A shell can have the same words in its text.
+above=$PPID
+while [ "${above:-0}" -gt 1 ]; do
+    case $(ps -ww -o command= -p "$above") in /usr/bin/lockf\ *marlotte-heavy.lock\ *|flock\ *marlotte-heavy.lock\ *) [ "$kind" != held ] || exit 0; exec "$@" ;; esac
+    above=$(ps -o ppid= -p "$above" | tr -d ' ')
+done
+[ "$kind" != held ] || exit 1
+[ "$kind" = walk ] || exec "$(dirname "$0")/heavy" "$@"
+[ -z "${CI:-}${WALK_HELD:-}" ] || exec "$@"
+export WALK_HELD=1
+door="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)/marlotte-walk"
+left=${WALK_WAIT:-7200}
+full() { echo "lane: there was no room for another walk for ${left}s" >&2; exit 75; }
+# `take` locks a file this shell has open, if it is free. It is let go when nothing has the file open.
+# `door` waits for number 8 in order. lockf(1) uses a whole core while it waits for an open file, and none
+# while it waits for a named one, so they wait for the line by name, and its first looks every second.
+if [ -x /usr/bin/lockf ]; then
+    take() { /usr/bin/lockf -s -t 0 "$1"; }
+    door() { /usr/bin/lockf -k -s -t "$1" "$door-line.lock" sh -c 'until /usr/bin/lockf -s -t 0 8; do [ "$(date +%s)" -lt "$0" ] || exit 75; sleep 1; done' "$(($(date +%s) + $1))"; }
+elif command -v flock >/dev/null; then take() { flock -n "$1"; }; door() { flock -w "$1" 8; }
+else echo "lane: needs /usr/bin/lockf or flock" >&2; exit 69; fi
+# One at a time looks for room, and the others wait behind it.
+exec 8>"$door-door.lock" 9>"$door.lock"
+began=$(date +%s)
+door 0 || { echo "lane: other walks are waiting; waiting up to ${left}s" >&2; door "$left" || full; }
+said=
+while :; do
+    # Whatever can't be read is no reason to stop the one that may always run.
+    room=$("$(dirname "$0")/room") || room=0
+    if [ "$room" -ge 0 ] && take 9; then break; fi
+    if [ "$room" -ge 2 ]; then exec 9>&-; break; fi
+    [ -n "$said" ] || echo "lane: no room for another walk yet; waiting up to ${left}s" >&2
+    said=1
+    [ $(($(date +%s) - began)) -lt "$left" ] || full
+    sleep 2
+done
+# The next one looks once this one has got going, so that its load is seen.
+sleep 5 >/dev/null 2>&1 9>&- &
+exec 8>&-
+exec "$@"

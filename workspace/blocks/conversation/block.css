@@ -7,10 +7,13 @@
 .development [data-kind=conversation] [data-board-body][style*=max-height] [data-own-scroll] { flex: 0 1 auto; }
 .development [data-kind=conversation] [data-own-thread]:empty { padding-bottom: 0; }
 /* The board keeps his place while it grows, by what he is on. The browser would go by what is highest in the window. */
-.development main:has([data-kind=conversation] [data-own]) { overflow-anchor: none; }
-/* Nobody to talk to takes no room, and open beside the Voyage it leaves one line here. */
+.development main[data-keeps-place] { overflow-anchor: none; }
+/* While it asks something it is as tall as that needs. */
+.development [data-kind=conversation] [data-own-scroll] > [data-own-head]::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--own-gap, 0); background: inherit; }
+.development [data-kind=conversation] [data-board-body][style*=asks-for] { max-height: var(--asks-for) !important; }
+/* Nobody to talk to takes no room, nor does one that is open beside the Voyage. */
 .development [data-kind=conversation] [data-board-inner]:empty { display: none; }
-.development [data-kind=conversation] [data-board-body]:has(> [data-board-inner]:is(:empty, [data-away]), > * > [data-board-empty]) { height: auto !important; }
+.development [data-kind=conversation] [data-board-body]:has(> [data-board-inner]:is(:empty, [data-away]), > * > :is([data-board-empty], [data-board-broken])) { height: auto !important; }
 .development [data-kind=conversation] [data-board-inner] > [role=status]:first-child { margin: 0; }
 .development [data-journal] [data-kind=conversation] [data-own] { display: flex; align-items: stretch; border: 0; padding: 0; }
 .development [data-journal] [data-kind=conversation] [data-own-thread] { padding-inline-start: 0; }

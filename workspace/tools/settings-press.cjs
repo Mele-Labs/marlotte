@@ -4,7 +4,7 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/settings-press.cjs [render folder]
 //
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), assert = require('node:assert/strict')
+const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), assert = require('node:assert/strict'), { chosen, ended } = require('./ending.cjs')
 const { open, crew, showing, v, mission, pw, EXE } = require('./mission-press.cjs')
 const stage = process.env.MARLOTTE_DIALOGUE_STAGE, [shots] = process.argv.slice(2)
 const { desktop } = require('../../desktop/profile.cjs'), model = require(path.join(stage, 'model/preferences.js'))
@@ -150,7 +150,7 @@ test('the same in a conversation of their own', async s => {
   await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 1)
 }, { own: [{ kind: 'role', text: 'Ready when you are.' }], view: { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true } : r) }, before: [['send', 'command']] })
 test('and in a Voyage’s own conversation', async s => {
-  await s.page.locator(mission('development')).click(); await s.page.locator('#group-voyage-crew-talk').click()
+  await s.page.locator(mission('development')).click(); await s.page.locator('#group-voyage-crew-talk').click(); await s.page.locator('[data-voyage-views] [data-view=results]').click()
   const field = s.page.locator('[data-voyage-contact] textarea'), acts = () => s.page.evaluate(() => window.__press.acts.length)
   await field.click(); await s.page.keyboard.type('One'); await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(120); assert.equal(await field.inputValue(), 'One\n'); assert.equal(await acts(), 0)
   await s.page.keyboard.press('Meta+Enter'); await s.page.waitForTimeout(120); assert.equal(await acts(), 1)
@@ -292,8 +292,7 @@ if (require.main === module) (async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true }), only = process.env.ONLY
   let failed = 0, ran = 0
   try {
-    for (const { name, fn, more } of tests) {
-      if (only && !name.includes(only)) continue
+    for (const [name, { fn, more }] of chosen(tests.map(x => [x.name, x]), only)) {
       let s
       ran++
       try {
@@ -302,5 +301,5 @@ if (require.main === module) (async () => {
       } catch (error) { failed++; console.log('FAIL ' + name + '\n  ' + (error.stack ?? error).split('\n').slice(0, 24).join('\n  ')); try { s?.host.port.close() } catch {} }
     }
   } finally { await browser.close(); for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }) }
-  console.log(`${ran - failed} of ${ran}`); process.exit(failed ? 1 : 0)
+  ended(ran, failed)
 })()

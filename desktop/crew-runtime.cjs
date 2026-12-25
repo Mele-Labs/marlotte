@@ -405,7 +405,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
     },
     hosting: {
       offline,
-      providerBlocked: !offline,
+      providerBlocked: !offline, // to lift it, first close "Git settings that name a program" in docs/engineering-notes.md
       async checkPrevious(saved) {
         if (offline || stopped || saved?.ship !== ship || !saved.holder ||
             typeof saved.role !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(saved.role))
@@ -448,9 +448,9 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
   // For anything that knows a Page was just saved. The window then reads it at once.
   const pagesChanged = page => { if (runtime?.pages) broadcast('pages-changed', page) }
   // The owner's own sessions, when the packager turned them on. They need the enrolled Engine.
-  const own = runtime?.own && require('./own-session.cjs').serve(journal, handle, broadcast, { ...runtime.own, pagesChanged })
+  const own = runtime?.own && require('./own-session.cjs').serve(journal, handle, broadcast, { ...runtime.own, pagesChanged, comments: runtime.reports && (() => runtime.reports.list()), moved: require('./trial-moved.cjs')(journal.home) })
   const crew = require('./crew-host.cjs').serve(journal, own?.handle ?? handle, broadcast, quit, runtime?.hosting, pinMessage, !own)
-  const host = !own ? crew : { ...crew, hasOwn: true, join: own.join, work: own.work, projects: own.projects, busy: () => [...crew.busy(), ...own.busy()],
+  const host = !own ? crew : { ...crew, hasOwn: true, join: own.join, stopped: own.stopped, planless: own.planless, settled: own.settled, work: own.work, projects: own.projects, direct: own.direct, busy: () => [...crew.busy(), ...own.busy()],
     close: () => Promise.all([crew.close(), own.close()]), quit: () => Promise.all([crew.quit(), own.close()]) }
   if (!runtime) return host
   if (runtime.structure) {

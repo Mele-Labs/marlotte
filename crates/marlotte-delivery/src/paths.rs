@@ -5,8 +5,24 @@ use std::path::{Path, PathBuf};
 /// The bundle identifier `scripts/bundle-app` signs with. A manifest or app that names another is not ours.
 pub const BUNDLE_ID: &str = "com.melelabs.marlotte";
 
+/// The one `scripts/package-app` signs the desktop app with. It is another app, with data of its own, so neither can ever
+/// be an update of the other, and macOS keeps apart what each was allowed.
+pub const DESKTOP_ID: &str = "com.melelabs.marlotte.desktop";
+
+/// The identifier that builds of these channels carry. The Local channel has the desktop app and nothing else.
+pub fn bundle_id(channels: &[String]) -> &'static str {
+    if channels == ["local"] { DESKTOP_ID } else { BUNDLE_ID }
+}
+
+/// The certificate a test package is signed with, when this was compiled for one. `scripts/package-app` sets it for a
+/// throwaway home only. Such an updater takes nothing that Marlotte Dev signed, and the owner's takes nothing of its.
+pub(crate) const THROWAWAY: Option<&str> = option_env!("MARLOTTE_THROWAWAY_SIGNER");
+
 /// The SHA-1 of Marlotte Dev's certificate, the self-signed identity `scripts/bundle-app` signs with. The pin.
-pub const SIGNER_SHA1: &str = "fa368c50afa701756e20b8c6b275a8641b9fdcdd";
+pub const SIGNER_SHA1: &str = match THROWAWAY {
+    Some(signer) => signer,
+    None => "fa368c50afa701756e20b8c6b275a8641b9fdcdd",
+};
 
 /// The Releases feed `.github/workflows/nightly.yml` publishes to.
 pub const FEED: &str = "https://api.github.com/repos/Mele-Labs/marlotte/releases";
@@ -74,6 +90,11 @@ impl Layout {
         self.updates.join("fleetd-changed")
     }
 
+    /// The Engine that the app started last: see `src/left.rs`.
+    pub fn engine(&self) -> PathBuf {
+        self.updates.join("engine.json")
+    }
+
     pub fn downloads(&self) -> PathBuf {
         self.updates.join("downloads")
     }
@@ -86,6 +107,26 @@ impl Layout {
         self.updates.join("snapshots")
     }
 
+    /// Stores set aside when a copy took their place, one folder each. The updater removes none of them.
+    pub fn kept(&self) -> PathBuf {
+        self.updates.join("kept")
+    }
+
+    /// A store about to change places with the live one and, just after, the one that was live.
+    pub fn incoming(&self) -> PathBuf {
+        self.updates.join("incoming.sqlite")
+    }
+
+    /// The record of an exchange under way.
+    pub fn exchange(&self) -> PathBuf {
+        self.updates.join("exchange.json")
+    }
+
+    /// The app unpacked in [`staging`](Self::staging).
+    pub fn staged(&self, tag: &str) -> PathBuf {
+        self.staging(tag).join("Marlotte.app")
+    }
+
     /// Where a build is unpacked: `.Marlotte-updates/staged/<tag>/`.
     pub fn staging(&self, tag: &str) -> PathBuf {
         self.beside.join("staged").join(tag)
@@ -96,14 +137,19 @@ impl Layout {
         self.beside.join("previous/Marlotte.app")
     }
 
-    /// Where the build being left goes for the moment between two renames.
-    pub fn leaving(&self) -> PathBuf {
-        self.beside.join("leaving/Marlotte.app")
+    /// The scratch home in which the Engine makes a store that an older one can open.
+    pub fn older(&self) -> PathBuf {
+        self.updates.join("older")
     }
 
-    /// Where a revert moves the previous build, so the build it leaves can take the previous slot.
-    pub fn returning(&self) -> PathBuf {
-        self.beside.join("returning/Marlotte.app")
+    /// Held by one helper from before it downloads anything until it is done.
+    pub fn updating(&self) -> PathBuf {
+        self.updates.join("updating.lock")
+    }
+
+    /// Held by the one program that is replacing, confirming or putting back a build.
+    pub fn settling(&self) -> PathBuf {
+        self.updates.join("settling.lock")
     }
 
     /// The watchdog script a switch or revert leaves running.

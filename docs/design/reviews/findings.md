@@ -439,6 +439,12 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-database-tasks-3 | Major | Ticking a line that was removed: a sort menu opens and nothing is said | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
 | UXR-20261223-database-tasks-4 | Major | The controls are too much for a list of to-dos | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
 | UXR-20261223-database-tasks-5 | Minor | That a task is his own note is only in the README | open | design/databases | [Proposal](2026-12-23-database-tasks-proposal.md) |
+| UXR-20261223-run-command-1 | Major | Prompt: a command that asks nothing gets an answer box, and it takes the keyboard | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-2 | Major | Long output at 390: the newest lines are cut off | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-3 | Major | Long output: "Show all 390 lines" is not all of them | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-4 | Minor | Result: the same sentence under every command | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-5 | Minor | Running and asking: nothing shows it outside the conversation | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
+| UXR-20261223-run-command-6 | Minor | Command: a flag can break after its dashes | resolved | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
 | UXR-20261223-decisions-1 | Major | Voyage plan: a crew member's report is shown as "Kept" | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-decisions-2 | Major | Kept: the word covers more than its check does | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
 | UXR-20261223-decisions-3 | Major | Two that disagree: "This one holds" ends the other decision and doesn't say so | resolved | design/decisions | [Proposal](2026-12-23-decisions-proposal.md) |
@@ -480,12 +486,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-note-fixes-4 | Suggestion | Org chart: the button and the page have different names | resolved | `desktop/note-fixes` e237018b | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
 | UXR-20261224-note-fixes-5 | Minor | Org chart: the first line set makes that card the widest on the page | open | desktop/note-fixes | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
 | UXR-20261224-note-fixes-6 | Minor | Org chart: at some widths a name breaks in the middle of the word | open | desktop/note-fixes | [Second implementation](2026-12-24-note-fixes-second-implementation.md) |
-| UXR-20261223-run-command-1 | Major | Prompt: a command that asks nothing gets an answer box, and it takes the keyboard | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-2 | Major | Long output at 390: the newest lines are cut off | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-3 | Major | Long output: "Show all 390 lines" is not all of them | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-4 | Minor | Result: the same sentence under every command | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-5 | Minor | Running and asking: nothing shows it outside the conversation | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
-| UXR-20261223-run-command-6 | Minor | Command: a flag can break after its dashes | open | `desktop/run-command` builder | [Implementation](2026-12-23-run-command-implementation.md) |
 | UXR-20261223-result-loop-1 | Blocking | Voyage, Home, sidebar: work that waits on him reads as in progress or not started | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
 | UXR-20261223-result-loop-2 | Blocking | Voyage, Home: an accepted Voyage still says Running and never says what he got | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
 | UXR-20261223-result-loop-3 | Major | Conversation: "It's ready for you to look at" leads nowhere | resolved | desktop/result-loop | [Implementation](2026-12-23-result-loop-implementation.md) |
@@ -672,3 +672,35 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-slice-unsent-7 | Minor | "Can't tell" doesn't say that sending again is safe | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
 | UXR-20261224-slice-unsent-8 | Minor | Removing a "can't tell" message sounds surer than Marlotte is | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
 | UXR-20261224-slice-unsent-9 | Suggestion | Two messages both say "First mate reads this next" | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
+| UXR-20261224-toolcalls-1 | Blocking | The page moves up 245 px under what is being read when the turn ends | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-2 | Major | Stopping doesn't say which command was cut off, or that crew were stopped | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-3 | Major | In Fieldnotes the lit marks almost disappear | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-4 | Major | Group names are squeezed out, and enlarged text is clipped | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-5 | Major | The question takes away the words being typed and the keyboard's place | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-6 | Minor | A web page that refused leads the finished turn in red | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-7 | Minor | Some lines say something was done when it wasn't | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-8 | Minor | The lantern still burns after the work is over | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-9 | Minor | The trail rescales in jumps as it fills | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-10 | Minor | Waiting on you is said twice in the card, and the command is shown twice | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-11 | Minor | What it is doing now is cut with dots on a narrow card | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-12 | Minor | The lines that are happening can't be pressed | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-13 | Minor | The third action makes the page jump 250 px | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-14 | Suggestion | Crew portraits are cut to a circle | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-15 | Major | On a wide window the page itself scrolls, and Allow once can be off the screen | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-16 | Minor | At 390 wide with 150% text the heading loses its last words, and half a line shows | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-17 | Minor | At the bottom of an open list, the arriving answer still moves what is read | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-ship-card-app-1 | Blocking | Return on “Waiting on you” lands on Stop | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-2 | Blocking | The clock ticks inside a live region | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-3 | Major | Helpers can’t be told apart when one is in trouble, and nine crowd the row | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-4 | Major | The keyboard loses its place when a focused part of the card goes | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-5 | Major | A helper’s question doesn’t reach the top of the card | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-6 | Minor | Helper cells are clipped at 360 and 480 | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-7 | Minor | No lantern with only helpers at work | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-8 | Minor | Buttons on the card are 21 points tall and touch | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-9 | Minor | At 390 with a failure standing, the card changes height as actions pass | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-10 | Minor | The helper row is laid out twice when the conversation opens | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-11 | Suggestion | Bad line breaks at 390 | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-12 | Minor | After five minutes quiet, the card and the line over the message box both say it | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-13 | Minor | A command waiting for permission reads as if it had begun | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-14 | Suggestion | The count stands apart from the two lines above it | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-15 | Major | A quiz with an unsent change folds as if it were finished | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |

@@ -11,20 +11,49 @@ const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = fs.constants
 const WORDS = 8000, LINES = 60, TAIL = 64 * 1024
 const HOME = os.userInfo().homedir
 
+// A key of letters, numbers and slashes, as AWS makes them: it changes between small, capital and number far more often
+// than a path does.
+const mixed = s => { let n = 0; for (let i = 1; i < s.length; i++) if (kindOf(s[i]) && kindOf(s[i - 1]) && kindOf(s[i]) !== kindOf(s[i - 1])) n++; return n >= 10 }
+const kindOf = c => /[a-z]/.test(c) ? 'a' : /[A-Z]/.test(c) ? 'A' : /\d/.test(c) ? '1' : ''
+const VALUE = String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)`, SCHEME = '(?:(?:bearer|basic|digest|token)[ \\t]+)?', NAMED = 'key|token|secret|password|passwd|passcode|passphrase|credential'
+// Where a password stands after a space: in a .netrc, and in a command.
+const SPACED = [
+  RegExp(String.raw`\b((?:machine|default|login|account)\b[^\n]{0,200}?\bpassword[ \t]+)` + VALUE, 'gi'),
+  /^([ \t]*password[ \t]+)\S+(?=[ \t]*$)/gim,
+  // In a sentence only what doesn't read as a word goes.
+  /\b((?:[Pp]ass(?:word|wd|code|phrase)|PASSWORD)[ \t]+)(?=\S*(?:\d|[a-z][A-Z]|[!#$%^&*+=~@]\S))\S+/g,
+  RegExp(String.raw`\b(sshpass\b[^\n|;&]{0,200}?[ \t]-p[ \t]*)` + VALUE, 'g'),
+  RegExp(String.raw`\b((?:mysql\w*|mariadb[\w-]*)\b[^\n|;&]{0,400}?[ \t]-p)(?!ort[ \t=]+\d)(?=\S)` + VALUE, 'g'),
+  RegExp(String.raw`\b((?:set(?:[ \t]+--?[\w-]+)+|setenv)[ \t]+\w*(?:${NAMED}|pass|pwd|auth)\w*[ \t]+)` + VALUE, 'gi'),
+  // As a list or a record is written out in a text.
+  RegExp(String.raw`(--?[\w-]{0,40}(?:${NAMED}|pass|pwd|auth)\\*["'],\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*')`, 'gi'),
+  RegExp(String.raw`((?<![\w])(?:[\w-]{0,40}[_-])?(?:pass|pwd|auth)\\*["']\s*:\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*')`, 'gi'),
+  RegExp(String.raw`((?<!\w)[\w-]{0,40}[a-z](?:Pass|Pwd|Auth)\\*["']?\s*[:=]\s*)(?:\\*"[^"\n]*"|\\*'[^'\n]*'|[^\s"',;}\\]+)`, 'g'),
+  /((?:-u|--user|--proxy-user)\\*["'],\s*)\\*["'](?!\d+:\d+\\*["'])[^\s"':]+:[^"'\n]+["']/g,
+  // A number after it is a count, as of tests that pass.
+  RegExp(String.raw`(?<![\w-])((?:[\w-]{0,40}[_-])?(?:pass|pwd|auth):[ \t]+)(?!\d+(?![^\s,;}]))(?![/~.])` + SCHEME + String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s"',;}]+)`, 'gi'),
+  // A folder is no password: PWD is also where a command runs.
+  RegExp(String.raw`(?<![\w-])((?:[\w-]{0,40}[_-])?(?:pass|pwd|auth)=)(?![/~.])` + SCHEME + VALUE, 'gi'),
+]
 const uniform = s => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s) || /^(?:[a-z]+_)?[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
 // Takes out what looks like a key, a token, a password or an address. Ids stay: they are how a
 // report is followed up.
 function scrub(text) {
   let s = String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
   if (HOME.length > 1) s = s.split(HOME).join('~')
-  return s
+  return SPACED.reduce((t, find) => t.replace(find, '$1[removed]'), s)
     .replace(/-----BEGIN [^-]*-----[\s\S]*?(?:-----END [^-]*-----|$)/g, '[removed]')
     .replace(/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{6,}/g, '[removed]')
     .replace(/\b(?:gh[opusr]_|github_pat_|xox[a-z]-|AKIA|ASIA|AIza|glpat-|npm_)[A-Za-z0-9_-]{4,}/g, '[removed]')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)*/g, '[removed]')
     .replace(/\b(bearer|basic)\s+[A-Za-z0-9+/=._-]{8,}/gi, '$1 [removed]')
     .replace(/(:\/\/)[^\s/@]+@/g, '$1[removed]@')
-    .replace(/((?:key|token|secret|password|passwd|passcode|authorization|credential|cookie)[\w-]*["']?\s*[=:]\s*)(?!\[removed\])(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, '$1[removed]')
+    .replace(/\b(authorization\\*["']?\s*[=:]\s*\\*["']?)(?:[a-z][\w-]*[ \t]+)?[^\s"'\\,]+/gi, '$1[removed]')
+    .replace(/\b((?:set-)?cookie\\*["']?\s*:\s*\\*["']?)[^\n"'\\]+/gi, '$1[removed]')
+    .replace(/(\s(?:-u|--user|--proxy-user)[ =]["']?)(?!\d+:\d+\b)[^\s"':]+:[^\s"']+/g, '$1[removed]')
+    .replace(/((?<![\w-])--?[\w-]{0,40}(?:password|passwd|passcode|passphrase|token|secret|key|credentials?)[ \t]+)(?!-)(?:"[^"\n]*"|'[^'\n]*'|[^\s"']+)/gi, '$1[removed]')
+    .replace(/((?:key|token|secret|password|passwd|passcode|passphrase|authorization|credential|cookie)[\w-]*\\*["']?\s*[=:]\s*)(?!\\*["']?\[removed\])(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(\\+["'])[^\n]{0,4000}?\2|[^\s,;}]+)/gi, '$1[removed]')
+    .replace(/(?<![A-Za-z0-9+/=_.-])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/=_.-])/g, run => mixed(run) ? '[removed]' : run)
     .replace(/[^\s@<>()]{1,256}@[^\s@<>()]+\.[A-Za-z]{2,}/g, '[removed]')
     .replace(/\/Users\/[^/\s]+/g, '~')
     .replace(/[A-Za-z0-9+/_=-]{24,}/g, run => run.split('/').some(part =>
@@ -109,8 +138,12 @@ const boxText = b => `${b.width}x${b.height} at ${b.x},${b.y}`
 const textBox = s => { const [, width, height, x, y] = /^(\d+)x(\d+) at (-?\d+),(-?\d+)$/.exec(s ?? '') ?? []; return width && { x: +x, y: +y, width: +width, height: +height } }
 const placed = a => plain(a) && KINDS.includes(a.kind) && Object.entries(TEXTS).every(([f, most]) => text(a[f], most)) && !!a.key && size(a.width) && size(a.height) &&
   Array.isArray(a.marks) && a.marks.length <= 12 && a.marks.every(m => Array.isArray(m) && m.length <= 24 && m.every(s => text(s, 80))) &&
-  (a.voyage === null || (plain(a.voyage) && text(a.voyage.title, 1024) && text(a.voyage.slug, 64))) && (a.area === undefined || dragged(a.area))
+  (a.voyage === null || (plain(a.voyage) && text(a.voyage.title, 1024) && text(a.voyage.slug, 64))) && (a.area === undefined || dragged(a.area)) &&
+  (a.blocks === undefined || (Array.isArray(a.blocks) && a.blocks.length <= 300 && a.blocks.every(b => /^[\w-]{1,100}$/.test(b)))) && (a.revision === undefined || /^\d{1,15}$/.test(a.revision)) &&
+  (a.nth === undefined || (Array.isArray(a.nth) && a.nth.length === 2 && a.nth.every(size) && a.nth[0] <= a.nth[1]))
 const PARTS = ['picture', 'part', 'voyage', 'app', 'engine']
+// The paragraphs of the Page it is on, by the Engine's ids, and the revision he was looking at.
+const inPage = ({ blocks = [], revision }, ref) => [...blocks.map(b => ref('paragraph', b)), ...(revision ? [ref('revision', revision)] : [])]
 
 function reports({ store, build, parts = {}, engineHome, capture, log }) {
   let gathered
@@ -131,7 +164,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
         { kind: type, id }, ref('screen', place.screen || 'Marlotte'),
         ...(part ? [ref(place.kind, place.key, place.name)] : []),
         ref('ship', store.ship), ref('window', place.width + 'x' + place.height, place.theme),
-        ...(part ? [...(place.part || place.path ? [ref('element', place.path || place.part, place.part)] : []), ...(place.quote ? [ref('quote', place.quote)] : []),
+        ...(part ? [...(place.part || place.path ? [ref('element', place.path || place.part, place.part)] : []), ...(place.quote ? [ref('quote', place.quote, place.nth?.join(' of '))] : []), ...inPage(place, ref),
           // Points from the top left of the window, whose size is the one above. The picture can be smaller.
           ...(place.area ? [ref('area', boxText(place.area.box), 'The area he dragged across, in the window'), ref('area-on', boxText(place.area.around), place.part || place.name),
             ...place.area.inside.map(i => ref('area-inside', i.path || i.name, i.name))] : []),
@@ -208,7 +241,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     const at = kind => ours && attached.slice(2).find(x => x.kind === kind), thing = ours && KINDS.includes(attached[2]?.kind) ? attached[2] : undefined, el = at('element')
     const box = textBox(at('area')?.id), around = textBox(at('area-on')?.id)
     return { type: ours ? first.kind : 'report', id: ours ? first.id : 'report-' + r.report, words: r.note ?? '', screen: ours ? attached[1].id : '',
-      kind: thing?.kind ?? null, key: thing?.id ?? '', name: thing?.title ?? '', quote: at('quote')?.id ?? '', was: at('was')?.id ?? '', part: el?.title ?? '', path: el?.id ?? '',
+      kind: thing?.kind ?? null, key: thing?.id ?? '', name: thing?.title ?? '', quote: at('quote')?.id ?? '', was: at('was')?.id ?? '', part: el?.title ?? '', path: el?.id ?? '', blocks: ours ? attached.filter(x => x.kind === 'paragraph').map(x => x.id) : [], revision: at('revision')?.id, ...(/^\d+ of \d+$/.test(at('quote')?.title) ? { nth: at('quote').title.split(' of ').map(Number) } : {}),
       area: box && around ? { box, around, inside: attached.filter(x => x.kind === 'area-inside').map(x => ({ path: x.id, name: x.title ?? '' })) } : null, ...more }
   }
   async function list() {

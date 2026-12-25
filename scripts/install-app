@@ -1,0 +1,93 @@
+#!/bin/sh
+# Puts a packaged Marlotte.app in place by hand, the first time, and puts what was there back. Later builds install
+# themselves from inside the app. It opens no data, starts nothing and stops nothing.
+#
+#     scripts/install-app <Marlotte.app> <folder>     <folder>/Marlotte.app becomes this one
+#     scripts/install-app --back <folder>             what was there before comes back
+#
+# What was there is kept in <folder>/.Marlotte-before/Marlotte.app. The new one is copied into <folder>/.Marlotte-new and
+# checked there first. Wherever it is cut off, running the same command again finishes it:
+#
+#     while it copies or checks     what was there is still in place, untouched
+#     between the two moves         nothing is at <folder>/Marlotte.app for a moment. Both apps are whole, beside it
+#     after the second              it is done
+#
+# When a move fails, the app that was moved away is put back at once. One run at a time works on a folder.
+set -eu
+stop() { echo "install-app: $*" >&2; exit 1; }
+fail() {
+    # A run before this one was cut off between its moves.
+    if [ -n "${app:-}" ] && [ ! -e "$app" ] && [ -d "$before/Marlotte.app" ]; then stop "$* Nothing is at $app now. scripts/install-app --back $dir puts the earlier app back."; fi
+    stop "$* Nothing was changed."
+}
+usage() { sed -n '5,6p' "$0" >&2; exit 64; }
+[ $# -eq 2 ] || usage
+says() { /usr/bin/plutil -extract "$2" raw -o - "$1/Contents/Info.plist" 2> /dev/null; }
+identifier() { says "$1" CFBundleIdentifier; }
+ours=com.melelabs.marlotte.desktop
+dir=$(cd "$2" && pwd -P)
+app="$dir/Marlotte.app" new="$dir/.Marlotte-new" before="$dir/.Marlotte-before"
+[ -w "$dir" ] || fail "$dir can't be written to."
+# Of the folder itself, so it ends with this run however that ends, and leaves nothing to clear away.
+exec 9< "$dir"
+/usr/bin/lockf -s -t 0 9 || fail "Another install-app is working on $dir."
+# A link, or a file, is not what this moves.
+for each in "$app" "$new" "$before"; do
+    [ ! -L "$each" ] || fail "$each is a link."
+    [ ! -e "$each" ] || [ -d "$each" ] || fail "$each is not a folder."
+done
+if ps -axo args= | awk -v at="$app/" 'index($0, at) == 1 { found = 1 } END { exit !found }'; then fail "Marlotte is open. Quit it first."; fi
+# Stops here when a test asks for it.
+step() { [ "${INSTALL_STOP:-}" != "$1" ] || kill -9 $$; }
+# Moves $1 to the app's place. When that fails, $2 goes back there, if it is what was moved away.
+place() {
+    mv "$1" "$app" && return
+    [ -d "$2" ] || stop "$1 could not be moved to $app, and nothing is there now. Nothing was lost. Run the same command again."
+    mv "$2" "$app" || stop "$1 could not be moved to $app, and nor could $2 back. Nothing is there now, and both are whole. Move one of them there."
+    stop "$1 could not be moved to $app. The app that was there is back."
+}
+
+if [ "$1" = --back ]; then
+    [ -d "$before/Marlotte.app" ] || fail "There is no earlier app in $before."
+    # The app that goes is kept too, so this can be undone by installing it again.
+    away="$dir/.Marlotte-replaced"
+    [ ! -L "$away" ] || fail "$away is a link."
+    gone="$away/Marlotte.app.$(date +%Y%m%dT%H%M%S)"
+    if [ -d "$app" ]; then
+        [ ! -e "$gone" ] || fail "$gone is there already. Try again in a second."
+        mkdir -p "$away"
+        mv "$app" "$gone" || fail "$app could not be moved."
+    fi
+    step moved
+    place "$before/Marlotte.app" "$gone"
+    # What Finder leaves there is all that may be left. Anything else stays, and is no reason to fail.
+    rm -f "$before/.DS_Store" || :
+    rmdir "$before" 2> /dev/null || :
+    [ -d "$app" ] || stop "$app is not there. Look in $dir for what is."
+    echo "install-app: the earlier app is back at $app: $(identifier "$app" || echo 'no name'), version $(says "$app" CFBundleShortVersionString || echo unknown), build $(says "$app" CFBundleVersion || echo unknown). What was there until now is in $away."
+    exit 0
+fi
+
+from=$(cd "$1" 2> /dev/null && pwd -P) || fail "There is no app at $1."
+case "$from" in "$new"/*) fail "$from is this script's own copy. Give it the app that was built." ;; esac
+[ "$(identifier "$from")" = "$ours" ] || fail "$from isn't the desktop app."
+/usr/bin/codesign --verify --deep --strict "$from" || fail "$from isn't as it was made."
+if [ -d "$app" ] && [ "$(identifier "$app")" = "$ours" ]; then fail "$app is the desktop app already. It updates itself."; fi
+[ ! -e "$app" ] || [ ! -e "$before/Marlotte.app" ] || fail "$before already holds an app."
+rm -rf "$new"
+mkdir "$new"
+step copying
+/usr/bin/ditto "$from" "$new/Marlotte.app" || fail "The new app could not be copied."
+/usr/bin/codesign --verify --deep --strict "$new/Marlotte.app" && diff -rq --no-dereference "$from" "$new/Marlotte.app" > /dev/null || fail "The copy isn't the same as $from."
+step copied
+if [ -d "$app" ]; then
+    mkdir -p "$before"
+    mv "$app" "$before/Marlotte.app" || fail "$app could not be moved."
+fi
+step moved
+place "$new/Marlotte.app" "$before/Marlotte.app"
+step placed
+rmdir "$new" 2> /dev/null || :
+[ "$(identifier "$app")" = "$ours" ] && /usr/bin/codesign --verify --deep --strict "$app" || stop "$app is not the app that was put there. scripts/install-app --back $dir puts the earlier one back."
+kept=; [ ! -d "$before/Marlotte.app" ] || kept=" What was there is in $before."
+echo "install-app: $app is there, whole, and is build $(says "$app" CFBundleVersion).$kept"

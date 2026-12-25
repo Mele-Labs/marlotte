@@ -26,6 +26,16 @@ export type Kind = {
   stays?: true
   // Said in a block he added himself while it has nothing to show. The design's own take no room then.
   empty?: string
+  // Its share of a row beside others.
+  share?: number
+  // It is always as tall as what it holds, so nothing in it is out of sight.
+  whole?: true
+  // The id of its heading, when what it says there changes.
+  headed?: string
+  // The rows of a list. A height ends at a whole one, and says how many more there are.
+  rows?: string
+  // Whether there is anything for it to show. Without this there always is.
+  can?(host: Host): boolean
   // Option-drag makes a second live view of the same thing, placed and sized on its own. A kind that
   // can only be drawn once leaves this out, and says so while it is dragged.
   copies?: true
@@ -44,8 +54,6 @@ export type Host = {
   part(name: string): Element | undefined
   // The same as it came, before anything was done in it, for a second view.
   again(name: string): Element | undefined
-  // The plan, while it waits for him to approve it and no block has it.
-  approve(): Element | undefined
   pages?: {
     rows(): ListRow[]
     read(page: string): Promise<PageFound>
@@ -54,7 +62,7 @@ export type Host = {
     open(page: string, paragraph?: string): void
   }
   // Puts the one conversation with a crew member in `el`, or says why it can't.
-  conversation(role: string, el: HTMLElement): 'here' | 'beside' | 'loading' | 'none' | 'unreachable'
+  conversation(role: string, el: HTMLElement): 'here' | 'beside' | 'apart' | 'loading' | 'none' | 'unreachable'
 }
 // Names a second view's elements after its block, so nothing in the page is named twice. The end of each name stays
 // as it was, for what is named from it.
@@ -93,4 +101,21 @@ export const part = (name: string, fit?: (copy: HTMLElement) => void): Kind['sho
     // The same section again stays put, with the caret and what is open in it.
     if (now ? now.parentElement !== el : el.firstChild) el.replaceChildren(...(now ? [now] : []))
   } }
+}
+// What a block with nothing in it says. The section in it may know better than its kind why that is.
+export function nothing(inner: Element, was: Element | null, name: string, words: string): Element {
+  const says = inner.querySelector<HTMLElement>('[data-idle]')?.dataset.idle ?? words
+  if (was?.lastChild?.textContent === says) return was
+  const el = document.createElement('div')
+  el.dataset.boardEmpty = ''
+  el.innerHTML = `<h2>${name}</h2><p>${says}</p>`
+  return el
+}
+// One he just added, with its conversation open somewhere else, says where, until that changes or he leaves. The box he
+// can write in there, when it is beside the page.
+export function addedAway(inner: HTMLElement, root: HTMLElement, mark: () => void) {
+  if (!inner.dataset.away) return null
+  inner.append(nothing(inner, null, '', ''))
+  mark()
+  return root.querySelector<HTMLElement>('[data-beside]:not([hidden]) textarea')
 }

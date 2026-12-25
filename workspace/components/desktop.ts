@@ -10,10 +10,10 @@ export function frame(root: HTMLElement, name: string) {
   root.querySelector('header')!.innerHTML = `
     <button data-rail-toggle aria-label="Sidebar" title="Show sidebar (⌘\\)" aria-expanded="false" aria-controls="rail" aria-keyshortcuts="Meta+Backslash">${icon('sidebar')}</button>
     <button class="ship" aria-haspopup="menu" aria-expanded="false" aria-controls="destinations">
-      <span class="mark">${emblem('midnight')}${emblem('fieldnotes')}</span>${e(name)}${icon('chevd')}
+      <span class="mark">${emblem('midnight')}${emblem('fieldnotes')}</span><span data-ship-name>${e(name)}</span>${icon('chevd')}
     </button>
     <span aria-hidden="true">/</span><button data-crumb-mission hidden></button><span aria-hidden="true" data-crumb-mission-gap hidden>/</span><button data-crumb hidden></button><span aria-hidden="true" data-crumb-gap hidden>/</span><span class="current" aria-current="page"></span>
-    <span class="grow"></span><button data-beside-toggle aria-label="Message First mate" title="Message First mate (⌘J)" aria-expanded="false" aria-keyshortcuts="Meta+J" hidden>${icon('conversation')}</button><button data-do="settings">${icon('settings')}</button>
+    <span class="grow"></span><button data-beside-toggle aria-label="Message First mate" title="Message First mate (⌘J)" aria-expanded="false" aria-keyshortcuts="Meta+J" hidden>${icon('conversation')}</button><div data-beside-switch role="group" aria-label="Show" hidden><button type="button" data-side="page">Page</button><button type="button" data-side="both">Both</button><button type="button" data-side="talk">First mate</button></div><button data-do="settings">${icon('settings')}</button>
     <div role="menu" id="destinations" hidden>
       <h3>${e(name)}</h3>${routes(true)}
       <button class="nav" role="menuitem" data-link="settings">${icon('settings')}<span data-word="settings"></span><small>⌘,</small></button>

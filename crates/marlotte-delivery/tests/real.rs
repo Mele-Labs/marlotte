@@ -14,7 +14,7 @@ const LOCAL: &str = "/tmp/b800-nightly.RgLm";
 
 fn updater(dir: &Path) -> Updater {
     let config = Config::new(dir.join("Application Support/Marlotte"), dir.join("Applications/Marlotte.app"));
-    let parts = Parts { http: Box::new(Ureq), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(common::FakeRelaunch::default()) };
+    let parts = Parts { http: Box::new(Ureq), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(common::FakeRelaunch::default()), older: Box::new(common::FakeOlder::default()) };
     Updater::new(config, "build-0-tests", parts)
 }
 
@@ -61,7 +61,7 @@ fn a_preview_offered_by_build_offer_on_this_mac_stages_and_verifies() {
     }
     let http = common::FakeHttp::default();
     http.0.borrow_mut().offline = true;
-    let parts = Parts { http: Box::new(http.clone()), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(common::FakeRelaunch::default()) };
+    let parts = Parts { http: Box::new(http.clone()), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(common::FakeRelaunch::default()), older: Box::new(common::FakeOlder::default()) };
     let updater = Updater::new(Config::new(data, dir.path().join("Applications/Marlotte.app")), "build-0-tests", parts);
 
     let check = updater.check(Channel::Preview).unwrap();

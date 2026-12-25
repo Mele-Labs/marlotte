@@ -1,7 +1,10 @@
 #!/bin/sh
 # Runs trusted main's report store through the native host to a disposable Engine.
 #
-#     scripts/heavy scripts/check-reports-native
+#     scripts/check-reports-native
+#
+# Part of every landing (docs/development.md, Landing in main). It takes the heavy turn for the build
+# alone, and none while what it builds from is as it was at the last build here. Then it runs beside the presses.
 #
 # It covers a note and its picture saved and read back, an answer that is lost, a note written while
 # the Engine is away, and First mate listing, showing and answering a note with its own binding.
@@ -11,13 +14,32 @@
 # The test addon is a debug build of its own workspace and works only in /private/tmp/d21-crew-*.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
 smoke="$root/crates/marlotte-crew-bridge/smoke"
 out="$root/target/structure-smoke"
-# Either would build something other than what is loaded below.
-unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
-export RUSTFLAGS="--cfg crew_messaging"
-for manifest in "$root/crates/marlotte-engined" "$root/crates/marlotte-cli" "$smoke"; do
-    cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
-done
+built="$root/target/reports-native"
+# What the build is made from, by scripts/shared-build's own list. Nothing is said while something in it is not committed.
+FROM=$(sed -n 's/^FROM="\(.*\)"$/\1/p' scripts/shared-build)
+[ -n "$FROM" ] || { echo "check-reports-native: scripts/shared-build no longer says what a build is made from" >&2; exit 1; }
+# shellcheck disable=SC2086
+from() {
+    [ -n "$(git status --porcelain -- $FROM)" ] || { git ls-tree -r HEAD -- $FROM; rustc -vV; } | shasum | cut -d' ' -f1
+}
+if [ "${1:-}" = build ]; then
+    # Either would build something other than what is loaded below.
+    unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+    export RUSTFLAGS="--cfg crew_messaging"
+    now=$(from)
+    rm -rf "$built"
+    for manifest in "$root/crates/marlotte-engined" "$root/crates/marlotte-cli" "$smoke"; do
+        cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
+    done
+    mkdir "$built"
+    for file in libmarlotte_structure_smoke.dylib marlotte-fleetd marlotte; do cp -c "$out/debug/$file" "$built/$file"; done
+    [ "$now" != "$(from)" ] || echo "$now" > "$built/from"
+    exit 0
+fi
+now=$(from)
+[ -n "$now" ] && [ "$(cat "$built/from" 2>/dev/null)" = "$now" ] || scripts/lane build "$0" build
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-exec env -i PATH="$PATH" node "$smoke/reports.cjs" "$root/desktop/report-store.cjs" "$out/debug/libmarlotte_structure_smoke.dylib" "$out/debug/marlotte-fleetd" "$out/debug/marlotte"
+exec scripts/lane walk env -i PATH="$PATH" node "$smoke/reports.cjs" "$root/desktop/report-store.cjs" "$built/libmarlotte_structure_smoke.dylib" "$built/marlotte-fleetd" "$built/marlotte"

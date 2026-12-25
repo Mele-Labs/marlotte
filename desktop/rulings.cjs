@@ -14,6 +14,7 @@ const { quizOf, readBy } = require('./quiz.cjs')
 const decision = require('./decision-text.cjs')
 const acceptance = require('./acceptance.cjs')
 const approval = require('./plan-approval.cjs')
+const { cite, mine: asMine } = require('./marks.cjs')
 
 const OWNER = 'person:owner'
 const { line } = decision
@@ -39,7 +40,7 @@ function rulingsOf(all, pressed) {
   }
   return all.filter(x => x.caller === OWNER && stands(x)).flatMap(x => {
     const made = (asked, more) => [{ key: asked + ':' + x.id, kind: x.kind, at: x.recorded_at, entry: x, over: over(x), ...more }]
-    if (x.kind === 'acceptance') return made(x.body.assignment, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.judgment })
+    if (x.kind === 'acceptance') return made(x.body.assignment, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.judgment, still: { failed: 'marked failed', held: 'on hold' }[plans.at(-1)?.body.steps.find(s => s.id === byId.get(x.body.assignment)?.body.step)?.status] })
     if (x.kind === 'return') return made(x.body.handback, { target: x.body.assignment, name: step(x.body.assignment), words: x.body.reason })
     if (x.kind !== 'decision' || x.body.status !== 'resolved' || !byId.has(x.supersedes)) return []
     // The question they answered is the last one asked. The first of its line may have asked something else.
@@ -47,16 +48,19 @@ function rulingsOf(all, pressed) {
     while (byId.has(before.at(-1).supersedes)) before.push(byId.get(before.at(-1).supersedes))
     const asked = before.at(-1), question = before.find(y => y.body.status === 'requested') ?? asked
     const { choice, words } = decision.readAnswer(question.body.options ?? [], x.body.resolution)
-    return quizzed.has(asked.id) || approval.ofPlan(x, question, x.refs?.some(r => byId.get(r.id)?.kind === 'plan')) ? [] : made(asked.id, { target: x.supersedes, name: first(question.body.question), words: [choice, words].filter(Boolean).join('\n') })
+    return quizzed.has(asked.id) || question.body.question === approval.QUESTION.question || approval.ofPlan(x, question, x.refs?.some(r => byId.get(r.id)?.kind === 'plan')) ? [] : made(asked.id, { target: x.supersedes, name: first(question.body.question), words: [choice, words].filter(Boolean).join('\n') })
   })
 }
 // Accept takes no words, and the Engine's record of one needs some (workspace/components/journal.ts sends these).
 const PLAIN = 'Accepted.'
 const KIND = { acceptance: ['I accepted a result.', 'Step', 'My words'], return: ['I sent back a result.', 'Step', 'What should change'], decision: ['I answered a question.', 'Question', 'My answer'] }
-// What it is about stands on lines of its own, and the owner's words come last, as they wrote them.
-function message(r, title, changed) {
+// What it is about stands on lines of its own, and the owner's words come last, as they wrote them. What the crew
+// reported, or what was recorded with no press in this app (`own`), stands apart as that.
+function message(r, title, changed, own) {
   const [did, what, mine] = KIND[r.kind]
-  return `${did}\n\nVoyage: ${line(title)}\n${what}: ${line(r.name)}` + (changed ? `\nWhat I accepted, which has changed since: ${line(changed)}` : '') + (r.kind === 'acceptance' && r.words === PLAIN ? '' : `\n\n${mine}:\n${r.words}`)
+  const about = `Voyage: ${line(title)}\n${what}: ${line(r.name)}` + (changed ? `\n\nWhat was reported has changed since. This was accepted:\n${cite('What the crew had reported', changed)}` : '') + (r.still ? `\n\nThe step is still ${r.still}, so it doesn’t count as accepted yet. If it is finished, mark it done with voyage_step.` : '')
+  if (!own) return `This stands on record.\n\n${about}\n\n${cite('What is recorded under the owner’s name', [did, r.words].filter(Boolean).join('\n'), 'unpressed')}`
+  return `${did}\n\n${about}` + (r.kind === 'acceptance' && r.words === PLAIN ? '' : `\n\n${mine}:\n${asMine(r.words)}`)
 }
 
 // Where one that waits for the owner's press can stand.
@@ -65,6 +69,14 @@ const STUCK = ['no', 'lost', 'not-sent', 'unsure']
 const AT_ONCE = 3, SLOW = 5000, STAYS = 2000
 // When a round that takes long first shows what it has found, and how often after that.
 const TOGETHER = 1000, LATER = 3000
+
+// What the last poll says of a Voyage: `row` as it was listed, and `closed` that it is no longer open, as how much was
+// recorded there, so that a later close is another. `unread` is one that may be open with nothing of it read.
+const polled = (latest, every) => ({
+  row: slug => latest.get(slug),
+  closed: slug => latest.has(slug) && latest.get(slug).status !== 'open' && (latest.get(slug).through ?? true),
+  unread: slug => !every().some(v => v.slug === slug) && (!latest.size || latest.get(slug)?.status === 'open'),
+})
 
 // `now` gives the open Voyage as { slug, title, all }. `read` reads the whole journal of another, or throws.
 // `changed` is told when what is shown changed. `pressed` says whether an entry is a press made in this app, and `saw` what was on show at it.
@@ -84,8 +96,8 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     const work = acceptance.open(all, { pressed, saw }), waiting = work.waiting()
     const changed = waiting.filter(x => x.was).map(({ n, title, was }) => ({ n, title, ...(was.own ? {} : { outside: true }) }))
     const finished = waiting.filter(x => !x.was).map(({ n, title, by }) => ({ n, title, by }))
-    const hands = work.inHand()
-    return { ...(hands.length ? { inHand: hands } : {}), ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
+    const hands = work.inHand(), back = acceptance.returned(work)
+    return { ...(hands.length ? { inHand: hands } : {}), ...(work.accepted() ? { accepted: true } : {}), ...(back ? { back } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
   }
   // First mate's conversation, once there is one: write(text, about, keys, sender), delivered(), since(),
   // began(), again(key, sender) and load(). `sender` is the page the owner pressed in, where First mate can be started from.
@@ -122,16 +134,16 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   }
   async function write(v, r, sender) {
     going.add(r.key)
-    try { return await talk.write(message(r, v.title, moved(v, r)), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key], sender) === true } catch { return false } finally { going.delete(r.key); changed() }
+    try { return await talk.write(message(r, v.title, moved(v, r), pressed(r.entry)), { kind: 'Voyage', id: v.slug, name: v.title }, [r.key], sender) === true } catch { return false } finally { going.delete(r.key); changed() }
   }
   // Each goes by itself once it is recorded. One the owner took back, that didn't go, or that a crew member has since
-  // replaced waits for their press.
+  // replaced waits for their press, and all of them do after the owner's Stop.
   function follow() {
     if (!talk) return
     if (!talk.delivered()) return talk.load()
     const shown = now()
     for (const v of [shown, ...[...others].filter(([slug]) => slug !== shown?.slug).map(([, v]) => v)]) {
-      for (const r of standing(v)) if (r.how === 'no' && r.own && !r.over && !tried.has(r.key)) {
+      for (const r of standing(v)) if (r.how === 'no' && r.own && !r.over && !tried.has(r.key) && !talk.stopped?.()) {
         tried.add(r.key)
         void write(v, r)
       }
@@ -140,7 +152,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   // `again` is when the owner last pressed Send on one that still hasn't gone.
   const view = (v, why = talk?.trouble?.()) => standing(v).map(({ key, kind, target, name, how, own, words, over }) => ({ key, kind, target, name: line(name),
     // About to go by itself, or on its way.
-    how: how === 'no' && (going.has(key) || own && !over && !tried.has(key)) ? 'sending' : how, ...(pressedAt.has(key) ? { again: pressedAt.get(key) } : {}), ...(why ? { why } : {}), ...(own ? {} : { outside: words }), ...(over ? { over, words } : {}) }))
+    how: how === 'no' && (going.has(key) || own && !over && !tried.has(key) && !talk?.stopped?.()) ? 'sending' : how, ...(pressedAt.has(key) ? { again: pressedAt.get(key) } : {}), ...(why ? { why } : {}), ...(own ? {} : { outside: words }), ...(over ? { over, words } : {}) }))
   const every = () => [now(), ...[...others.values()].filter(v => v.slug !== now()?.slug)].filter(v => v?.all)
   // Every record of what First mate was given is missing. How many answers are from before then, that the Engine
   // doesn't show it was given.
@@ -191,9 +203,10 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
   const stood = () => JSON.stringify([elsewhere().map(v => [v.slug, results(others.get(v.slug)?.all), missed(v)]), !!saidAt, gone()])
   // What waits for the owner's press in every open Voyage.
   const unsent = () => every().flatMap(v =>
-    view(v).filter(t => STUCK.includes(t.how)).map(({ kind, name, how, outside }) => ({ voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
+    view(v).filter(t => STUCK.includes(t.how)).map(({ key, kind, name, how, outside }) => ({ key, voyage: v.slug, kind, name, how, ...(outside === undefined ? {} : { outside: true }) })))
   return {
     follow,
+    every, read, ...polled(latest, every),
     // The Sitting's own view, with where each recorded press stands beside it. A press's card is only ever its own:
     // the same thing recorded elsewhere stands apart, with its words.
     beside(sitting) {
@@ -221,7 +234,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     },
     // After a poll, every other open Voyage that is new here or changed, a few at a time. The one read longest ago goes
     // first, so a busy Voyage can't keep the rest waiting. Each is read once a round. Of those that couldn't be read one
-    // is tried again, and all of them once a read works after some had just failed, as when the Engine is back.
+    // is tried again, and all of them once a read works after some had just failed, as when the Engine is back. Says at its end whether it found anything new.
     sweep(rows) {
       latest = new Map(rows.map(v => [v.slug, v]))
       const open = elsewhere()
@@ -231,7 +244,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
       if (round) return
       return round = new Promise(end => {
         const done = new Set()
-        let again = 1, running = 0, broke = false, wait
+        let again = 1, running = 0, broke = false, found = false, wait
         const next = () => {
           const due = elsewhere().filter(v => !done.has(v.slug) && !as(others, v) && !as(fresh, v)).sort((a, b) => (turns.get(a.slug) ?? 0) - (turns.get(b.slug) ?? 0))
           return due.find(v => !as(failed, v)) ?? (again-- > 0 ? due[0] : undefined)
@@ -242,7 +255,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
           try {
             const all = await read(v.slug)
             if (stopped) { stopped = false; again = Infinity }
-            fresh.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all })
+            fresh.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all }); found = true
           } catch {
             broke ||= !as(failed, v)
             fresh.set(v.slug, { slug: v.slug, through: v.through, broke: true })
@@ -256,13 +269,13 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
           clearTimeout(wait)
           stopped ||= broke
           tell()
-          end()
+          end(found || broke)
         }
         // What is found together is shown together: when the round ends, or sooner when it takes long.
         const partly = () => { tell(); wait = setTimeout(partly, LATER); wait.unref() }
         wait = setTimeout(partly, TOGETHER); wait.unref()
         fill()
-      }).then(() => { round = undefined })
+      }).then(news => { round = undefined; return news })
     },
     // The owner's press, on one shown as not sent.
     async send(key, sender) {
@@ -274,7 +287,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     // Taken back: First mate isn't given it, and it isn't offered again.
     leave: key => standing(now()).some(r => r.key === key && ['no', 'lost', 'not-sent'].includes(r.how)) && talk.leave(key),
     // The owner has read that the records are missing.
-    seenGone: () => !!talk?.forgot(false),
+    seenGone: async () => !!await talk?.forgot(false),
     connect(conversation) {
       talk = conversation
       if (blank && talk.blank?.()) talk.forgot(true)

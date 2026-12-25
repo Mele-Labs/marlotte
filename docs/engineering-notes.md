@@ -87,10 +87,22 @@ The Engine is still told how far First mate has read, and only what is true: the
 - A message the owner removed goes to First mate with the next message sent there, unless a later one had already gone in the same conversation.
 - Right after **New conversation**, before anything is said in it, everything said since a message First mate never read goes again, though First mate had it.
 - The file is left as it was. The newer build finds it again, and says it can't tell of any message the older one may have sent.
+- A command the owner ran from a message shows as a message of their own, as it is stored, with its output. It goes to First mate as the owner's words.
+- A command that was still running, or that ended while the Engine was away, shows without its output there.
 
-What someone going back to one is told: "The older version may send messages you removed, and may send some again that First mate already had, together with your next one."
+What someone going back to one is told: "The older version may send messages you removed, and may send some again that First mate already had, together with your next one. Commands you ran show as messages you wrote, and First mate reads them that way."
 
 A build that finds the file damaged, or from a newer build, renames it to `<role>-messages.own.unread-<time>.json`, says so once, and says it can't tell of each message the file would have settled.
+
+### A conversation's files are written without stopping the app
+
+| Field | Record |
+|---|---|
+| Applies to | `writer` in `desktop/private-files.cjs`, and what is kept with it: `desktop/own-messages.cjs`, `desktop/own-session.cjs` and the message box |
+| Observed | Measured in the test "each session's tools answer as its own role". Each save waited for the disk twice on the main thread, 20 to 36 ms each on a busy Mac, and up to seven came together at the end of a turn |
+| Interpretation | A save no longer holds up the app, so everything that must not come before one waits for it by name. `change` is for what has happened: it shows at once and is on disk soon after. `ask` is for what isn't so until it is on disk: a press, Remove, Undo, and a message given to Claude Code. Changes that come together are one write. A crew member's two files share one queue, the messages first, and quitting waits for it. One exception: the owner's answer to a question or a permission still goes to Claude Code when it can't be written, as on a full disk. The conversation says it isn't saved, and if Marlotte then stops, Ask again doesn't carry that answer |
+| Revision and environment | The change that added `writer`, 24 Dec 2026, macOS 27, with a stand-in for Claude Code |
+| Recheck when | Something new must be on disk before it is shown or sent. Pasted pictures, unsent answers in a Voyage and `own-project.json` are still written on the main thread |
 
 ### Showing what a crew member may do needs a new Engine read
 
@@ -131,6 +143,29 @@ A build that finds the file damaged, or from a newer build, renames it to `<role
 
 To close a row, record the replacement revision, exact check and independent result from a clean environment without the old roots. Reproducing a historical observation and qualifying a successor are different tasks. Never relocate an active dependency to simulate its absence.
 
+Left over since the messaging-only build was retired (`2ee63216`, 24 Dec 2026), to remove in one later change: the Rust feature `messaging-dialogue` with `scripts/check-dialogue-addon`, the message-inbox screens (`messagingOnly` in `workspace/`), the `operator-test` mode of `desktop/package.mjs`, and the 18 tests in `crates/marlotte-engine/src/registry/threads/guarded_post/composer/socket.rs` and `crates/marlotte-engine/src/registry/threads/guarded_post/composer/socket/engineer.rs`. Those need `--cfg crew_rehearsal`, which nothing sets any more, so they never run.
+
+The same change is to retire the offline Voyage pilot of 16 December 2026 ([its guide](crew/offline-work.md)). Since its four checks went, no end-to-end check covers it: handing a step to the other worker and back, a worker from an old generation, evidence manifests and foreign tickets.
+
+It also retires ten test files from the trials before today's app. No command runs them, and `scripts/check-walks` prints them until then. Read on 24 Dec 2026 and matched to today's tests by name; none of the ten was run.
+
+| File in `desktop/tests` | What it asserts | Covered today by |
+|---|---|---|
+| `build-port.cjs` | A decision is recorded once, though the app quit before sending or the answer was lost. A wrong Engine program or a missing store opens nothing | `sitting.cjs`, `own-engine.cjs`, `packaged-startup.cjs`, `crew.cjs` |
+| `reconnect.cjs` | Messages survive a restart and are never sent twice. A full or damaged record stops it safely | `own-session.cjs`, `own-session-disk.cjs`, `conversation.cjs`; a full disk in `sitting.cjs` and `landing.cjs` |
+| `voyage.cjs` | Approve, two workers, results checked by their hash | Partly: `planning.cjs`, `handing.cjs`, `approval-engine.cjs`, `result-media.cjs` |
+| `voyage-recovery.cjs` | Closed right after a grant, it goes on once. With the Engine lost during a step, nothing starts twice | Partly: `handover.cjs`, with a stand-in for the Engine |
+| `assignment.cjs` | Give a job, stop it with its files kept, see the changed file and its preview | Partly: `handing.cjs`, `pilot-review.cjs`, `landing-walk.cjs` |
+| `operator.cjs` | The read-only view of an offline run, with formatted results that can't run anything | `journal.cjs`, `rich.cjs`, `media.cjs`, `markdown.cjs` |
+| `journey.cjs` | The old Voyage page: steps, results and a preview that expires | `planning.cjs`, `conversation.cjs`, `result-media.cjs`, `workspace/tools/voyage-press.cjs`. Today's app has no expiring preview |
+| `build.cjs` | The old Build Marlotte page: approve, a returned report and its files | `planning.cjs`, `sitting.cjs`, `result-media.cjs` |
+| `launch.cjs` | The first message box: drafts, sending, Stop, themes and text sizes | `own-session.cjs`, `conversation.cjs`, `crew-preload.cjs`, `workspace/tools/composer-press.cjs` and `settings-press.cjs` there |
+| `attended.cjs` | A Codex conversation through the old connector | Nothing. Today's app has no Codex conversation yet, and these assertions belong to the work that brings one |
+
+Gaps to close with a test in today's app before they go: the Engine or the app killed while a step is given out, in the real app with a real Engine; the crew's files still there after Stop; a step handed to another crew member and back; and a worker from an older run. Evidence manifests and foreign tickets belong to the pilot alone.
+
+These stay, as today's checks use them: the pinned Electron, asar and fuses inputs (`STOCK_ZIP` and `PACK_TOOLS`), which `scripts/check-blocks-packaged` packages with; the example `workspace_interaction`, as long as `scripts/d3-c2/qualify.py` builds it; and the example `build_marlotte`, as long as [headless.md](headless.md) does.
+
 ### Read-only access to the Engine: asked for versus enforced
 
 | Field | Record |
@@ -155,6 +190,27 @@ To close a row, record the replacement revision, exact check and independent res
 
 What went where. Borrowed caller identity: [the crew's Voyage record](crew/voyage-record.md#who-you-are), and enforcement under [read-only access](#read-only-access-to-the-engine-asked-for-versus-enforced). Engine discovery: [find the crew's Engine](crew/voyage-record.md#find-the-crews-engine), and the `discovery` step of the Voyage `first-mate-handoff`. Missing assignment owners and incomplete context (Missions, a finished Voyage, an unpushed branch): its `ownership` and `context` steps, and checks in the Voyage `ship-inspector`. Token use: its `tokens` step, after `context`. The verdict is recorded in the Voyage `shared-voyage-record`. Owner handbacks report a test's consequential findings even when it completed ([brief the owner](crew/first-mate.md#brief-the-owner)).
 
+### Saving a session's record stops the desktop's main thread
+
+| Field | Record |
+|---|---|
+| Applies to | `save` and `put` in `desktop/own-session.cjs`, through `writeJson` in `desktop/private-files.cjs`. Each writes a whole file, with fsync, rename and fsync of the folder, and waits for the disk on the main thread |
+| Observed | Seen at runtime in the Node process of `desktop/tests/own-session.cjs`, not in the packaged app. Two sessions took one short turn each, with one tool call, and every synchronous call was timed over 14 runs. The longest stop in a run was 81 to 486 ms, with little CPU used, and the saves were nearly all of it. In the last six runs, 23 saves of the record took 0.46 to 0.84 s together, about 60% of it in the two fsyncs. Up to seven came back to back, where replies were recorded and turns ended. Sending wrote the drafts twice and the record once |
+| Interpretation | Inferred. The same code runs in Electron's main process, so on a busy disk the window can stop answering for as long. Sessions don't wait for each other's tools: with one session's tool held, the other's answered |
+| Revision and environment | main `54a91f75`, macOS 27.0, a Mac with a load of 14 to 24 |
+| Recheck when | The saves stop waiting on the main thread. Open until then |
+
+### Two crew sessions starting at once in a new repository
+
+| Field | Record |
+|---|---|
+| Applies to | Two Claude Code sessions started together, each making its own worktree of the same repository |
+| Observed | Seen at runtime with Apple git 2.54: two `git worktree add` at the same moment, 400 pairs each way. In brand new repositories 1 pair failed (`failed to read .git/worktrees/…/commondir`). In one repository that already had worktrees none did, there or in a later run of 1,200 pairs. In the desktop's own test, where a stand-in for Claude Code runs that command, 3 of 81 runs failed the same way: the session didn't start, and the owner's message was kept and marked not sent |
+| Not seen | Which git command the real Claude Code runs to make a worktree, and whether it tries again when that fails. No session of it was started for this |
+| Interpretation | Inferred. The first worktrees of a repository are the ones at risk. Nothing is lost when it happens |
+| Decision | Crew sessions aren't started one after another in this version. That would slow every start to avoid a rare failure that keeps his words |
+| Recheck when | It is seen once with the real Claude Code |
+
 ### Results and the owner's name: what is left to do
 
 Read in the source on 23 Dec 2026. The app says the owner did something only when it holds the press ([acceptance.cjs](../desktop/acceptance.cjs), `people`). In this order:
@@ -162,6 +218,68 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 1. **Home learns of finished work in other Voyages by reading their journals.** `rulings.listed` gives Home the results that wait there. After each poll the app reads every open Voyage whose journal changed, three at a time, the one read longest ago first. A Voyage behind its list row is marked `unread` until it is read. Home names one that couldn't be read, and says so when a read takes more than five seconds. A journal too long to read whole is tried again only when it changes. A Voyage on hold isn't read, so a result in it is said once the Voyage goes on.
 2. **A send-back recorded under the owner's name with no press still takes Accept away.** It no longer says who did it.
 3. **Pages and reports go by the owner's name.** "Also written by you", "You saved another version" and "Resolved by you" are shown for any program that saves or resolves as `person:owner`. No press is kept for either.
+
+### What a row can't tell about accepted work that went in
+
+| Field | Record |
+|---|---|
+| Applies to | `inside`, `takenOut` and `standing` in `desktop/landing.cjs` |
+| Observed | Run by the delivery review in throwaway projects. Reverting the one commit inside a "Work reported" merge reads "in the project, its files have changed since", as Git records those reverts under another name. When Git has cleaned up a commit that the owner squashed away, the question about it is gone after a restart and the row says nothing |
+| Interpretation | Known and rare. Nothing is lost or merged twice. A row claims "taken out" only while Git shows it: the branch is set back to before the work, or a commit says it reverts it and the files were never back since. It is worked out anew at each look. Where only the merge of other work that brought this along was reverted, the owner is asked. A step accepted after a revert goes in without the reverted files, or clashes where it changes them. First mate is told of the revert either way; the owner isn't told that the step was built on work now gone. Past 2,000 commits or 100 comparisons it claims nothing |
+| Revision and environment | `8cf0971b` and `94c132bd`, macOS 27.0, Git 2.54.0 |
+| Recheck when | Either is met in use |
+
+### After a squash, the next step merges against history that has lost the earlier work
+
+| Field | Record |
+|---|---|
+| Applies to | `enter`, `also` and `inside` in `desktop/landing.cjs` |
+| Observed | Tested in throwaway projects. Once the owner has squashed our merge and said the work is there, the next step is merged as Git does it. Where that step changed lines of the earlier work, it clashes, and First mate settles it once. Where the owner took the earlier work back out, it comes in again, and the row of the next step says so |
+| Interpretation | An ordinary merge can't lose accepted work on a wrong word. Bringing in only the later part did: it put a commit in the history without its files, and kept a settled clash out for good. A file that clashed isn't named as brought back, as the owner accepted how it was settled. A branch reset and committed to while the app was closed isn't seen as taken out |
+| Revision and environment | The change that added this note, macOS 27.0, Git 2.54.0 |
+| Recheck when | A clash after a squash is met often in use |
+
+### Kept work that claimed what its files didn't have
+
+| Field | Record |
+|---|---|
+| Applies to | `follow`, `goesOn`, `few`, `truly`, `lost`, `undone` and `leftOut` in `desktop/work.cjs`, `shares` in `desktop/work-share.cjs`, `dropped` in `desktop/work-git.cjs`, `aside` in `desktop/work-aside.cjs`, `make` in `desktop/merge.cjs`, `inside` and `gone` in `desktop/landing.cjs` |
+| Observed | Seen in the packaged app with a real crew, and repeated in clones. Kept work always followed the last commit kept for the copy, also where the crew had begun a new branch from the project. Git then took the earlier step's work for removed: once both were in, that step's work was gone and Git called it merged. `desktop/tests/kept-work.cjs` holds what is made now, records made that way before, work already lost, and pairs of steps made at random (`SEEDS=250` for more of them), and `desktop/tests/left-out.cjs` what Git leaves out of a clean merge, and `desktop/tests/set-aside.cjs` what it leaves out of work set aside before one |
+| Interpretation | Kept work follows only what the copy still has. A commit made wrongly before is never merged itself: the same files go in as a commit that claims only what they have, always the same one, so nothing is written down. Work an earlier merge lost goes to First mate as a clash. One shared line is no proof: two steps that added to the same place shared one, and the first was lost. So a result is followed only when the copy's history has it, or its files have every line it wrote, in place, and none it took out. Anything less is named, and the later step waits for the earlier one. The worst that comes of that is a clash. What a step took out of work that was never committed, or whose commits were written anew, isn't in its history, so its message names it, and First mate is told once that work comes in with the earlier step. That is told by the branch the copy was on. Work that was moved and edited is known by half of its lines. A step done over is the exception: its result takes the place of its own earlier ones, so it follows them however little is left, is compared with them, and names them in its message (`Instead of`). What lies under those, or was done on top by another step, still needs proof. It follows them only where the copy has the project's work they were made on: from an older place, the owner's commits would count as taken out. The index Git goes on from is copied with a time no newer than its own, or an edit to the same length in that second is left out. Two crew members on branches of their own wrote the same two lines in one file, and the second, accepted, waited for the first for nothing. So a result waits only for a real share of one file: half of what the earlier step wrote there, or five of its lines together in the same order. Lines that both wrote anew, each in its own way, are nobody's. Many files with a few lines each, or lines apart, add up to a real share as well, so ten lines over the whole result wait too, and the lines both took out count. A piece of five lines or more in another file is named, and counts to the ten, but holds nothing by itself: many files begin alike. What the project already had doesn't count. Below that the step's page and First mate's message name the earlier step, in whatever Voyage it is and also once it was done over, and nothing waits. The same judgment is made of what was kept before, from its files. Git can also lose work in a merge it calls clean: one side writes a file anew and has the old one under another name, the other side moves the file to that name, and only the old one is left. It depends on which side comes first. So after a clean merge, a file that one side changed and that is gone counts as a clash, unless what was changed is where the other side moved it. What Git merged is never changed. The merge into the project asks the same of the tree it is about to commit, and accepted work is looked for in every merge since, whoever made it. The crew's own merge, rebase or cherry-pick can lose the owner's change or the crew's own the same way, and the result then looks as if it were meant. So `undid` in `desktop/work.cjs` makes those again as a result is kept, also ones squashed since, by the copy's own record of where it was, and writes the files in its message. They are said on the result, First mate is told, and it isn't put in. Work that was never committed goes the same way: set aside with `git stash` or `--autostash` and put back after a merge, it lost a file without a word in 7 of 12 cases tried, and `--autostash` leaves no mark in the copy's record. The commit it was kept in stays in the project's objects until Git clears them, so `desktop/work-aside.cjs` looks through all of them whenever the copy merged something, which took under half a second in this repository. The owner's change lost that way holds the result back as any other. The crew's own is said as a fact, with the commit to read it from, as someone may have dropped it on purpose. Where the copy's record of where it was doesn't reach back, the result says that its merges couldn't be checked. An edit that never came back to a file that is still there isn't seen, nor is a file that Git didn't know, set aside with `-u` |
+| Revision and environment | The change that added this note, macOS 27.0, Git 2.54.0 |
+| Recheck when | A step waits for one it has nothing of, or First mate is told of work taken out that was only left behind |
+
+### Unaccepted work that can still come in with a later step
+
+| Field | Record |
+|---|---|
+| Applies to | `follow`, `under` and `shared` in `desktop/work.cjs` |
+| Observed | Run by the delivery review in throwaway projects. A later step is held when it carries an earlier result's kept commit or its last crew commit. In the same copy it is also held when the files have a file of the earlier result, or a real share of its lines, however its branch was rewritten. It isn't when the earlier work was squashed or picked into another copy, when only the first of several commits came along to another copy, or when the earlier step is on hold or was reported with no files kept |
+| Interpretation | Git's history doesn't show these, so nothing is guessed. Where a file is line for line the same as in an earlier result that isn't accepted, the later result says so before the owner accepts it. That leaves out pictures, and results too long to show whole |
+| Revision and environment | `d4bad17b`, macOS 27.0, Git 2.54.0 |
+| Recheck when | One is met in use |
+
+### Git settings that name a program, open until hosted crew can start
+
+| Field | Record |
+|---|---|
+| Applies to | `keep` and `together` in `desktop/work.cjs`, and the merge in `desktop/merge.cjs` |
+| Observed | Run in a throwaway project. A crew member's copy shares the project's own Git config, which can name a clean filter (`filter.*.clean`) or a merge driver (`merge.*.driver`). With both planted, `keep` started the program as a result was reported, before anyone accepted it. The app's merge started a planted merge driver, and so did `git merge-tree`, which `mergeTree` in `desktop/work.cjs` now runs with Git's own in its place. All of it is outside the crew's sandbox |
+| Interpretation | From the security review. Today it gives no new access: whoever can plant one already runs commands as the owner's user. With hosted crew the app runs outside the guard that keeps the key from a session, so a planted program could read the key |
+| Condition | Closed before `providerBlocked` in `desktop/crew-runtime.cjs` is lifted. Note the project's filter and merge settings when a crew copy is made, where crew can't write, with included files followed. If they changed by the time work is reported or merged, run nothing, show the owner what would run and let them decide. Settings in the owner's global config count as theirs. Filters stay on, as Git LFS needs them |
+| Revision and environment | `f5ecb652`, macOS 27.0, Git 2.54.0 |
+| Recheck when | The test marked to do in `desktop/tests/landing-since.cjs` passes |
+
+### One quiz answer lays the page out several times
+
+| Field | Record |
+|---|---|
+| Applies to | `steady` in `workspace/browser/own-session.ts`, `settles.ts`, `beneathPlan` and `render` in `workspace/browser/development.ts`, and the tabs and side panel |
+| Observed | Timed in the built app, in a hidden window with a stand-in First mate, 30 Voyages, 356 lines and about 770 entries, at load 3.1. Next is ready after 1.0 s, against 0.62 s at 10 Voyages, of which 0.6 s is the pause every question has. The window is busy for about 0.85 s of it, though the page is given one line. A profile shows most of that where the page is measured, in turn by the conversation, the Voyage beside it, the tabs and the buttons that settle |
+| Interpretation | Each measures after another has changed something, so the browser lays the long page out again each time. Before the page was given only what changed, the same press took 10.5 s |
+| Condition | Left for a change of its own: measure everything first, then change |
+| Revision and environment | `3e2c91a3b`, timed with a script kept on the branch named quiz-speed, macOS 27.0 |
+| Recheck when | A Ship has more than about 20 Voyages in one conversation |
 
 ## Findings documented elsewhere
 

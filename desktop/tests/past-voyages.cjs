@@ -307,6 +307,11 @@ test('a web reference loses its query and says it is not exact', () => {
   assert.equal(refs.some(r => 'href' in r || 'link' in r), false)
 })
 
+test('the Mission’s name an entry carries is no reference of it', () => {
+  const plain = detail('v1', read(past())), all = past(); all[0].refs = [{ kind: 'url', id: 'marlotte:mission-name/Our%20Work' }]
+  assert.deepEqual(detail('v1', read(all)), plain)
+})
+
 test('ordinary text, commits, hashes and paths in a repository are left alone', () => {
   const s = 'Token use fell; see desktop/tests/a.cjs, https://example.test/home/page and key ideas on the basic plan at ' + SHA
   const all = past(); all[7].body.outcome = s
@@ -370,8 +375,9 @@ test('the answers given are not changed, and the module can reach nothing', () =
   const freeze = v => { if (v && typeof v === 'object') { Object.values(v).forEach(freeze); Object.freeze(v) } return v }
   detail('v1', freeze(read(past())))
   const source = fs.readFileSync(join(__dirname, '../past-voyages.cjs'), 'utf8')
-  // Its one module is text alone too.
-  const uses = "require('./decision-text.cjs')", text = fs.readFileSync(require.resolve('../decision-text.cjs'), 'utf8')
-  assert.equal(source.split(uses).length, 2)
-  for (const s of [source.replace(uses, ''), text]) assert.doesNotMatch(s, /require\(|import\(|process\.|fetch|eval|Function\(/)
+  // Its modules, and theirs, are text alone too.
+  const uses = { '../past-voyages.cjs': ['decision-text', 'plan-lines'], '../decision-text.cjs': [], '../plan-lines.cjs': ['plan-hold'], '../plan-hold.cjs': [] }
+  const bare = Object.entries(uses).map(([file, names]) => names.reduce((s, name) => { const use = `require('./${name}.cjs')`; assert.equal(s.split(use).length, 2); return s.replace(use, '') }, fs.readFileSync(require.resolve(file), 'utf8')))
+  assert.ok(source.length > bare[0].length)
+  for (const s of bare) assert.doesNotMatch(s, /require\(|import\(|process\.|fetch|eval|Function\(/)
 })

@@ -35,7 +35,7 @@ exports.takeDesktop = () => {
   globalThis.record.taken = (globalThis.record.taken ?? 0) + 1
   return {
     matches: (...scope) => { globalThis.record.scope = scope; return JSON.stringify(scope) === JSON.stringify(enrolled) },
-    checkDesktop: async () => process.env.FAKE_ENGINE !== 'down',
+    checkDesktop: async () => { if (process.env.FAKE_ENGINE === 'down') throw Error('down'); return true },
     pendingDecisions: async () => [],
     prepare: none, interrupted: none, reserveOpenings: none, firstMate: none, engineer: none, register: none, cancel: none,
   }
@@ -104,6 +104,7 @@ const electron = {
   app, BrowserWindow, protocol: { registerSchemesAsPrivileged() {} }, session: { fromPartition() { if (process.env.FAKE_START) throw Error(process.env.FAKE_START); return isolated } },
   ipcMain: { handle: key => record.handlers.push(key), on() {} },
   Menu: { setApplicationMenu(menu) { record.menus = menu }, buildFromTemplate: t => t.map(x => x.label ?? x.role) },
+  screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1512, height: 900 } }) },
   shell: { openPath: async () => '' },
   dialog: { showMessageBox: async (...args) => { record.notices.push(args.at(-1).message); record.detail = args.at(-1).detail; return { response: 0 } } },
 }
@@ -312,75 +313,10 @@ test('named development journal is read-only, sealed-location only and has no cr
   assert.deepEqual(result.windows[0].args,['--operator-view','--journal-view','--journal-only','--crew-status'])
   assert.ok(!result.handlers.includes('crew-act'))
   assert.equal(fs.existsSync(join(src,'crew-runtime.cjs')),false)
-  assert.equal(fs.existsSync(join(src,'dialogue-rehearsal.cjs')),false)
   refused(launch(src,resources,{UNPACKAGED:'1'}),/read-only/)
   refused(launch(src,join(root,'other')),/read-only/)
   const file=join(src,'package.json'),pkg=JSON.parse(fs.readFileSync(file))
   pkg.buildPlan.journal.state=home
   fs.writeFileSync(file,JSON.stringify(pkg))
   refused(launch(src,resources),/read-only/)
-})
-
-test('messaging bundle opens a pinned Engineer inbox without launch, binding or permission controls',()=>{
-  dir('native/pilot')
-  const base=dir('d21-pilot')
-  // The development startup gate requires a direct child of /private/tmp.
-  const tmp=fs.mkdtempSync('/private/tmp/d21-dialogue-')
-  try {
-    const journal=require('./fixtures/dialogue-records.cjs')(base,'review')
-    const addon=file('native/pilot/crew_bridge.node',`
-      const api=(${require('./fixture-addon.cjs').fixture.toString()})()
-      const id=type=>type+'_'+'0'.repeat(26)
-      const thread=id('th'),peer=id('cr'),binding=id('bd'),epoch=1,since='2026-12-22T11:00:00Z'
-      const reply=(op,result)=>JSON.stringify({ok:true,result,receipt:{op,id:id('rc'),v:1,
-        caller:{kind:'person',id:'owner',authenticated:true,via:'socket'},owner_channel:'file',outcome:'ok'}})
-      Object.assign(api.NativeCrew.prototype,{
-        matches:()=>true,
-        dialogueRecipient(name){
-          globalThis.record.recipient=name
-          if(process.env.VACANT)throw Error()
-          return JSON.stringify({peer,binding,epoch,since})
-        },
-        ownerDialogue(voyage,name,session,version){
-          if(voyage!=='review'||name!=='engineer'||session!==binding||version!==epoch)throw Error()
-          return new api.NativeDialogue()
-        }
-      })
-      api.NativeOwnerWatch=class {
-        close(){}
-        next(){if(this.ready)return new Promise(()=>{});this.ready=true;return 'connected'}
-      }
-      api.NativeDialogue=class {
-        roster(){return reply('crew.roles',{roles:[{ship:'demo',name:'engineer',role:{id:peer},holder:{binding,epoch}}]})}
-        open(){return reply('threads.open',{thread})}
-        list(){return reply('threads.list',{threads:[{thread,scope:{ship:'demo',voyage:'review'},participants:[{party:'owner'},{party:peer}]}]})}
-        read(){globalThis.record.history=true;return reply('threads.read',{thread,messages:[]})}
-        postToHolder(){throw Error('unexpected post')}
-        watch(){return new api.NativeOwnerWatch()}
-      }
-      api.takeDesktop=()=>Object.create(api.NativeCrew.prototype)
-      module.exports=api
-    `,0o500)
-    const done=spawnSync(process.execPath,['--import',hook,'desktop/package.mjs',tmp,'real','test','journal',
-      journal.cli,home,repo,'review','--messaging',ship,'engineer'],{cwd:repoRoot,encoding:'utf8',
-      env:{PATH:process.env.PATH,HOME:root,...bridged,CREW_BRIDGE:addon,CREW_BRIDGE_SHA256:sha(fs.readFileSync(addon))}})
-    assert.equal(done.status,0,done.stderr)
-    const resources=join(tmp,'real','Marlotte Development.app/Contents/Resources'),src=join(resources,'app.asar')
-    for(const file of ['crew-runtime','crew-host','crew-supervisor','dialogue-rehearsal','claude-connector'])
-      assert.equal(fs.existsSync(join(src,file+'.cjs')),false)
-    const result=launch(src,resources,{CREW_SHIP:'other',CREW_CLAUDE:claude})
-    opened(result)
-    assert.equal(result.recipient,'engineer')
-    assert.equal(result.history,true)
-    assert.ok(result.handlers.includes('crew-read') && result.handlers.includes('crew-act'))
-    assert.ok(!result.handlers.includes('sitting-act') && !result.windows[0].args.includes('--journal-only'))
-    refused(launch(src,resources,{VACANT:'1'}),/open this crew conversation/)
-    refused(launch(src,resources,{UNPACKAGED:'1'}))
-    const fileName=join(src,'package.json'),pkg=JSON.parse(fs.readFileSync(fileName))
-    pkg.buildPlan.journal.voyage='elsewhere'
-    fs.writeFileSync(fileName,JSON.stringify(pkg))
-    const tampered=launch(src,resources)
-    refused(tampered)
-    assert.equal(tampered.recipient,undefined)
-  } finally {fs.rmSync(tmp,{recursive:true,force:true})}
 })

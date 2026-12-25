@@ -49,7 +49,7 @@ const h = crew.open(cfg, { poll: 60000, keeps: true, userHome: env.HOME, supervi
   return s
 } })
 process.on('message', async ({ n, call, request }) => {
-  const said = call === 'view' ? h.view() : call === 'quit' ? await h.quit() : await h.act(request).catch(e => ({ threw: e.message }))
+  const said = call === 'lost' ? h.lost : call === 'view' ? h.view() : call === 'quit' ? await h.quit() : await h.act(request).catch(e => ({ threw: e.message }))
   if (request?.action === 'hold') die('held')
   process.send({ n, said })
 })
@@ -76,7 +76,7 @@ function setup(name) {
   const cfg = { cli: t.cli, cliHash: createHash('sha256').update(CLI).digest('hex'), home, claude: FAKE, path: `${dirname(process.execPath)}:/usr/bin:/bin`,
     hostDir: join(root, name, 'host'), worktrees: join(root, name, 'trees'), repo: t.repo, ship: SHIP }
   const env = { HOME: userHome, USER: 'x', LOGNAME: 'x', LANG: 'en_US.UTF-8', TMPDIR: t.tmp, PATH: '/nowhere' }
-  return { open: stop => app([cfg, env, t.mac, stop]),
+  return { open: stop => app([cfg, env, t.mac, stop]), file: join(cfg.hostDir, 'own-drafts-v1/drafts.json'),
     // How often Claude Code was given these words.
     heard: words => { try { return fs.readFileSync(join(userHome, '.claude/projects/p/00000000-0000-4000-8000-0000000000f1.jsonl'), 'utf8').split('\n').filter(l => l.includes(words)).length } catch { return 0 } },
     kept: () => { try { return JSON.parse(fs.readFileSync(join(cfg.hostDir, 'own-drafts-v1/drafts.json'), 'utf8')).engineer?.sent ?? [] } catch { return [] } } }
@@ -87,7 +87,7 @@ function app(args) {
   let n = 0
   child.on('message', ({ n, said }) => { waits.get(n)?.(said); waits.delete(n) })
   const ask = (call, request) => new Promise(done => { if (!child.connected) return done(undefined); waits.set(++n, done); child.send({ n, call, request }, () => {}) })
-  return { act: request => ask('act', { role: 'engineer', ...request }), ended, quit: () => ask('quit'), kill: () => { child.kill('SIGKILL'); return ended },
+  return { act: request => ask('act', { role: 'engineer', ...request }), ended, quit: () => ask('quit'), lost: () => ask('lost'), kill: () => { child.kill('SIGKILL'); return ended },
     role: async () => (await ask('view'))?.roles.find(r => r.name === 'engineer') }
 }
 async function until(fn, what) {
@@ -126,6 +126,42 @@ for (const stop of ['held', 'before', 'marked', 'written', 'answered', 'over']) 
     await until(async () => !s.kept().length && !(await b.role()).unsent, 'nothing left to send')
     assert.equal(s.heard(words), 1)
   } finally { await b.quit(); await b.kill() }
+})
+
+test('what a held one is written with is known to bring-wrote.cjs, and is the owner’s', async () => {
+  const s = setup('form'), a = s.open(), { since, unknown } = require('../bring-wrote.cjs')
+  await running(a)
+  await a.act({ action: 'send', text: 'scenario quiet' })
+  await idle(a)
+  for (const local of [false, true]) assert.equal((await a.act({ action: 'hold', text: words, local, generation: 'g1' })).ok, true)
+  await a.quit()
+  await a.kill()
+  assert.deepEqual(s.kept().map(p => p.local), [undefined, true])
+  const file = 'fixture.crew-hosts/marlotte/own-drafts-v1/drafts.json', at = { profile: 'Profile', crew: 'fixture.crew-hosts/marlotte' }, had = fs.readFileSync(s.file), { at: _, ...boxes } = JSON.parse(had)
+  assert.equal(unknown(file, had), false)
+  const now = sent => ({ [file]: Buffer.from(JSON.stringify({ at: 1, ...boxes, engineer: { ...boxes.engineer, sent } })) })
+  assert.deepEqual(since(now(s.kept()), { [file]: had }, at), [], 'written again with another time')
+  assert.equal(since(now(s.kept().map(({ local, ...p }) => p)), { [file]: had }, at).length, 1, 'whose it is for is compared')
+})
+
+test('a file of them that can’t be read is set aside, and the host says where it is, once', async () => {
+  const s = setup('damaged'), a = s.open()
+  await running(a)
+  await a.act({ action: 'send', text: 'scenario quiet' })
+  await idle(a)
+  await a.act({ action: 'hold', text: words })
+  await a.quit()
+  await a.kill()
+  fs.writeFileSync(s.file, '{')
+  const b = s.open(), put = await b.lost()
+  assert.match(put, /drafts-unread-\d+\.json$/)
+  assert.equal(fs.readFileSync(put, 'utf8'), '{')
+  await b.quit()
+  await b.kill()
+  const c = s.open()
+  assert.equal(await c.lost(), undefined)
+  await c.quit()
+  await c.kill()
 })
 
 test('a quit keeps it too, Take back removes it for good, and one for a session that is gone goes nowhere', async () => {
