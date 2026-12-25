@@ -1,6 +1,7 @@
 // What First mate's session reports, read apart from its conversation, so a Voyage's page, the sidebar and Home can
 // say it is at work with the conversation closed. The clock moves the words already drawn and draws nothing else.
 import { clock, QUIET, quietWords, workOn, working } from '../components/waits'
+import { released } from './released'
 import type { OwnItem, OwnPage, OwnPort } from '../components/own-session'
 
 export function watchWork(port: OwnPort, name: string, root: HTMLElement, changed: () => void) {
@@ -12,7 +13,7 @@ export function watchWork(port: OwnPort, name: string, root: HTMLElement, change
     try {
       do {
         again = false
-        const next = await port.page(name, page?.rev ?? 0), moved = next.rev !== page?.rev
+        const next = await port.page(name, page?.rev ?? 0).finally(released), moved = next.rev !== page?.rev
         page = next
         for (const i of next.items) items.set(i.id, i)
         const there = new Set(next.order)

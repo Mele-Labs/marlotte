@@ -50,15 +50,20 @@ export function nobodyNow(known: boolean, working: boolean, waits: number, accep
 }
 
 // Home shows this many Voyages of one Mission, and its page has them all. Those with the lowest `rank` come first, and
-// those alike stay in their order. One that waits on the owner is never left out.
+// those alike stay in their order.
 export const FEW = 3
-/** What waits on the owner or is worked on comes first on Home, as it stood when they opened it. The browser forgets the order
- * while Home is out of sight. `whole` is whether enough was read to keep it. One that came since is among the rest. */
-export type HomeOrder = { kept?: Map<string, number> }
+/** What waits on the owner or is worked on comes first on Home, as it stood when they opened it: the first list drawn is the
+ * order, and nothing they may be about to press moves under them. The browser forgets it while Home is out of sight. One that
+ * came since is last. */
+export type HomeOrder = { kept?: Map<string, { at: number; first: boolean }> }
 export const inSight = (order: HomeOrder, sees: boolean): HomeOrder => (sees || (order.kept = undefined), order)
-export function homeRank<T extends { slug: string }>(order: HomeOrder | undefined, all: readonly T[], now: (one: T) => number, whole: boolean): (some: readonly T[]) => number {
-  const ranks = order?.kept ?? new Map(all.map(x => [x.slug, now(x)]))
-  if (order && whole) order.kept = ranks
-  return some => Math.min(2, ...some.map(x => ranks.get(x.slug) ?? 2))
+/** `groups` are the Missions, and what is in none of them under ''. `now` is 0 for what waits, 1 for what is worked on. */
+export function homeOrder<T extends { slug: string }>(order: HomeOrder, groups: ReadonlyMap<string, T[]>, now: (one: T) => number, live: (one: T) => boolean) {
+  const by = (all: readonly T[], rank: (one: T) => number) => [...all].sort((a, b) => rank(a) - rank(b)), first = (all: readonly T[]) => Math.min(...all.map(now))
+  // A Mission whose Voyages are all there has them in their own order.
+  order.kept ??= new Map([...groups].sort(([, a], [, b]) => first(a) - first(b)).flatMap(([id, all]) => id && all.filter(live).length > FEW ? by(all, now) : all).map((x, at) => [x.slug, { at, first: !now(x) }]))
+  const kept = order.kept, at = (x: T) => kept.get(x.slug)?.at ?? kept.size
+  return { missions: [...groups].filter(([id]) => id).sort(([, a], [, b]) => Math.min(...a.map(at)) - Math.min(...b.map(at))),
+    // One that waited then is never left out. Of what began to wait since, Needs you has the name.
+    shown: (all: readonly T[], most: number) => by(all, at).filter((x, i) => i < most || kept.get(x.slug)?.first) }
 }
-export const firstOf = <T>(all: readonly T[], most: number, rank: (one: T) => number, always: (one: T) => boolean): T[] => most >= all.length ? [...all] : [...all].sort((a, b) => rank(a) - rank(b)).filter((x, i) => i < most || always(x))

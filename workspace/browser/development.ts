@@ -3410,7 +3410,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // After the pane's own handlers have had their say.
       main.addEventListener('input', () => { capture(); mirror(pane); void keep() })
       main.addEventListener('change', () => void keep())
-      void port.drafts.read().then(had => {
+      void port.drafts.read().finally(released).then(had => {
         for (const [id, words] of Object.entries(had.fields)) if (!drafts.has(id)) drafts.set(id, words)
         kept = JSON.stringify(had)
         read = true
@@ -3543,7 +3543,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   }
   const update = async () => {
     const ticket = ++revision
-    const s = await port.read().catch(() => null)
+    const s = await port.read().catch(() => null).finally(released)
     if (ticket !== revision) return
     if (state && s && s.head < state.head) return
     if (

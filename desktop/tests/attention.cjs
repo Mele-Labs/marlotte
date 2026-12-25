@@ -125,8 +125,8 @@ test('a Voyage only the owner can move on is always in the list, once, with one 
       if (shown) {
         // Its page has it on First mate's own card, and says neither that twice nor that nothing waits.
         const html = page.journalHTML(v)
-        assert.match(html, /data-voyage-waiting[\s\S]*1 needs you/); assert.match(html, /data-work-at="plan"/); assert.doesNotMatch(html, /finished without a plan|Nothing needs you/)
-        assert.deepEqual(page.waitingIn(v).map(w => [w.tab, w.focus]), [['overview', 'work-over']])
+        assert.match(html, /data-voyage-waiting[\s\S]*1 needs you/); assert.match(html, /data-work-at="plan"/); assert.deepEqual(page.waitingIn(v).map(w => [w.tab, w.focus]), [['overview', 'work-over']]); assert.doesNotMatch(html, /finished without a plan|Nothing needs you/)
+        const more = { ...v, decisions: [ask('d9')] }; attention.take({ known: true, on: true, at: 1, unchecked: [], voyages: [], gone: {}, settings: {}, mac: 'on', needs: [...list.needs, ...from(more).needs] }); assert.match(page.journalHTML(more), /2 need you[\s\S]*<ul data-needs="part">/, 'the list lacks that one, so the number over it stays')
       }
     } finally { attention.take(undefined) }
   }
@@ -441,7 +441,7 @@ test('a quiz is the first row of its Voyage’s Needs you, counted there, and th
     assert.match(html, new RegExp(`Needs you</span><span data-count>${n}<`)); assert.match(page.homeHTML(v), new RegExp(`Needs you</span><span data-count>${n}<`))
     assert.equal((html.match(/data-need="/g) ?? []).length, n); assert.doesNotMatch(html, /data-quiz-line/); return html }
   let v = of({ id: 'z', questions: [q(1), q(2)], answers: [null, null] }, brief(), { decisions: [ask('q1'), ask('q2'), ask('3')] })
-  let html = both(v)
+  let html = both(v); assert.match(html, /<ul data-needs>/, 'the list has all the head counts, so the number over it hides')
   assert.match(html, /<li data-need="quiz" data-need-card>[\s\S]*First mate has 2 questions[\s\S]*Which harbor 1\?[\s\S]*data-open-waiting="quiz"[\s\S]*data-need="3"/); assert.equal((html.match(/data-open-waiting="quiz"/g) ?? []).length, 1)
   // Its own row says it, so Now doesn't. A Plan he put on the page has no row of its own, and still does.
   const now = html.match(/<section data-now[\s\S]*?<\/section>/)[0]; assert.doesNotMatch(now, /First mate has questions/); assert.match(html.replace(now, ''), /First mate has questions for you before it plans\./); assert.match(html, /id="open-quiz"[^>]*>Answer<\/button>/); assert.match(both(of({ id: 'z', questions: [q(1), q(2)], answers: [0, 0].map(() => ({ pick: 0, state: 'recorded' })), unsent: 'no', told: 'no' }, brief({ left: 0, unsent: 'no' }))), /id="open-quiz"[^>]*>Open<\/button>/, 'nothing left to answer, so it doesn’t say so')

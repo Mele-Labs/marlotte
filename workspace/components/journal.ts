@@ -1,5 +1,5 @@
 import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
-import { asRead, doing, doingText, FEW, firstOf, type HomeOrder, homeRank, nobodyNow, ours, UNPLANNED, type Doing, type Holder as Hand } from './at-work'
+import { asRead, doing, doingText, FEW, type HomeOrder, homeOrder, nobodyNow, ours, UNPLANNED, type Doing, type Holder as Hand } from './at-work'
 import { faceRow } from './face-row'; import { fold } from './fold'; import { doneCard, mateCard, nextStep, stepCard, type Known } from './now-card'
 import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, ownWord, restHTML, stillOwners, together, type Ask, type Hand as StepHand } from './hand'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
@@ -2485,17 +2485,17 @@ function workHTML(v: Ready, actionable: boolean, start: string, order?: HomeOrde
   for (const r of list) { const id = memberOf(r) ?? ''; groups.set(id, [...groups.get(id) ?? [], r]) }
   const open = (r: Listed) => r.status === 'open' || r.status === 'held'
   const row = (r: Listed) => voyageCard(v, r, actionable, r.slug === v.voyage.slug ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`, true)
-  const waits = (r: Listed) => { const s = voyageStands(v, r, actionable); return s.waits || s.calls || attention.count(r.slug) > 0 }, rank = homeRank(order, list, r => waits(r) ? 0 : lightOf(r, v) || v.planning?.includes(r.slug) ? 1 : 2, freshRead(v) && !v.checking && (!attention.now() || attention.current()))
+  const waits = (r: Listed) => { const s = voyageStands(v, r, actionable); return s.waits || s.calls || attention.count(r.slug) > 0 }, { missions, shown: few } = homeOrder(v.voyages && order || {}, groups, r => waits(r) ? 0 : lightOf(r, v) || v.planning?.includes(r.slug) ? 1 : 2, open)
   const group = (id: string, all: Listed[]) => {
-    const live = all.filter(open), done = all.length - live.length, of = live.length ? live : all, few = firstOf(of, id ? FEW : of.length, r => rank([r]), r => !rank([r]) || waits(r)), rest = of.length - few.length
-    const rows = `<ul>${few.map(row).join('')}</ul>${rest > 0 ? `<button type="button" data-home-more data-mission="${e(id)}">${rest} more in ${e(agree(all, 'missionTitle') || missionName(id))}${icon('chev')}</button>` : ''}`
-    if (!id) return (groups.size > 1 ? '<h3>In no Mission</h3>' : '') + rows
+    const live = all.filter(open), done = all.length - live.length, of = live.length ? live : all, rows = few(of, id ? FEW : of.length), rest = of.length - rows.length
+    const list = `<ul>${rows.map(row).join('')}</ul>${rest > 0 ? `<button type="button" data-home-more data-mission="${e(id)}">${rest} more in ${e(agree(all, 'missionTitle') || missionName(id))}${icon('chev')}</button>` : ''}`
+    if (!id) return (groups.size > 1 ? '<h3>In no Mission</h3>' : '') + list
     const goal = agree(all, 'missionGoal')
     return `<div data-home-mission><h3><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span>${e(agree(all, 'missionTitle') || missionName(id))}</span>${live.length && done ? `<small>${done} finished</small>` : ''}</button></h3>
-      ${goal ? `<p data-home-goal>${worded(goal)}</p>` : ''}</div>${rows}`
+      ${goal ? `<p data-home-goal>${worded(goal)}</p>` : ''}</div>${list}`
   }
   // Finished work in no Mission is in Past Voyages; it stands here only when nothing is under way.
-  const missions = [...groups].filter(([id]) => id).sort(([, a], [, b]) => rank(a) - rank(b)), loose = groups.get(''), live = list.some(open)
+  const loose = groups.get(''), live = list.some(open)
   return `<section data-home-work aria-labelledby="home-work"><div data-home-head><h2 id="home-work">${missions.length ? 'Missions' : 'Voyages'}</h2>${start}</div>
     ${missions.map(([id, all]) => group(id, all)).join('')}${loose && (!live || loose.some(open)) ? group('', loose) : ''}</section>`
 }

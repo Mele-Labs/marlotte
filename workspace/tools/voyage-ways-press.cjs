@@ -7,6 +7,25 @@
 const { pw, EXE, X, NEW, COOL, HERE, quiz, steps, start, text, lit, blends, check, results } = require('./voyage-press.cjs')
 const drawing = name => new RegExp(`^  ${name}: '(.*)',$`, 'm').exec(require('node:fs').readFileSync(require('node:path').join(__dirname, '../design/ui.ts'), 'utf8'))[1]
 
+// Home holds still while it is looked at: held on a Mission, then First mate begins on a Voyage of another.
+async function held(browser) {
+  const s = await start(browser), { page } = s, at = 'held on Home: ', of = (v, scope) => Object.assign(v, { scope: 'mission:' + scope })
+  try {
+    await s.show(); await s.list([of(s.here, 'sea'), of(s.third, 'tide'), of(s.there, 'wind')]); await s.go('home'); await page.waitForTimeout(500)
+    const order = () => page.locator('[data-home-work] [id^=home-mission-]').evaluateAll(all => all.map(x => x.id.slice(13)).join(' ')), was = await order(), tide = page.locator('#home-mission-tide'), box = await tide.boundingBox()
+    await tide.evaluate(x => { window.__held = x }); await page.mouse.move(box.x + 20, box.y + box.height / 2); await page.mouse.down(); const down = await tide.boundingBox(), words = () => page.locator('[data-home-work], nav [role=tree]').allInnerTexts().then(x => x.join()), said = await words()
+    s.add({ kind: 'you', text: 'Plan it', about: { kind: 'Voyage', id: NEW, name: COOL } }); await s.mate('working'); await s.show(); await page.waitForTimeout(500)
+    check(at + 'nothing is drawn again under the press', await order() === was && await words() === said && await page.evaluate(() => window.__held.isConnected) && (await tide.boundingBox()).y === down.y, [was, await order(), said, await words()])
+    await page.mouse.up(); await page.waitForTimeout(500)
+    check(at + 'and it lands on what was pressed', await page.locator('[data-journal=mission]').isVisible() && await page.locator('[data-journal=mission]').innerText().then(x => /Light the harbour/.test(x)), await page.locator('main').innerText())
+    await s.go('home'); await page.waitForTimeout(500)
+    check(at + 'opened again, the Mission First mate is on comes first', await order() === 'wind sea tide', await order())
+    await s.mate('idle'); await s.show(); await page.waitForTimeout(300)
+    check(at + 'and it stays first while Home is open', await order() === 'wind sea tide', await order())
+    check(at + 'nothing failed', !s.errors.length, s.errors)
+  } finally { await s.close() }
+}
+
 // The wait itself: left and come back to, cut off, answered on the page, and the plan it ends in.
 async function waiting(scene, at, one) {
   await scene('left and come back to', async ({ s, page, fresh, create, side, here }) => {
@@ -214,6 +233,7 @@ async function counted(scene, at) {
       await waiting(scene, at, one)
       await counted(scene, at)
     }
+    await held(browser)
   } finally { await browser.close() }
   require('./ending.cjs').ended(results.length, results.filter(ok => !ok).length)
 })()

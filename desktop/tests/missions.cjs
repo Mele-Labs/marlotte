@@ -154,9 +154,9 @@ test('Home shows three Voyages of a Mission, those that wait or are worked on fi
   const html = homeHTML(ready(list.map(x => x.slug === 'f' ? { ...x, started: true, waiting: 1 } : x.slug === 'e' ? { ...x, started: true } : x), 'a'))
   assert.equal(names(html), 'fea'); assert.equal(shown(html), 3)
   assert.match(html, /<button type="button" data-home-more data-mission="sea">3 more in Sea<svg/)
-  // Every one that waits is there, however many, and one that comes to wait while Home is open is added under the rest.
+  // Every one that waits is there, however many. One that begins to wait while Home is open moves nothing.
   const five = homeHTML(ready(list.map(x => x.slug === 'b' ? x : { ...x, started: true, waiting: 1 }), 'b')); assert.equal(names(five), 'acdef'); assert.match(five, />1 more in Sea</)
-  const kept = {}, at = all => names(homeHTML(ready(all, 'a'), undefined, true, false, '', [], kept)); assert.equal(at(list), 'abc'); assert.equal(at(list.map(x => x.slug === 'e' ? { ...x, started: true, waiting: 1 } : x)), 'abce')
+  const kept = {}, at = all => names(homeHTML(ready(all, 'a'), undefined, true, false, '', [], kept)); assert.equal(at(list), 'abc'); assert.equal(at(list.map(x => x.slug === 'e' ? { ...x, started: true, waiting: 1 } : x)), 'abc'); kept.kept = undefined; assert.equal(at(list.map(x => x.slug === 'e' ? { ...x, started: true, waiting: 1 } : x)), 'eab')
   // Three are all there, in their own order, and so is every one that is in no Mission.
   for (const all of [list.slice(0, 3), list.map(x => ({ ...x, scope: 'ship' }))]) { const h = homeHTML(ready(all, 'a')); assert.equal(names(h), all.map(x => x.slug).join('')); assert.doesNotMatch(h, /data-home-more/) }
 })
@@ -164,9 +164,13 @@ test('Home shows three Voyages of a Mission, those that wait or are worked on fi
 test('Home puts a Mission where something waits or runs first, and keeps that order while it is looked at', () => {
   const list = ['a', 'b', 'c', 'd'].map(x => v(x, 'mission:' + { a: 'sea', b: 'sea', c: 'tide', d: 'wind' }[x])), run = (...on) => list.map(x => on.includes(x.slug) ? { ...x, started: true } : x)
   const order = html => [...html.matchAll(/id="home-mission-(\w+)"/g)].map(m => m[1]).join(' '), kept = {}, home = (all, more = {}) => order(homeHTML(ready(all, 'a', more), undefined, true, false, '', [], kept))
-  assert.equal(home(run('c'), { checking: true }), 'tide sea wind'); assert.equal(kept.kept, undefined, 'not kept before everything is read')
-  assert.equal(home(run('d')), 'wind sea tide')
-  assert.equal(home(run('c')), 'wind sea tide', 'it stays while Home is open')
+  // The first list drawn is the order, however much of it was read by then.
+  for (const more of [{ checking: true }, { omitted: 4 }, { partial: true }, {}]) {
+    kept.kept = undefined
+    assert.equal(home(run('d'), more), 'wind sea tide')
+    for (const then of [{ checking: true }, { omitted: 4 }, {}]) assert.equal(home(run('c'), then), 'wind sea tide', 'it stays while Home is open')
+    assert.equal(home([...run('c')].reverse()), 'wind sea tide', 'also when they are listed another way')
+  }
   assert.equal(home([...run('c'), { ...v('e', 'mission:new'), started: true }]), 'wind sea tide new', 'one that came since goes last')
   kept.kept = undefined
   assert.equal(home(run('c')), 'tide sea wind')
