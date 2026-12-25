@@ -2,7 +2,7 @@
 // the words. The first stands in the strip at the top that says who this is, or where there is none, beside the other. The
 // second has a row of its own over the message box, which also says when something there waits for them. With only the end to
 // go to, that row lies over the foot of what scrolls, so it moves nothing as it comes and goes with their scrolling.
-import { backHTML, belowHTML, type Below } from '../components/own-cards'
+import { BACK, backHTML, belowHTML, type Below } from '../components/own-cards'
 import { calm } from './ship-card'
 
 const LONG = 320
@@ -18,15 +18,13 @@ export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }:
   below.dataset.ownBelow = ''
   back.type = 'button'
   back.dataset.ownBack = ''
-  back.dataset.tip = 'Your previous message  ⌥⌘↑'
-  back.setAttribute('aria-label', 'Your previous message')
-  back.innerHTML = backHTML
+  back.setAttribute('aria-label', BACK[0])
   aloud.className = 'visually-hidden'
   aloud.setAttribute('role', 'status')
   below.hidden = back.hidden = true
   scroller.after(below)
   el.append(aloud)
-  let going = 0, words = ''
+  let going = 0, words = '', room = ''
 
   const stop = () => { cancelAnimationFrame(going); going = 0 }
   // Slides there, and is looked up again on the way, as First mate may be writing meanwhile. Any scrolling of theirs ends it.
@@ -45,6 +43,22 @@ export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }:
     step()
   }
   for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) el.addEventListener(type, () => { if (going) stop() }, { capture: true, passive: true })
+
+  // Its words, down to the arrow alone, by what the name beside it leaves.
+  function fits(strip: HTMLElement) {
+    const now = `${strip.clientWidth} ${strip === head ? head.dataset.drawn : words}`
+    if (back.hidden || room === now) return
+    room = now
+    const name = strip.querySelector<HTMLElement>(':scope > div'), tall = () => name?.offsetHeight ?? 0
+    back.hidden = true
+    const alone = tall()
+    back.hidden = false
+    for (const says of BACK) {
+      back.innerHTML = backHTML(says)
+      back.dataset.tip = says ? '⌥⌘↑' : `${BACK[0]}  ⌥⌘↑`
+      if (tall() <= alone && strip.scrollWidth <= strip.clientWidth && (!name || name.scrollWidth <= name.clientWidth)) return
+    }
+  }
 
   // The nearest of their own messages that begins above what they see.
   const before = () => {
@@ -76,6 +90,7 @@ export function talkJumps({ el, scroller, thread, head, edge, move, letGo, on }:
       if (back.parentElement !== strip) strip === head ? head.insertBefore(back, head.querySelector(':scope > button')) : below.prepend(back)
       below.toggleAttribute('data-over', !waits)
       below.hidden = !html && (back.hidden || strip === head)
+      fits(strip)
       if (!keyed) return
       // No more above: the keyboard goes on to the message itself.
       if (!back.hidden) return back.focus({ preventScroll: true })

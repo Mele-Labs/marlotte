@@ -15,10 +15,13 @@
 .development [data-own-scroll]:has(+ [data-own-below][data-over]:not([hidden])) { scroll-padding-bottom: calc(var(--desk-target) + 2 * var(--talk-space-16)); }
 /* No line is cut in half over it. */
 .development [data-own-below]::before { content: ''; position: absolute; inset: auto 0 100%; height: var(--talk-space-16); background: linear-gradient(transparent, var(--canvas)); pointer-events: none; }
-/* Beside something, or on a phone, the strip has room for the arrow alone. */
-.development [data-view=beside] [data-own-head] [data-own-back] span { display: none; }
+/* In the strip each button's own space keeps it from the next, and its name opens under it, where there is room for it. */
+.development [data-own] [data-own-head] [data-own-back][data-own-back] { width: auto; gap: 0; padding-inline: var(--talk-space-4); margin-inline: calc(-1 * var(--talk-space-8)) calc(-1 * var(--talk-space-12)); white-space: nowrap; }
+.development [data-own][data-view=whole] [data-own-head] [data-own-back][data-own-back] { margin-inline-end: 0; }
+.development [data-view=beside] [data-own-head] button:not([data-own-back]) + button { margin-inline-start: calc(-1 * var(--talk-space-8)); }
+.development [data-own] [data-own-head] [data-tip]::after { inset-block: calc(100% + var(--talk-space-6)) auto; inset-inline: auto 0; }
 /* A finger's size there, in a strip that is no taller for it, so nothing under it moves. */
 @media (max-width: 47.99em) {
-  .development [data-own-head] [data-own-back] span { display: none; }
   .development [data-own] [data-own-head] [data-own-back] { margin-block: calc((var(--crew-face-sheet) - var(--desk-target)) / 2); }
+  .development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]):focus-visible { outline-offset: calc(-1 * var(--pref-ring)); }
 }

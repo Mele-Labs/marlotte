@@ -49,6 +49,10 @@ async function look(browser, width, theme) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(200); const down = await fill()
   await page.mouse.up(); await page.waitForTimeout(600); const after = await fill()
   check(`${at}: it is filled only while it is held down`, down !== clear && after === clear, [clear, down, after])
+  const says = await back.innerText(), tip = () => back.evaluate(x => { const a = getComputedStyle(x, '::after'), r = x.getBoundingClientRect(); return { shown: a.visibility, words: x.dataset.tip, top: Math.round(r.height + parseFloat(a.top) - r.height), left: r.right - parseFloat(a.width) } })
+  await page.mouse.move(b.x - 200, b.y + 200); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(500); const label = await tip()
+  if (width > 768) await s.shot(`${width}-${theme}-4-hover`)
+  check(`${at}: it says where it goes, and pointed at, its keys under it`, says === (width < 768 ? 'Previous' : 'Your previous message') && label.shown === 'visible' && label.words === '⌥⌘↑' && label.top > b.height && await back.getAttribute('aria-label') === 'Your previous message', [says, label])
   await s.wheel(120, 5); const seen = []
   for (let i = 0; i < 9 && await back.isVisible(); i++) { await back.click(); await page.waitForTimeout(550); const l = await s.lands(); seen.push(l); if (i === 0) await s.shot(`${width}-${theme}-3-previous`) }
   check(`${at}: each press goes one message further back, to its start, until the first`, seen.length >= 4 && seen.at(-1).n === 0 && seen.every((x, i) => (!i || x.n === seen[i - 1].n - 1) && (x.n === 0 || Math.abs(x.by) <= 2)), seen)
@@ -109,12 +113,19 @@ async function rest(browser) {
     const s = await talk(browser, { width }), { page, back, below } = s
     await go(page); await page.waitForTimeout(700)
     const b = await s.scroller.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await s.wheel(-120, 4)
-    await s.shot(`${where}-${width}`)
+    await s.shot(`${where}-${width}`); const says = await back.innerText()
+    if (width > 768) { await back.hover(); await page.waitForTimeout(500); await s.shot(`${where}-${width}-hover`) }
     const strip = await back.evaluate(x => !!x.closest('[data-own-head]')), wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
     await back.click(); await page.waitForTimeout(550)
     const top = await page.evaluate(() => { const s = document.querySelector('[data-own-scroll]').getBoundingClientRect().top + document.querySelector('[data-own-head]').offsetHeight + 16; return Math.min(...[...document.querySelectorAll('[data-own-item=you]')].map(x => Math.abs(x.getBoundingClientRect().top - s))) })
     await below.click(); await page.waitForTimeout(600)
-    check(`${where} ${width}: both ways are there and work`, strip === (where !== 'Home') && wide && top <= 2 && await s.left() <= 1, [strip, wide, top, await s.left()])
+    check(`${where} ${width}: both ways are there and work`, strip === (where !== 'Home') && wide && says === (where === 'Home' ? 'Your previous message' : 'Previous') && top <= 2 && await s.left() <= 1, [strip, wide, top, await s.left(), says])
+    await s.context.close()
+  })
+  await part('320', async () => {
+    const s = await talk(browser, { width: 320 }), { page, back } = s
+    const h = () => page.locator('[data-own-head]').evaluate(x => x.offsetHeight), was = await h(); await s.wheel(-120, 3); await s.shot('320')
+    check('at 320 it says what there is room for, and the strip stays as tall', ['Previous', ''].includes(await back.innerText()) && await h() === was && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), [await back.innerText(), was, await h()])
     await s.context.close()
   })
   await part('older lines', async () => {

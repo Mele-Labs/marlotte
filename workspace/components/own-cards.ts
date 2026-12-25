@@ -85,8 +85,10 @@ function quiz(c: OwnCard, at: string, place: QuizPlace, kept: KeptWords[] = []):
 // What is under the last line they can see, and the way to it: what asks first, then what is new, then only the end.
 export type Below = 'quiz' | 'plan' | 'new' | 'end'
 const BELOW: Record<Below, string> = { quiz: 'First mate has questions', plan: 'Your plan is ready', new: 'New below', end: 'Latest' }
-export const backHTML = `${icon('chevu')}<span>Your previous message</span>`
-export const belowHTML = (what: Below) => `<button type="button"${what === 'end' ? ' data-tip="Latest  ⌥⌘↓" data-quiet' : ''}>${BELOW[what]}${icon('chevd')}</button>`
+// As many of its words as there is room for.
+export const BACK = ['Your previous message', 'Previous', ''] as const
+export const backHTML = (words: string) => icon('chevu') + (words && `<span>${words}</span>`)
+export const belowHTML = (what: Below) => `<button type="button"${what === 'end' ? ' data-tip="⌥⌘↓" data-quiet' : ''}>${BELOW[what]}${icon('chevd')}</button>`
 
 export type CardPlace = { at: string; voyage?: string; quiz: QuizPlace; plan?: ApprovalPlace; on?: 'beside' | 'said'; page?: string; kept?: KeptWords[] }
 // `voyage` is Home's own card of it.
