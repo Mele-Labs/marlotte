@@ -156,6 +156,8 @@ async function outlives() {
   await me.run('folder', path.join(base, 'project'))
   await me.click('[data-own-folder] [data-own-act=project]')
   await me.until(`!document.querySelector('[data-own-folder] button')`, 'the folder')
+  // It is shown a moment before the crew has moved to it, and until then a message is refused and stays in the box.
+  for (let n = 0; (await me.evaluate(`window.offlineVoyage.crew.own.act({ role: 'first-mate', action: 'open' })`)).refused === 'busy'; n++) { assert.ok(n < 160, 'the crew in it'); await wait(50) }
   await me.click(box); await me.key('Return')
   await me.until(`/You said Is the channel/.test(document.querySelector('[data-own=first-mate]')?.innerText)`, 'the answer')
   for (let i = 0; i < 100 && (await messages()).length < 2; i++) await wait(50)
