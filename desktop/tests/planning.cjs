@@ -194,10 +194,16 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
       // Next and Skip take no press until the last answer is saved and read back, and look it.
       const ready = x => me.until(`document.querySelector('${on} ${x}:not([aria-disabled])')`, x + ' to take a press')
       const press = async x => { await wait(700); await ready(x); if (!keys) return me.click(`${on} ${x}`); await focus(x); await me.run('key', ['Space']) }
+      const before = i ? 0 : await me.evaluate(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.rev)`)
       if (i === 2 && skips) await press('[data-quiz-skip]')
       else if (keys) { await focus('[data-quiz-choice] input'); await me.run('key', ['Space']); await wait(700); await ready('[data-quiz-answer]'); await me.run('key', ['Return', 'meta']) }
       else { await me.click(on + ' [data-quiz-choice]'); await press('[data-quiz-answer]') }
       if (i < 2) await heading(quiz[i + 1].question)
+      if (i) continue
+      // One answer gives the page that Voyage's cards again, and no other's.
+      await ready('[data-quiz-answer]')
+      const again = await me.evaluate(`window.offlineVoyage.crew.own.page('first-mate', ${before}).then(p => [...new Set(p.items.flatMap(i => i.card?.voyage ?? []))])`)
+      check(name + ': only its own cards are given again', again.length === 1, again)
     }
     await me.until(`${last('[data-own-plan] [data-approve-yes]')} && [...document.querySelectorAll('[data-own-plan] [data-approve-yes]')].length`, 'the plan')
     await idle(); await wait(1000)

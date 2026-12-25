@@ -7,8 +7,8 @@ import { askedQuiz, firstWaiting, type Asked, type Asking, type Quiz, type QuizA
 
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
 // An answer on its way: the question it is for, and what was in its form. `slow` once it has taken a moment, `still` once
-// they pressed again, and `saved` once it's recorded, though the page may not have read so yet.
-type Going = { entry: string; pick?: string; words: string; slow?: true; still?: true; saved?: true }
+// they pressed again, and `saved` once it's recorded, though the page may not have read so yet. `here` is told when it has.
+type Going = { entry: string; pick?: string; words: string; slow?: true; still?: true; saved?: true; here?: (now: QuizAnswer) => void }
 // The box that has the words of one drawn again under another name: an answered question is a new entry in the journal.
 export const sameWords = (root: Element, was: Element) => was instanceof HTMLTextAreaElement && was.value.trim() && was.closest('[data-quiz-form]')
   ? [...root.querySelectorAll<HTMLTextAreaElement>('[data-quiz-form] textarea')].find(x => x.value.trim() === was.value.trim()) ?? null : null
@@ -29,6 +29,8 @@ const waits = (pane: HTMLElement, on: boolean) => {
     if (on) { b.setAttribute('aria-disabled', 'true'); b.removeAttribute('data-settling') } else if (!b.hasAttribute('data-settling')) b.removeAttribute('aria-disabled')
 }
 const standing = (a?: QuizAnswer) => !a ? '' : 'state' in a ? `${a.pick ?? ''} ${a.words.trim()}` : 'skipped'
+// Once the page has this answer, whatever else there is to read.
+const arrives = (mine: Going, skipped: boolean) => new Promise<void>(there => { mine.here = a => { if (a && (skipped ? 'skipped' in a : standing(a) === `${mine.pick ?? ''} ${mine.words}`)) there() } })
 // Whether what is written at an answered question was sent, so it is on its way or said to have failed.
 export const sentOff = (entry: string, now?: { pick?: number; words: string }) => underway.has(entry) || !!now && unsaved.get(entry)?.over === standing({ ...now, state: 'recorded' })
 type Listed = { questions: { entry: string; was?: string[] }[]; answers: QuizAnswer[] }
@@ -177,7 +179,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     let result: Awaited<ReturnType<Send>> = false
     try { result = await port.quiz({ action, voyage: now!.slug, question, ...(action === 'answer' ? { ...(pick === undefined ? {} : { pick: Number(pick) }), words } : {}) }) } catch {}
     if (result === true) mine.saved = true
-    if (result === true || result === 'changed') await read()
+    if (result === true) await Promise.race([arrives(mine, action === 'skip'), read()]); else if (result === 'changed') await read()
     await released()
     saving = false
     ends(now!.slug, pane)
@@ -363,7 +365,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       const z = askedQuiz(q), were = place.at === undefined || place.at < 0 ? undefined : listed[place.at]
       // Recorded before that is known here, the question on its way has a new name.
       const sent = going?.entry, now = z?.questions.find(x => sent && x.was?.includes(sent))
-      if (now) going!.entry = now.entry
+      if (now) going!.entry = now.entry; going?.here?.(z?.answers[z.questions.findIndex(x => x.entry === going!.entry)] ?? null)
       if (z && were && !z.questions.some(x => x.entry === were.entry) && were.entry !== sent && pane.contains(document.activeElement)) queueMicrotask(() => follow(pane, host.near))
       // Another quiz took this one's place: from its start.
       if (z?.id !== shown) { shown = z?.id; place = place.next ? place : {} }

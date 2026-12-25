@@ -16,7 +16,7 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
 const { planPage } = require('./ship-search.cjs')
-const { inForce } = require('./quiz.cjs')
+const { inForce } = require('./quiz.cjs'), { between } = require('./moved.cjs')
 const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
 const { shared, workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
@@ -642,7 +642,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     // The whole journal, as the observer, for the check that an answer is still wanted.
     read: voyage => entries(cfg, voyage).catch(error => { throw error instanceof Unreachable ? new Sitting.Offline() : error }),
     // A new record is read back at once, and so is what made an answer stale; any other change only redraws.
-    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded' || state === 'stale') void readBack() } },
+    changed: (state, voyage) => { if (!closed) { broadcast('voyage-changed'); quiz.moved([voyage]); if (state === 'recorded' || state === 'stale') void readBack() } },
   })
 
   // The journals a quiz can be in, other than the one on screen: each as it was at its row's `mark`.
@@ -675,16 +675,16 @@ async function open(pkg, handle, broadcast, options = {}) {
       for (const slug of others.keys()) if (slug !== view.voyage.slug && !wanted.some(v => v.slug === slug)) others.delete(slug)
       return wanted.filter(v => { const kept = others.get(v.slug); return kept?.mark !== mark(v) || (kept.failed && Date.now() - kept.at >= recheck) }).sort((a, b) => first(a) - first(b))[0]
     }
-    let read = false
+    const read = []
     try {
       for (let v; (v = due());) {
         const kept = { mark: mark(v), at: Date.now(), all: others.get(v.slug)?.all }
         try { const { all, partial } = await entries(cfg, v.slug); kept.all = partial ? undefined : all } catch { kept.failed = true }
         others.set(v.slug, kept)
-        read = true
+        read.push(v.slug)
       }
     } finally { looking = false }
-    if (read && !closed) { broadcast('voyage-changed'); quiz.follow(); quiz.moved() }
+    if (read.length && !closed) { broadcast('voyage-changed'); quiz.follow(read); quiz.moved(read) }
   }
   // A listed Voyage as Home and the sidebar show it. A quiz there counts once, however many questions it has.
   // One is running as soon as any of its steps is, whether or not the Engine has given that step to anyone.
@@ -906,7 +906,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   async function readJournal(full = false) {
     clearTimeout(timer)
-    const ticket = ++generation
+    const ticket = ++generation, listing = rows
     let next
     try {
       const read = new Date().toISOString()
@@ -932,7 +932,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     // What was read of the Voyage that leaves the screen still stands until its row changes.
     if (view?.state === 'ready' && next.state === 'ready' && view.voyage.slug !== next.voyage.slug && journals.get(view.steps))
       others.set(view.voyage.slug, { mark: mark(view.voyage), at: Date.now(), all: journals.get(view.steps) })
-    view = next
+    const moved = between(view, next, listing, rows); view = next
     const withdrawn = !!lastFiles && !isDeepStrictEqual(locateFiles(lastFiles.ticket)?.hashes,lastFiles.hashes)
     if (withdrawn) lastFiles = undefined
     const replayChanged = suites?.update()
@@ -941,8 +941,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
     sitting?.keep()
     // Once the Engine answers, held and unknown answers go again, each looked up first.
-    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow(); rulings.follow(); void rulings.sweep(rows)?.then(handover.follow); handover.follow() }
-    if (quiz && changed) quiz.moved()
+    if (sitting && !next.lost && next.state === 'ready') { void sitting.resume(next); quiz.follow(); rulings.follow(); void rulings.sweep(rows)?.then(handover.look); handover.look(!moved || moved.length > 0) }
+    if (quiz && changed) quiz.moved(moved)
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') { void peek(); void readOthers() }
     return true

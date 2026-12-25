@@ -189,8 +189,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     return half ? [...list, called({ role: MATE, kind: 'apart', of: MATE, ...half })] : list
   }
   const stands = (v, s) => crew ? where(v, s).hand : undefined
-  function look() {
-    const next = JSON.stringify([voyages().map(v => v.steps.map(s => [stands(v, s), lacks(s)])), results().map(({ v, s }) => stands(v, s)), asking()])
+  function look(news = true) { // Working this out takes long with many Voyages, so a read that found nothing new passes false.
+    const next = news ? JSON.stringify([voyages().map(v => v.steps.map(s => [stands(v, s), lacks(s)])), results().map(({ v, s }) => stands(v, s)), asking()]) : seen
     if (next !== seen) { seen = next; changed() }
     follow()
   }

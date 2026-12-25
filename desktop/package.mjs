@@ -94,6 +94,7 @@ function journalFiles() {
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
   emit('marks.cjs', read(desktop + '/marks.cjs'))
   emit('quiz.cjs', read(desktop + '/quiz.cjs'))
+  emit('moved.cjs', read(desktop + '/moved.cjs'))
   emit('rulings.cjs', read(desktop + '/rulings.cjs'))
   emit('handover.cjs', read(desktop + '/handover.cjs'))
   emit('merge.cjs', read(desktop + '/merge.cjs'))
