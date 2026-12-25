@@ -3785,7 +3785,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-quiz-mark] { display: grid; align-self: start; height: 1lh; place-items: center; color: var(--primary); }
 .development [data-quiz-line] { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-16); max-width: var(--desk-width); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development :is([data-quiz-line] p, [data-approve] :is(p, ul)) { margin: 0; overflow-wrap: anywhere; }
-.development [data-quiz-line] button { flex: none; padding-inline: var(--talk-space-12); }
+.development [data-quiz-line] button { flex: none; padding-inline: var(--talk-space-12); } .development [data-result-card] { flex-wrap: wrap; } .development [data-result-card] > div { flex: 1 1 26em; min-width: 0; }
 .development :is([data-quiz-line], [data-ways]) button:not(.primary), .development [data-journal] [data-ask-plan]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
 .development [data-ways] { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: var(--talk-space-8); }
 .development [data-untold] { flex-wrap: wrap; }

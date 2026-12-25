@@ -493,4 +493,4 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
   }
 }
 
-module.exports = { open, differ, quizOf, inForce, readBy, voyageOf, TOOL }
+module.exports = { OURS, open, differ, quizOf, inForce, readBy, voyageOf, TOOL }

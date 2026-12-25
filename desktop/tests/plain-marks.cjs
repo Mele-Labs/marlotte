@@ -50,6 +50,24 @@ test('a Voyage’s name is drawn without its marks, wherever it stands', () => {
   all(home, ['Which'], [plain('Warnings')])
   assert.equal(journalTitle(v), 'Tides tides next <harbor> now', 'the title bar'); assert.equal(v.voyage.title, say('Tides'), 'as it is stored')
 })
+test('in the conversation: a result, a message from Marlotte, and the step their answer is about', () => {
+  const { ownItemHTML } = require('../../workspace/components/own-session.ts'), page = { name: 'first-mate', title: 'First mate', state: 'idle', items: [], models: [], commands: [] }
+  const draw = i => ownItemHTML({ id: 'i1', at: 1, ...i }, page, false)
+  all(draw({ kind: 'tool', name: 'mcp__marlotte__voyage_report', input: { voyage: 'tides', step: 's1', result: say('Result') }, output: 'ok' }), ['Result'])
+  all(draw({ kind: 'you', from: 'Marlotte', text: `“${say('Title')}” clashes with other work\n\nVoyage: Tides` }), ['Title'])
+  const text = what => `I sent back a result.\n\nVoyage: ${say('Tides')}\nStep: ${say('Title')}\n\nWhat should change:\n${what}`
+  all(draw({ kind: 'you', text: text('Shorter') }), ['Tides', 'Title']); all(draw({ kind: 'you', text: text('Shorter'), parts: [{ text: text('Shorter') }] }), ['Title'])
+  // Their own words stay as they typed them, even ones that look like Marlotte's.
+  assert.ok(draw({ kind: 'you', text: text('Step: `x`') }).endsWith('Step: `x`</div></li>')); assert.ok(draw({ kind: 'you', text: 'Step: `x`' }).includes('Step: `x`'))
+})
+test('what stands above the checks isn’t said again on their button', () => {
+  const card = (more, sitting = {}) => resultsHTML(view({ sitting, steps: [step('s1', { status: 'done', assignment: work(more) })] })).match(/<article data-result[^]*?<\/article>/)[0]
+  const button = html => html.match(/<button type="button" data-proof[^]*?<\/button>/)[0].replace(/<svg[^]*?<\/svg>/g, '').replace(/<[^>]*>/g, '')
+  const his = { ...by, by: 'owner', agent: false }, accepted = card({ acceptedBefore: { ...his, own: true, judgment: 'Accepted.', acceptedBy: 'owner' } }), sent = card({ before: [back({ entry: 'h0', returned: { ...his, reason: 'Shorter' } })] })
+  for (const [html, what] of [[accepted, 'you accepted it'], [sent, 'you sent it back']]) {
+    assert.equal(html.split('Changed after ' + what).length, 2, what); assert.equal(button(html), 'Engineer reported 1 check · No separate check is recorded')
+  }
+})
 test('one backtick alone is shown as it was written', () => {
   const v = view({ voyage: { ...listed, goal: 'Run `tides <harbor>' }, steps: [step('s1', { title: 'Fix `tides', outcome: 'One ` more', status: 'done', assignment: work({ handback: back({ outcome: 'Ran `it', claims: ['Saw `it'] }) }) })] })
   for (const [html, as] of [[journalHTML(v), ['Run `tides &lt;harbor&gt;', 'Fix `tides', 'One ` more']], [resultsHTML(v), ['Fix `tides', 'One ` more', 'Ran `it']], [stepHTML(v, 's1'), ['Saw `it']]])

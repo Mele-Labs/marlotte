@@ -1429,14 +1429,15 @@ export function pagesHTML(v: JournalView | null): string {
 // A result he judges: what was asked for, what the crew says came of it, how it was checked, then Accept and Send back.
 const handbackTitle = (x: Handback) => (x.earlier ? 'Earlier work on ' : '') + x.step.title
 function resultCard(v: Ready, x: Handback): string {
-  const { a } = x, h = a.handback!, id = e(a.entry), p = proof(a), own = ownWord(a, doer(a)), bad = !!p.failed || !!problem(a) || p.files.some(r => r.hash === 'changed' || r.hash === 'missing')
+  // What stands above, the claim or what changed, isn't said again on the button.
+  const { a } = x, claim = claimLine(a, v.sitting), h = a.handback!, id = e(a.entry), p = proof(a), own = ownWord(a, doer(a)), bad = !!p.failed || !!problem(a) || p.files.some(r => r.hash === 'changed' || r.hash === 'missing')
   const says = folds(h.outcome) ? quoted(worded(h.outcome), h.outcome, 'report-' + a.entry) : `<p data-outcome>${worded(h.outcome)}</p>`
   return `<article data-result="${id}" aria-labelledby="result-${id}">
     <h2 id="result-${id}" tabindex="-1">${worded(handbackTitle(x))}</h2>
     <p data-source>${meta([resultBy(a), when(h.at)])}</p>
-    ${claimLine(a, v.sitting) || redone(a) ? `<p data-stands data-waits>${diamond}<span>${claimLine(a, v.sitting) || redone(a) + '.'}</span></p>` : ''}
+    ${claim || redone(a) ? `<p data-stands data-waits>${diamond}<span>${claim || redone(a) + '.'}</span></p>` : ''}
     <dl><dt>Asked for</dt><dd>${x.step.outcome ? worded(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>What came of it</dt><dd>${says}</dd></dl>
-    <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || own || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification(a, own ? 'No separate check is recorded' : p.result ? undefined : '')])}</span>${icon('chev')}</button>
+    <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || own || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification({ ...a, ...(claim ? { claimed: undefined } : { acceptedBefore: undefined }) }, own ? 'No separate check is recorded' : p.result ? undefined : '')])}</span>${icon('chev')}</button>
     ${accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}
   </article>`
 }
