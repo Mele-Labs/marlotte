@@ -115,48 +115,10 @@ function holder(id, caller) {
 }
 
 function createThreadClient({ transport, displayed = [], ...given } = {}) {
-  return threadClient(identity(given), transport, displayed, verified)
+  return threadClient(identity(given), transport, displayed)
 }
 
-// Main only. A distinct constructor so no role route can opt into an owner
-// receipt by adding a field to its identity. Always require attach before read:
-// the owner could otherwise fetch messages from a different pair.
-function ownerThreadClient({ ship, voyage, peer, thread, transport, expected }) {
-  if (![ship, voyage].every(x => typeof x === 'string' && SLUG.test(x)) ||
-      typeof peer !== 'string' || !ROLE.test(peer) || typeof thread !== 'string' || !THREAD.test(thread))
-    fail('bad_identity', 'The owner needs an exact Voyage, role and thread.')
-  if (expected !== undefined) {
-    const { role, binding, epoch } = expected
-    if (typeof role !== 'string' || !SLUG.test(role) || typeof binding !== 'string' ||
-        !BINDING.test(binding) || !count(epoch, 1, 0xffffffff))
-      fail('bad_identity', 'The selected crew session is unavailable.')
-    expected = Object.freeze({ ship, voyage, role, binding, epoch })
-  }
-  return threadClient({ ship, voyage, peer, thread, expected, role: { id: OWNER } }, transport, [], ownerResult)
-}
-
-// As by_owner in crates/marlotte-engine-client/src/owner_calls/call.rs: the
-// proved owner over the socket through the owner token file, never an asserted
-// person, another caller or a binding.
-function ownerResult(_, reply, op) {
-  const r = plain(reply) && plain(reply.receipt) ? reply.receipt : undefined
-  const caller = plain(r?.caller) ? r.caller : undefined
-  if (r?.op !== op || r.v !== V || typeof r.id !== 'string' || !RECEIPT.test(r.id) ||
-      caller?.kind !== 'person' || caller.id !== OWNER || caller.authenticated !== true ||
-      caller.via !== 'socket' || r.owner_channel !== 'file' ||
-      r.authorization !== undefined || r.rule !== undefined ||
-      caller.device !== undefined || caller.key_sha256 !== undefined ||
-      caller.binding !== undefined || caller.epoch !== undefined)
-    fail('bad_receipt', 'No verified owner result.')
-  if (op === 'threads.post_to_holder' && reply.ok === false && reply.result === undefined &&
-      reply.error?.code === 'refused' && r.outcome === 'refused' && reply.error.reason === 'holder_changed')
-    fail('stale_holder', 'The selected session changed.', {engine:'refused',reason:'holder_changed'})
-  if (reply.ok !== true || reply.error !== undefined || !plain(reply.result) || r.outcome !== 'ok')
-    fail('bad_receipt', 'No verified owner result.')
-  return reply.result
-}
-
-function threadClient(id, transport, displayed, check) {
+function threadClient(id, transport, displayed) {
   if (typeof transport !== 'function') fail('bad_identity', 'The client needs a transport.')
   const seen = new Map() // message id -> { seq, mine }: read, recovered or posted here, in this thread only
   const told = new Map() // the same for displayed, for attribution alone
@@ -180,7 +142,7 @@ function threadClient(id, transport, displayed, check) {
     } catch {
       fail('transport', 'The Engine did not answer.')
     }
-    return check(id, reply, op, key)
+    return verified(id, reply, op, key)
   }
   // A public method fails only with this module's own errors.
   const sealed = method => async (...args) => {
@@ -342,9 +304,7 @@ function threadClient(id, transport, displayed, check) {
     const input = { thread: id.thread, kind, body, ...(replyTo !== undefined && { reply_to: replyTo }) }
     let result
     try {
-      result = id.expected
-        ? await call('threads.post_to_holder', {expected:id.expected, message:input}, key)
-        : await call('threads.post', input, key)
+      result = await call('threads.post', input, key)
       if (typeof result.message !== 'string' || !MESSAGE.test(result.message) || !count(result.seq, 1, Number.MAX_SAFE_INTEGER))
         malformed('post')
     } catch (error) {
@@ -405,4 +365,4 @@ function compareLink({ request, reply, sender, recipient } = {}) {
 }
 
 // verified is shared so an explicit open checks its receipt the same way (thread-opening.cjs).
-module.exports = { ownerThreadClient, ownerResult, createThreadClient, compareLink, ThreadDeliveryError, verified }
+module.exports = { createThreadClient, compareLink, ThreadDeliveryError, verified }

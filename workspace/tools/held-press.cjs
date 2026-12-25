@@ -37,6 +37,24 @@ const parts = {
       await s.held(name, sel, mark, () => change(s, more)); await s.close()
     }
   },
+  // Only they leave a step they opened. The last news drops another step, so the plan is a new one all round.
+  async 'a step they opened'({ visit }) {
+    const change = (s, more) => s.page.evaluate(more => { const p = window.__press; p.change({ ...p.journal, revision: (p.journal.revision ?? 0) + 1, ...more }) }, more)
+    const mine = steps.find(x => x.id === 'review'), rest = steps.filter(x => x.id !== 'review'), title = s => s.page.locator('#step-title >> visible=true').innerText().catch(() => ''), row = '[data-journal] [data-open-step=review] >> visible=true'
+    const news = [['a new question', { decisions: [asks(3), asks(1), asks(2)] }], ['an answer that was saved', { decisions: [asks(1)], decided: [answered(2), answered(1)] }], ['its state', { steps: [...rest, { ...mine, status: 'held' }] }], ['a step before it', { steps: [{ id: 's0', title: 'A step put first', status: 'done', ...by }, ...steps] }],
+      ['new words for it', { steps: [...rest, { ...mine, title: 'Read every chart again' }] }], ['another step dropped', { steps: [{ ...mine, title: 'Read every chart again' }] }]]
+    const s = await visit(); await s.voyage(); await s.page.locator('[data-voyage-views] [data-view=plan]').click(); await s.page.locator(row).first().click(); await s.page.waitForTimeout(300)
+    check('a step they opened is open', (await title(s)).includes(mine.title), await title(s))
+    for (const [what, more] of news) { await change(s, more); await s.page.waitForTimeout(400); const now = await title(s); check(`a step they opened stays open through ${what}`, now.includes(more.steps?.find(x => x.id === 'review')?.title ?? (what === 'another step dropped' ? '' : mine.title)), now) }
+    await s.close()
+    // Pressed as its tab opens, with news at each moment around it.
+    for (const when of [0, 5, 20, 60]) {
+      const s = await visit(); await s.voyage(); await s.page.locator('[data-voyage-views] [data-view=plan]').click(); await s.page.locator(row).first().waitFor()
+      await s.page.evaluate(([when, more]) => setTimeout(() => { const p = window.__press; p.change({ ...p.journal, revision: 9, ...more }) }, when), [when, { steps: [...rest, { ...mine, title: 'Read every chart again' }] }])
+      await s.page.locator(row).first().click(); await s.page.waitForTimeout(500)
+      check(`a step pressed with news ${when} ms away opens, and stays open`, (await title(s)).includes('Read every chart again'), await title(s)); await s.close()
+    }
+  },
   // The one list has Home drawn again too, for as little as a line that says how long ago.
   async 'the one list'({ visit }) {
     const need = (n, at) => ({ id: 'n' + n, key: 'decision:build:ve_1' + n, title: 'Which chart comes ' + n + '?', kind: 'question', voyage: 'build', name: 'Harbor charts', stuck: [], at })

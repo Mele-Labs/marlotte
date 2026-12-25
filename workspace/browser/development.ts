@@ -13,7 +13,7 @@ import { latest } from '../blocks/latest'
 import { sidebar } from '../blocks/sidebar'
 import { menuUnder, type MenuItem } from './menu'
 import { short, voyageIn } from './things'
-import { openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
+import { onPage, openRow, pageMenu, railHead, railPages, pageStore, type PageStore } from './page-list'
 import type { Item } from '../components/palette'
 import { findHTML, foundHTML, gaps, key, listed, pageGaps, pageReader, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
@@ -1281,10 +1281,11 @@ async function start() {
   shipThings = () => [...shipVoyages().map(v => ({ href: 'marlotte:voyage/' + v.slug, name: v.title, what: 'Voyage' })),
     ...(store?.rows() ?? []).flatMap(p => p.page ? [{ href: 'marlotte:page/' + p.page, name: p.title.trim() || 'Untitled', what: 'Page' }] : [])]
   crew = withNotices(root, host?.attention, attachCrew(root, canLeave))
-  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, async () => {
+  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), gone: () => journey?.gone?.() ?? (() => true), planOf: async (page) => await host.planOf?.(page) ?? [] }, async wanted => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return false
+    if (!wanted()) return false // Another place was pressed while that was saved.
     journey?.leave()
     crew?.leave()
     return true
@@ -1302,9 +1303,7 @@ async function start() {
     filed = listing.filed
     relisting = listing.paint
     journey?.relist()
-    const rename = (r: { draft?: string; page?: string }) => void Promise.resolve(openRow(own, r)).then(() => root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select())
-    // The draft opens, and its own Discard draft asks first.
-    const discard = (id: string) => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click())
+    const { rename, discard } = onPage(root, own)
     const items = pageItems = (r: { draft?: string; page?: string }, row?: HTMLElement): MenuItem[][] => {
       const at = root.querySelector<HTMLElement>('.pages:not([hidden]) [data-page-editor]'), shown = !row && !!at && [r.page, r.draft].includes(at.dataset.pageOf || at.dataset.pageEditor)
       const title = (shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.value : [...store.rows(), ...store.archived()].find(x => x.page === r.page)?.title)?.trim()
@@ -1900,7 +1899,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   // What a part of a Page needs to show itself among blocks.
   const pageBlocks = (from: PageStore) => ({
     rows: from.rows, read: (page: string) => from.port.read(page).finally(released), changed: from.listen,
-    open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph) pages?.goTo(paragraph) }),
+    open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph && pages?.at()?.page === page) pages.goTo(paragraph) }),
   })
   let paintBrief = () => {}
   // Takes back his last change to the overview's blocks. False when there is none to take back.
@@ -2410,7 +2409,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const opened = openListed(record.slug, record)
       void opened.then(async () => {
         if (found === record && lastView?.state === 'ready' && lastView.past?.rows.some(r => r.seq === record.seq)) await go({ view: 'results' })
-        if (pane.hidden || found !== record || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.', { failed: true })
+        if (found !== record || pane.hidden || shownSlug() !== record.slug) return found === record ? say('Couldn’t open that record. Try again.', { failed: true }) : undefined
         const target = document.getElementById('past-entry-' + record.seq) ?? document.getElementById('found-title')
         const fold = target?.closest('details')
         if (fold) fold.open = true
@@ -3206,7 +3205,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }, port.layouts && afterPress(port.layouts), window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
     crewSeen = overview.refresh
     blocks = overview
-    attachSteps([pane, brief], port, { slug: () => lastView?.state === 'ready' ? lastView.voyage.slug : undefined, draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }) })
+    attachSteps([pane, brief], port, { slug: () => lastView?.state === 'ready' ? lastView.voyage.slug : undefined, draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }), discuss: text => void startConversation(firstMate, { text }) })
     const quiz = attachQuiz(pane, port, {
       now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz, steps: lastView.steps } : undefined,
       draw: () => render(lastView), read: () => observe(),
@@ -3232,7 +3231,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // An answered question keeps its card, and so its tab, until he leaves it.
     const tabsNow = (view: JournalView | null) => tabsIn(view, ownPages(), place.view === 'questions' && (asked.length || place.quiz) ? 'questions' : undefined)
     store?.listen(() => paintTabs(tabsNow(lastView)))
-    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, { ...quiz.place(view.quiz), begun: words.kept(view.voyage.slug, view.quiz?.unsaid).some(k => k.question) }, view.voyage, !!view.lost) : ''
+    const quizCard = (view: JournalView | null) => view?.state === 'ready' ? quizHTML(view.quiz, { ...quiz.place(view.quiz), begun: words.kept(view.voyage.slug, view.quiz?.unsaid).filter(k => k.question) }, view.voyage, !!view.lost) : ''
     const approving = () => quiz.approving(!pane.hidden && document.visibilityState === 'visible')
     const drawnFor = (view: JournalView | null): string => {
       if (place.view === 'mission') return missionHTML(view, place.mission)
@@ -3330,7 +3329,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (view?.state === 'ready' && ['overview', 'plan', 'questions', 'sitting'].includes(place.view)) {
         const quizzed = !!pane.querySelector('[data-quiz]'), of = place.view === 'overview' ? undefined : place.view === 'plan' || !quizzed && !!pane.querySelector('[data-plan]') ? 'plan' : 'quiz'
         const all = words.kept(view.voyage.slug, view.quiz?.unsaid, view.voyage.status !== 'open', quizzed ? view.quiz?.questions?.[quiz.place(view.quiz).at ?? -1]?.entry : undefined)
-        const left = keptHTML(all.filter(k => !of || !k.question === (of === 'plan')))
+        const left = keptHTML(all.filter(k => !of || !k.question === (of === 'plan')), view.quiz)
         // Above the next question, or the plan.
         const next = pane.querySelector(quizzed ? '[data-quiz-count], #quiz-title' : '[data-plan], [data-now]')
         if (left) next ? next.insertAdjacentHTML('beforebegin', left) : pane.querySelector('[data-journal]')?.insertAdjacentHTML('beforeend', left)
@@ -3476,7 +3475,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (place.view === 'mission') return { kind: 'Mission', id: place.mission, name: viewTitle }
       return { kind: 'Voyage', id: lastView.voyage.slug, name: lastView.voyage.title }
     }
-    return { undo, select, leave, menu, open, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
+    return { undo, select, leave, gone: () => { going.to(true); return going.still() }, menu, open, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the cards in a conversation.
       startVoyage: port.journal && port.followNew ? startVoyage : undefined,
       cards: port.journal ? { quiz: port.quiz, words, ...startingHost, open: slug => void openListed(slug),

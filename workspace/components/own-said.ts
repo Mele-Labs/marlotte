@@ -1,6 +1,6 @@
 // A message the owner sent, with nobody else's words among theirs. Main tells the parts apart (desktop/marks.cjs).
 import { escape as e, icon } from '../design/ui'
-import { face, type CrewRole } from './crew-conversation'
+import { face, onlyVoyageWords, type CrewRole } from './crew-conversation'
 import { ownWords, plainWords } from './markdown'
 
 // What the owner has open beside the conversation. First mate is told its name and id.
@@ -59,3 +59,5 @@ export function said(i: { id: string; text: string; parts?: OwnPart[]; unsplit?:
     return p.by || p.quote ? line(n, p.by ? crew(p.by) : '', p.by ? `${p.by}’s answer` : p.quote!, p.text, isOpen(`${i.id} ${n}`)) : `<p>${ownWords(p.text)}</p>`
   }).join('')}${picked ? line('about', icon('page'), n > 1 ? `${n} blocks you selected` : 'What you selected', read(picked.text, true), isOpen(`${i.id} about`)) : ''}</div>`
 }
+// Words put in the box for them go above those already there, and in place of the app's start with nothing after it.
+export const boxWith = (text: string, was: string) => was.includes(text) ? was : [text, onlyVoyageWords(was) ? '' : was].filter(Boolean).join('\n')

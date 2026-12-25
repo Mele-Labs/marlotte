@@ -50,7 +50,9 @@ export function apartWords({ why, on, to, of, branch, command, bring }: Apart): 
 const copies = (a?: Apart) => a?.command && !a.bring ? a.command : undefined
 const leaveHTML = (a: Apart, title = '') => a.leave ? `<button type="button" data-quiz-press="leave" data-quiz-on="${e(a.leave)}"${title ? ` aria-label="Leave ${e(title)} out of the project"` : ''}>Leave it out</button>` : ''
 const commandHTML = (a: Apart, title = '') => a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(title)}"` : ''}>Copy</button>`}</p>` : ''
-export const restHTML = (a: Apart) => commandHTML(a) + (a.leave ? `<p data-leave-out>${a.there && a.bring ? `<button type="button" data-quiz-press="bring" data-quiz-on="${e(a.bring)}">${bringWord(a)}</button>` : ''}${leaveHTML(a)}</p>` : '')
+// Opens their message to First mate with this in it. Nothing is sent until they send it.
+const discussHTML = (a: Apart, title = '') => a.discuss ? `<button type="button" data-ask-mate data-discuss-step="${e(a.discuss)}"${title ? ` aria-label="Discuss with First mate: ${e(title)}"` : ''}>Discuss with First mate</button>` : ''
+export const restHTML = (a: Apart) => commandHTML(a) + (a.leave ? `<p data-leave-out>${discussHTML(a)}${a.there && a.bring ? `<button type="button" data-quiz-press="bring" data-quiz-on="${e(a.bring)}">${bringWord(a)}</button>` : ''}${leaveHTML(a)}</p>` : '')
 const bringWord = (a?: Apart) => a?.why === 'lost' && a.on ? `Put it in ${a.on}` : a?.why && !['dropped', 'unsure', 'rewritten'].includes(a.why) ? 'Try again' : 'Put it in'
 function handWords(h: Hand): string {
   const who = person(h.role), why = TROUBLE[h.why ?? '']
@@ -75,7 +77,7 @@ function handWords(h: Hand): string {
     case 'taken': return `The work was in ${h.branch ?? 'the project'}, and has been taken out since.`
     case 'under': return h.why === 'half' ? `This waits for ${h.of?.[0]}, which is only partly in the project.` : h.why === 'asked' ? `The work goes into the project once you’ve decided about ${new Intl.ListFormat('en').format(h.of ?? [])}.` : h.why === 'dropped' ? `The work goes into the project once you’ve decided about ${new Intl.ListFormat('en').format(h.of ?? [])}, which the plan has dropped.` : `The work goes into the project once you’ve accepted ${new Intl.ListFormat('en').format(h.of ?? [])} too.`
     case 'clash': return 'The work clashes with what’s in the project. First mate settles that, and you see it before it goes in.'
-    case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.${h.also ? ` This also put in ${new Intl.ListFormat('en').format(h.also)}.` : ''}${h.changed ? ' Its files have changed since.' : ''}${h.skipped ? ` Git’s post-merge hook wasn’t run: ${h.skipped}` : ''}` : `The work is still in ${who}’s copy.`
+    case 'accepted': return h.placed ? `The work is in the project${h.branch ? `, on ${h.branch}` : ''}.${h.also ? ` Merging it also brought in ${new Intl.ListFormat('en').format(h.also)}.` : ''}${h.changed ? ' Its files have changed since.' : ''}${h.skipped ? ` Git’s post-merge hook wasn’t run: ${h.skipped}` : ''}` : `The work is still in ${who}’s copy.`
   }
   return ''
 }
@@ -88,7 +90,7 @@ export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: st
   const moves = (buttons: string) => `<div data-moves>${buttons}</div>`
   const press = (does: string, about: string, word: string, label: string) => `<button type="button" data-quiz-press="${does}" data-quiz-on="${e(about)}"${word === 'Try again' ? ' data-again' : ''} aria-label="${e(label)}">${e(word)}</button>`
   if (h?.start) return moves(h.state === 'halted' ? press('start', h.start, 'Carry on', 'Carry on with ' + s.title) : press('start', h.start, 'Start', 'Start ' + s.title)) + (last || h.state !== 'ready' ? '' : '<p data-hand="ready">The steps after it start when it’s their turn.</p>')
-  if (h?.bring || h?.leave || h?.command) return commandHTML(h, s.title) + (h.bring || h.leave ? moves((h.there ? press('there', h.there, 'It’s there', `It’s there: ${s.title}`) : '') + (h.bring ? press('bring', h.bring, bringWord(h), bringWord(h) + ': ' + s.title) : '') + leaveHTML(h, s.title)) : '')
+  if (h?.bring || h?.leave || h?.command || h?.discuss) return commandHTML(h, s.title) + (h.bring || h.leave || h.discuss ? moves((h.there ? press('there', h.there, 'It’s there', `It’s there: ${s.title}`) : '') + (h.bring ? press('bring', h.bring, bringWord(h), bringWord(h) + ': ' + s.title) : '') + discussHTML(h, s.title) + leaveHTML(h, s.title)) : '')
   if (on) return moves(press('retry', on, 'Try again', 'Try again to start ' + s.title))
   return h?.stuck && h.at ? moves(`<button type="button" data-voyage-row data-slug="${e(h.at)}" aria-label="Open ${e(h.in ?? '')}">Open</button>`) : ''
 }
