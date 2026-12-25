@@ -640,4 +640,10 @@ As proposed to them:
 
 First mate's reading: it comes after the version the owner will install and doesn't delay it. Keeping a Ship's playbooks as ordinary Pages needs no new storage; if the build finds that it does, that is asked separately. A playbook written by a crew member, or changed by one, counts for a Ship only once the owner has kept it. Lessons from the owner's corrections could go into these, and are a separate piece that isn't decided.
 
+**Functionality first, and rare cases become follow-ups.** Owner, 25 December: "I want you to focus on delivering functionality. Prioritize edge cases properly. We don't need to hold everything up for what if the app restarts while my Mac is updating and lightning strikes my house. Document it as a follow up (voyages need this ability) and move forward".
+
+- First mate's reading, for what holds a version up: work or words lost, or something wrong shown or done, in ordinary use. Ordinary use includes quitting, reopening, stopping, sending back and two jobs at once. A case that needs several unlikely things together is written down as a follow-up, and the version goes on. A review marks each finding as one or the other.
+- **A Voyage can hold follow-ups.** The owner and any crew member can write one down, with where it came from and why it can wait. It stays in view on the Voyage, holds nothing up, and can become a step, a Voyage of its own, or be dropped. This takes in "findings outside the step are parked" in [what else deep plan can teach Marlotte](design/planning-depth/beyond-planning.md).
+- This replaces that proposal's rule that open findings must be settled before a Voyage closes. Open ones are listed when it closes and stay findable.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
