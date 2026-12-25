@@ -442,7 +442,7 @@ test('a quiz is the first row of its Voyage’s Needs you, counted there, and th
     assert.equal((html.match(/data-need="/g) ?? []).length, n); assert.doesNotMatch(html, /data-quiz-line/); return html }
   let v = of({ id: 'z', questions: [q(1), q(2)], answers: [null, null] }, brief(), { decisions: [ask('q1'), ask('q2'), ask('3')] })
   let html = both(v)
-  assert.match(html, /<li data-need="quiz">[\s\S]*First mate has 2 questions[\s\S]*Which harbor 1\?[\s\S]*data-open-waiting="quiz"[\s\S]*data-need="3"/); assert.equal((html.match(/data-open-waiting="quiz"/g) ?? []).length, 1)
+  assert.match(html, /<li data-need="quiz" data-need-card>[\s\S]*First mate has 2 questions[\s\S]*Which harbor 1\?[\s\S]*data-open-waiting="quiz"[\s\S]*data-need="3"/); assert.equal((html.match(/data-open-waiting="quiz"/g) ?? []).length, 1)
   // Its own row says it, so Now doesn't. A Plan he put on the page has no row of its own, and still does.
   const now = html.match(/<section data-now[\s\S]*?<\/section>/)[0]; assert.doesNotMatch(now, /First mate has questions/); assert.match(html.replace(now, ''), /First mate has questions for you before it plans\./); assert.match(html, /id="open-quiz"[^>]*>Answer<\/button>/); assert.match(both(of({ id: 'z', questions: [q(1), q(2)], answers: [0, 0].map(() => ({ pick: 0, state: 'recorded' })), unsent: 'no', told: 'no' }, brief({ left: 0, unsent: 'no' }))), /id="open-quiz"[^>]*>Open<\/button>/, 'nothing left to answer, so it doesn’t say so')
   // Alone, and even with someone stuck, it is there and first.
@@ -454,7 +454,7 @@ test('a quiz is the first row of its Voyage’s Needs you, counted there, and th
   // A plan is read and approved in the Plan. The row leads there.
   v = of({ approval: { open: 'p1', covers: ['p1'] } }, { left: 0, total: 0, plan: 'approve' }, { decisions: [ask('p1')], steps: [{ id: 'a', title: 'Draw it', status: 'waiting', ...by }] })
   html = both(v)
-  assert.match(html, /<li data-need="plan">[\s\S]*The plan<[\s\S]*data-open-waiting="plan"/)
+  assert.match(html, /<li data-need="plan" data-need-card>[\s\S]*The plan is ready<[\s\S]*data-open-waiting="plan"/)
 })
 
 test('while the Engine is off no place gives a number or says that nothing waits', () => {

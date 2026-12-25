@@ -346,8 +346,8 @@ test('what was decided is shown from the journal, as the record says it was made
   assert.equal(v.decisions.length, 2, 'Open decisions still come from the brief alone')
   const html = journalHTML(v)
   // The record's own account is quoted, and the time says it is when the ruling was recorded.
-  assert.match(text(html), /Decided.*Name the home\?\s*<p data-resolution>Dogfood\.<\/p>\s*<p data-source>Reported by First mate · Recorded \d/s)
-  assert.match(text(html), /Merge R1\?\s*<p data-resolution>Merge once ci passes\.<\/p>\s*<p data-source>“owner in chat, reported by First mate” · Outside Marlotte · Recorded \d/s)
+  assert.match(text(html), /Decided.*Dogfood\.\s*<p data-asked>Name the home\?<\/p>\s*<p data-source>Reported by First mate · Recorded \d/s)
+  assert.match(text(html), /Merge once ci passes\.\s*<p data-asked>Merge R1\?<\/p>\s*<p data-source>“owner in chat, reported by First mate” · Outside Marlotte · Recorded \d/s)
   // Free text may wrap; the short segments break only between themselves, never before a separator.
   assert.match(html, /<span data-free>“owner in chat, reported by First mate” ·<\/span> <span>Outside Marlotte ·<\/span> <span>Recorded \d/)
   // History comes after the handoff, the three newest shown and the rest behind one disclosure.

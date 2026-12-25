@@ -475,7 +475,7 @@ async function fades(s, name, file) {
       const open = async () => { await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.waitForSelector('[data-now]') }
       try {
         await s.show(); await open(); await page.waitForTimeout(400); await s.shot(`no-plan-${width}`)
-        check(`ask for a plan ${width}: the words and what can be done stand under the heading, in one card`, await plan.locator('h2, [data-now-line], [data-ask-plan]').evaluateAll((a, wide) => { const [head, line, press] = a.map(x => x.getBoundingClientRect()); return a.length === 3 && line.top >= head.bottom && press.top >= line.bottom && (wide ? Math.abs(press.left - line.left) < 1 : press.left > head.left && press.right < innerWidth - head.left) }, width > 700))
+        check(`ask for a plan ${width}: the words and what can be done stand under the heading, in one card`, await plan.locator('h2, [data-now-line], [data-ask-plan]').evaluateAll(a => { const [head, line, press] = a.map(x => x.getBoundingClientRect()); return a.length === 3 && line.top >= head.bottom && press.top >= line.bottom && press.left > head.left && press.right > line.right - 1 }))
         await plan.locator('[data-ask-plan]').click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
         check(`ask for a plan ${width}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Please propose a plan/.test(await text(page.locator('[data-own-item=you]'))) && await page.locator('[data-own-box] textarea').inputValue() === '', s.lines)
         await open()

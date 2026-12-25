@@ -115,7 +115,7 @@ export const askedFor = (a: Ask) => a.name ?? person(a.role) + (a.kind === 'ques
 export const askers = (list: Ask[]) => list.filter((a, i) => list.findIndex(b => b.role === a.role && b.kind === a.kind && b.voyage === a.voyage && b.entry === a.entry) === i)
 // The button of one that asks: the press that moves it on, Copy where he has to run the command himself, or the way to whose conversation it is.
 export const askPress = (a: Ask) => copies(a.apart) ? `data-copy-command="${e(copies(a.apart)!)}"` : a.press ? `data-quiz-press="${a.press}" data-quiz-on="${e(a.on ?? '')}"${askWord(a) === 'Try again' ? ' data-again' : ''}` : `data-open-asker="${e(a.role)}"`
-export const askWord = (a: Ask) => copies(a.apart) ? 'Copy' : a.press === 'there' ? 'It’s there' : a.press === 'bring' ? bringWord(a.apart) : a.press === 'start' ? a.kind === 'halted' ? 'Carry on' : 'Start' : a.press === 'retry' ? 'Try again' : 'Open'
+export const askWord = (a: Ask) => copies(a.apart) ? 'Copy' : a.press === 'there' ? 'It’s there' : a.press === 'bring' ? bringWord(a.apart) : a.press === 'start' ? a.kind === 'halted' ? 'Carry on' : 'Start' : a.press === 'retry' ? 'Try again' : a.kind === 'stopped' ? 'See what happened' : 'Open'
 export const askHere = (a: Ask) => !!a.press || !!copies(a.apart)
 // Its row among what waits in its Voyage: done on the row itself, or in the conversation of whoever it is.
 export const askRow = (a: Ask) => ({ key: `still:${a.voyage ?? ''}:${a.entry}`, tab: 'overview' as const, name: askedFor(a), ask: a, ...(askHere(a) ? { focus: 'open-' + a.entry } : { asker: a.role }) })

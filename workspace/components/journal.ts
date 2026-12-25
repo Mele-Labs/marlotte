@@ -1,5 +1,5 @@
 import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
-import { asRead, doing, doingText, FEW, firstOf, nobodyNow, ours, UNPLANNED, type Doing, type Holder as Hand } from './at-work'
+import { asRead, doing, doingText, FEW, firstOf, type HomeOrder, homeRank, nobodyNow, ours, UNPLANNED, type Doing, type Holder as Hand } from './at-work'
 import { faceRow } from './face-row'; import { fold } from './fold'; import { doneCard, mateCard, nextStep, stepCard, type Known } from './now-card'
 import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, ownWord, restHTML, stillOwners, together, type Ask, type Hand as StepHand } from './hand'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
@@ -1020,10 +1020,10 @@ function decision(d: Decision, shared: string): string {
 }
 
 // What was chosen is told from what was written beside it.
-function answered({ answer: a, resolution }: Ruling): string {
-  const part = (name: string, text: string) => `<p data-resolution><span data-part>${name}</span> ${worded(text)}</p>`
-  if (!a) return `<p data-resolution>${worded(resolution.trim())}</p>`
-  return (a.choice ? part('Chose', a.choice) : '') + (a.words ? part(a.choice ? 'Note' : 'Own words', a.words) : '')
+// The answer leads, then what was asked, and the reason under it. An answer too long for that stands under its question.
+function answered({ question, answer: a, resolution }: Ruling): string {
+  const said = a ? a.choice || a.words || '' : resolution, lead = firstLine(said), rest = [otherLines(said), a?.choice ? a.words : ''].filter(Boolean).join('\n'), asked = worded(firstLine(question)), short = !!lead && lead.length <= 120
+  return (short ? `<strong>${worded(lead)}</strong><p data-asked>${asked}</p>` : `<strong>${asked}</strong>`) + aside(question) + (short ? rest && `<p data-resolution>${worded(rest)}</p>` : `<p data-resolution>${worded(said.trim())}</p>`)
 }
 
 // `change` is the quiz's question it answers, by number, when it can still be changed there.
@@ -1033,8 +1033,7 @@ function ruling(d: Ruling, change = -1, approved = false): string {
   // always named: any crew member can record an answer in the owner's words.
   const said = d.said ? { free: '“' + worded(d.said) + '”' } : ''
   return `<article data-ruling>
-    <div>${approved ? '<strong>You approved this plan.</strong>' : `<strong>${worded(firstLine(d.question))}</strong>${aside(d.question)}
-      ${answered(d)}`}
+    <div>${approved ? '<strong>You approved this plan.</strong>' : answered(d)}
       <p data-source>${mine(d) ? meta([['You', when(d.at)].filter(Boolean).join(', '), planNote(d.plan)])
         : meta([said, planNote(d.plan), source(d), d.at && when(d.at) ? 'Recorded ' + when(d.at) : ''])}</p>
     </div>
@@ -1107,14 +1106,14 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
 // line and acceptances wait on Engine data, so they are left out.
 export { diamond, unmarked }
 // `ask` is one about a step that stands still, whose button may move it on.
-type Card = { entry: string; question: string; note: string; open: string; subject?: Subject; told?: Told; ask?: Ask; press?: string; known?: Known; asker?: string }
+type Card = { mate?: string; entry: string; question: string; note: string; open: string; subject?: Subject; told?: Told; ask?: Ask; press?: string; known?: Known; asker?: string }
 
 // A settled row opens its card only when its question has left the Sitting's list, the one other way to it.
 // Each open row also offers Discuss and Dismiss. A dismissed row stays listed
 // and counted, with its Open and Reopen; the primary Open moves to the first row not dismissed.
 // ⌘⇧D still lands on the first row's Open, which a dismissed row keeps. `viewOnly` is the heading
 // in place of Needs you when nothing here can be answered.
-function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing needs you in this Voyage.', viewOnly = ''): string {
+function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing needs you in this Voyage.', viewOnly = '', part = false): string {
   const quiet = settled.length ? '<ul data-settled>' + settled.map(c =>
 {
     const name = c.open ? `<button type="button" id="open-${e(c.entry)}" ${c.open}="${e(c.entry)}">${worded(firstLine(c.question))}</button>` : worded(firstLine(c.question))
@@ -1129,12 +1128,13 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
   const lead = Math.max(0, states.findIndex(s => !s.collapsed))
   return `<section data-waiting data-needs-you="${viewOnly ? 'none' : open.length > 1 ? 'several' : 'one'}" aria-labelledby="journal-waiting">
     <h2 id="journal-waiting"><span>${headline}</span>${stale() ? '' : `<span data-count>${open.length}</span>`}${viewOnly ? '' : '<kbd data-keycap aria-hidden="true">⌘⇧D</kbd>'}</h2>
-    <ul data-needs>${open.map((c, i) => {
+    <ul data-needs${part ? '="part"' : ''}>${open.map((c, i) => {
       if (c.told) return `<li data-need="${e(c.entry)}" data-untold>${diamond}${untoldHTML(c.told, i === lead)}</li>`
       const { collapsed, returned } = states[i], said = 'need-' + c.entry
       if (c.known && !collapsed) return `<li data-need="${e(c.entry)}" data-need-card>${stepCard({ ...c.known, ask: { entry: c.entry, said, about: c.known.step.assignment?.entry === c.entry ? 'result' : c.asker ? 'answer' : 'still', does: c.ask ? askPress(c.ask) : `${c.open}="${e(c.entry)}"`, word: c.ask ? askWord(c.ask) : c.press ?? 'Open', first: !viewOnly && i === lead, says: c.asker ?? c.question, note: (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note, talk: c.subject && talkWords(c.subject, said) } })}</li>`
       const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still needs you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
       const own = `<button type="button" id="open-${e(c.entry)}" ${c.ask ? askPress(c.ask) : `${c.open}="${e(c.entry)}"`}${!viewOnly && i === lead && !collapsed && !c.ask?.apart?.discuss ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">${c.ask ? e(askWord(c.ask)) : c.press ?? 'Open'}</button>`, within = together(c.ask?.apart)
+      if (c.mate) return `<li data-need="${e(c.entry)}" data-need-card>${mateCard({ face: face('first-mate'), title: `<p id="${e(said)}">${worded(c.mate)}</p>`, line: note, button: own })}</li>`
       return `<li data-need="${e(c.entry)}"${collapsed ? ' data-dismissed' : ''}>${diamond}
       <div><p id="${e(said)}">${worded(firstLine(c.question))}</p>${aside(c.question)}${note ? `<p class="journey-note">${note}</p>` : ''}${c.ask?.apart ? restHTML(c.ask.apart, within ? own : '') : ''}</div>
       ${within ? '' : own}
@@ -1940,7 +1940,7 @@ function planColumn(v: Ready, approving?: ApprovalPlace): string {
 }
 
 // The step one that asks is on: the one it said, else the only one it has at work here.
-const askStep = (v: Ready, a: Ask) => { const has = v.steps.filter(s => s.status === 'running' && !passed(s) && s.assignment?.holder.role === a.role); return a.step ?? (has.length === 1 ? has[0].id : undefined) }
+const askStep = (v: Ready, a: Ask) => { const has = v.steps.filter(s => s.status === 'running' && !passed(s) && !inReview(s) && s.assignment?.holder.role === a.role); return a.step ?? (has.length === 1 ? has[0].id : undefined) }
 // What is known of each step, for its card (now-card.ts).
 const knownIn = (v: Ready) => { const { now, asked, move } = planStanding(v), act = !!v.sitting && freshRead(v)
   return (s: Step): Known => { const a = s.assignment, r = a?.handback?.returned, issue = a && !s.again ? problem(a) : ''
@@ -1952,7 +1952,7 @@ const stepOf = (v: Ready, w: Waiting) => { const id = w.ask ? !w.ask.apart && w.
 
 // Now: what is being worked on or on hold, and what comes next. No count: the Plan tab and the sidebar have it.
 function nowHTML(v: Ready, asking?: Asking, carded: (Step | undefined)[] = []): string {
-  const { active, complete, steps } = planStanding(v), known = knownIn(v), a = v.quiz?.approval
+  const { active, steps } = planStanding(v), known = knownIn(v), a = v.quiz?.approval
   const open = v.voyage.status === 'open', waits = open && planAsks(a), say = (words: string, button = '') => `<p data-now-line>${words}${button ? ' ' + button : ''}</p>`
   // What First mate is doing about it takes the line's place while there is anything (browser/development.ts).
   const at = (line = '') => `<div data-work-at="changes"></div>${line && `<div data-work-else>${line}</div>`}`
@@ -1968,10 +1968,10 @@ function nowHTML(v: Ready, asking?: Asking, carded: (Step | undefined)[] = []): 
       : !steps && !v.partial ? noPlan(v, ' data-now-line', asking) : '',
     open && !a && steps ? quizLine(v.quiz, v.voyage.slug, asking) : '',
   ].join('')
-  const going = steps && complete ? [...active, ...v.steps.filter(s => s.hand?.state === 'giving' && !active.includes(s)), ...v.steps.filter(s => s.status === 'failed' && !inReview(s)), ...v.steps.filter(s => s.status === 'held')].filter(s => !carded.includes(s)) : [], shown = going.slice(0, 5), next = !steps || !complete || waits ? undefined : v.steps.find(s => (s.status === 'queued' || s.status === 'waiting') && !going.includes(s) && !carded.includes(s)), told = steps && open && !freshRead(v) ? say('Activity update incomplete.') : ''
+  const live = open && freshRead(v), going = steps && live ? [...active, ...v.steps.filter(s => s.hand?.state === 'giving' && !active.includes(s)), ...v.steps.filter(s => s.status === 'failed' && !inReview(s)), ...v.steps.filter(s => s.status === 'held')].filter(s => !carded.includes(s)) : [], shown = going.slice(0, 5), next = !steps || !live || waits ? undefined : v.steps.find(s => (s.status === 'queued' || s.status === 'waiting') && !going.includes(s) && !carded.includes(s)), told = steps && open && !freshRead(v) ? say('Activity update incomplete.') : ''
   const cards = shown.map(s => stepCard(known(s))).join('') + (going.length > shown.length ? say(to('plan', `${going.length - shown.length} more in the plan`)) : '')
-  if (!lines && !told && !cards && !next) return nobodyNow(complete && freshRead(v), !!v.quiz?.working, needsHim(v).length, v.steps.every(s => s.accepted))
-  return `<section data-now${asks && lines === '<div data-work-at="plan"></div>' ? '="asks"' : lines || told || cards ? '' : '="next"'} aria-labelledby="journal-now"><h2 id="journal-now">Now</h2>${lines}${open && steps && !waits && !lines.includes('data-work-at') ? at() : ''}${told}${cards}${next ? nextStep(known(next)) : ''}<div data-session-readout></div></section>`
+  if (!lines && !told && !cards && !next) return nobodyNow(live, !!v.quiz?.working, needsHim(v).length, v.steps.every(s => s.accepted))
+  return `<section data-now${asks && lines === '<div data-work-at="plan"></div>' ? '="asks"' : lines || told || cards ? '' : '="next"'} aria-labelledby="journal-now"><h2 id="journal-now">Now</h2>${lines}${open && steps && !waits && !lines.includes('data-work-at') ? at() : ''}${told}${cards}${next ? nextStep(known(next), open && !lines && !told && !cards && !needsHim(v).length) : ''}<div data-session-readout></div></section>`
 }
 
 // `talk` is the owner's local state for Explain, Discuss, Clarify and Dismiss under Needs you.
@@ -2014,13 +2014,13 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   // What First mate left with no plan stands on its own card, under Now.
   const counted = needsHim(v), waits = counted.filter(w => w.focus !== 'work-over'), next = quizNeed(v.quiz)?.next
   const known = knownIn(v), carded = waits.map(w => stepOf(v, w))
-  const needOf = (w: Waiting): Card => {
+  const planCard = (v: Ready) => v.quiz!.approval!.revised ? { mate: 'First mate changed the plan', note: 'You approved an earlier version.' } : { mate: 'The plan is ready', note: planGist(v.steps) }, needOf = (w: Waiting): Card => {
     if (w.ask) return { entry: w.ask.entry!, question: w.name, note: w.ask.apart ? worded(apartWords(w.ask.apart)) : '', open: '', ask: w.ask }
     if (w.asker) return { entry: w.asker, question: w.name, note: w.need ? needNote(w.need) : '', open: 'data-open-asker' }
     const told = w.focus && v.told?.find(t => 'told:' + t.key === w.key)
     if (told) return { entry: w.key, question: w.name, note: '', open: '', told }
     const x = open.find(x => w.entry === ('decision' in x ? x.decision.entry : x.a.entry))
-    const row: Card = x ? asked(x) : { entry: w.key, question: w.name, note: w.key === 'quiz' && next ? worded(next) : w.key === 'plan' && v.quiz?.approval?.open && !v.quiz.approval.revised ? planGist(v.steps) : '', open: 'data-open-waiting', press: w.key === 'quiz' && quizOpen(v.quiz) ? 'Answer' : w.key === 'plan' && planAsks(v.quiz?.approval) ? 'Read the plan' : undefined }
+    const row: Card = x ? asked(x) : { entry: w.key, question: w.name, open: 'data-open-waiting', note: '', ...(w.key === 'quiz' && quizOpen(v.quiz) ? { mate: w.name, note: next ? worded(next) : '', press: 'Answer' } : w.key === 'plan' && planAsks(v.quiz?.approval) ? { ...planCard(v), press: 'Read the plan' } : {}) }
     return w.need?.stuck.length ? { ...row, note: [needNote(w.need, []), row.note].filter(Boolean).join(' · ') } : row
   }
   const owed = waits.map((w, i): Card => { const row = needOf(w); return carded[i] && freshRead(v) ? { ...row, known: known(carded[i]!), ...(w.asker && !w.ask ? { asker: w.need?.title ?? w.name, note: '' } : {}) } : row })
@@ -2034,7 +2034,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking,
   const quietNeeds = quiet(v) && !owed.length, late = unsentIn(v, v.voyage.slug).length > 0
   const requests = (!freshRead(v) || late || counted.length > waits.length) && quietNeeds ? '' : needsYou(owed, [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
-        pending ? 'The proposed change above waits for your review.' : late || counted.length > waits.length ? '' : undefined, viewOnly)
+        pending ? 'The proposed change above waits for your review.' : late || counted.length > waits.length ? '' : undefined, viewOnly, counted.length > waits.length)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
   const note = briefing(v)
   // The selected crew discussion opens in its reader. Before held work whenever held work is listed above the plan.
@@ -2322,7 +2322,7 @@ function homePhase(s: Step, actionable: boolean, fresh: boolean, asked = false):
 const withGoals = (needs: string, rows: string) => !rows ? needs : needs ? needs.replace(/<\/section>$/, () => `<h3 data-home-goals>No Voyage yet</h3><ul>${rows}</ul></section>`)
   : `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>No Voyage yet</span></h2><ul>${rows}</ul></section>`
 export type GoalNeed = { key: string; title: string; words: string }
-export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = '', goals: readonly GoalNeed[] = []): string {
+export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = '', goals: readonly GoalNeed[] = [], order?: HomeOrder): string {
   const goalRows = goals.map((g, i) => `<li>${attention.now() ? voyageLamp('off') : diamond}<div><p id="home-goal-${i}">${worded(g.words)}</p><p data-home-note>${e(unmarked(g.title))}</p></div>
       <button type="button" id="open-home-goal-${i}" data-open-goal="${e(g.key)}" aria-describedby="home-goal-${i}">Open</button></li>`).join('')
   const first = attention.now() ? withGoals(homeNeeds(v?.state === 'ready' ? v.voyage.slug : undefined), goalRows) : ''
@@ -2416,7 +2416,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     </section>${needsYou}${attention.now() ? attention.current() ? waitsHTML(v, [], [], true, true) : '' : waitsHTML(v, open, others, true, true)}`
   }
   const waits = attention.now() && !attention.current() ? '' : waitsHTML(v, actionable || attention.now() ? [] : open, actionable || attention.now() ? [] : others)
-  return `${v.lost ? `<p data-home-note role="status">${journalStatus(v)}</p>` : ''}${needsYou}${waits}${workHTML(v, actionable, start)}`
+  return `${v.lost ? `<p data-home-note role="status">${journalStatus(v)}</p>` : ''}${needsYou}${waits}${workHTML(v, actionable, start, order)}`
 }
 
 // Home names a Voyage as the owner would when the browser bridge supplies such a name.
@@ -2478,23 +2478,24 @@ export function voyageWide(v: Ready, r: Listed, actionable: boolean, goal?: stri
       </div>
     </section>`
 }
-function workHTML(v: Ready, actionable: boolean, start: string): string {
+function workHTML(v: Ready, actionable: boolean, start: string, order?: HomeOrder): string {
   const shown = v.voyages?.find(r => r.slug === v.voyage.slug)
   const list = shown ? v.voyages! : [v.voyage, ...v.voyages ?? []]
   const groups = new Map<string, Listed[]>()
   for (const r of list) { const id = memberOf(r) ?? ''; groups.set(id, [...groups.get(id) ?? [], r]) }
   const open = (r: Listed) => r.status === 'open' || r.status === 'held'
   const row = (r: Listed) => voyageCard(v, r, actionable, r.slug === v.voyage.slug ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`, true)
+  const waits = (r: Listed) => { const s = voyageStands(v, r, actionable); return s.waits || s.calls || attention.count(r.slug) > 0 }, rank = homeRank(order, list, r => waits(r) ? 0 : lightOf(r, v) || v.planning?.includes(r.slug) ? 1 : 2, freshRead(v) && !v.checking && (!attention.now() || attention.current()))
   const group = (id: string, all: Listed[]) => {
-    const live = all.filter(open), done = all.length - live.length, of = live.length ? live : all, rest = id ? of.length - FEW : 0
-    const rows = `<ul>${firstOf(of, rest > 0 ? FEW : of.length, r => { const s = voyageStands(v, r, actionable); return s.waits || s.calls ? 0 : lightOf(r, v) || v.planning?.includes(r.slug) ? 1 : 2 }).map(row).join('')}</ul>${rest > 0 ? `<button type="button" data-home-more data-mission="${e(id)}">${rest} more in ${e(agree(all, 'missionTitle') || missionName(id))}</button>` : ''}`
+    const live = all.filter(open), done = all.length - live.length, of = live.length ? live : all, few = firstOf(of, id ? FEW : of.length, r => rank([r]), r => !rank([r]) || waits(r)), rest = of.length - few.length
+    const rows = `<ul>${few.map(row).join('')}</ul>${rest > 0 ? `<button type="button" data-home-more data-mission="${e(id)}">${rest} more in ${e(agree(all, 'missionTitle') || missionName(id))}${icon('chev')}</button>` : ''}`
     if (!id) return (groups.size > 1 ? '<h3>In no Mission</h3>' : '') + rows
     const goal = agree(all, 'missionGoal')
     return `<div data-home-mission><h3><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span>${e(agree(all, 'missionTitle') || missionName(id))}</span>${live.length && done ? `<small>${done} finished</small>` : ''}</button></h3>
       ${goal ? `<p data-home-goal>${worded(goal)}</p>` : ''}</div>${rows}`
   }
   // Finished work in no Mission is in Past Voyages; it stands here only when nothing is under way.
-  const missions = [...groups].filter(([id]) => id), loose = groups.get(''), live = list.some(open)
+  const missions = [...groups].filter(([id]) => id).sort(([, a], [, b]) => rank(a) - rank(b)), loose = groups.get(''), live = list.some(open)
   return `<section data-home-work aria-labelledby="home-work"><div data-home-head><h2 id="home-work">${missions.length ? 'Missions' : 'Voyages'}</h2>${start}</div>
     ${missions.map(([id, all]) => group(id, all)).join('')}${loose && (!live || loose.some(open)) ? group('', loose) : ''}</section>`
 }

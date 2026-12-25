@@ -205,3 +205,25 @@ test('a step that is to be done again says so in Now and Next, and asks the owne
     assert.doesNotMatch(html, /finished this|Look at it|data-need=/, redo)
   }
 })
+
+test('a step’s card says what its holder does only where that is this step', () => {
+  const thread = [{ kind: 'tool', name: 'Bash', running: true }], now = html => html.match(/<section data-now[^]*?<div data-session-readout>/)[0]
+  // Two steps are theirs, and their session hasn't said which it is on.
+  let html = now(journalHTML(show(crew(role('engineer', 'working', { thread })), read([step('a', ENGINEER), step('b', ENGINEER)], [other('o', ENGINEER)]))))
+  assert.equal(html.match(/Engineer is working, and hasn’t said on which step/g).length, 2)
+  assert.doesNotMatch(html, /running a command|data-doing|<time>|data-lamp="(?!lit)/)
+  html = now(journalHTML(show(crew(role('engineer', 'working', { thread, on: { voyage: 's', step: 'a' } })), read([step('a', ENGINEER), step('b', ENGINEER)]))))
+  assert.equal(html.match(/data-doing="engineer"/g).length, 1); assert.match(html, /Engineer is running a command/)
+})
+
+test('Now has its cards when the page was sent less than the journal holds, as long as it adds up', () => {
+  const steps = [step('a', ENGINEER), step('b', ENGINEER, 'failed'), { id: 'c', title: 'Step c', status: 'waiting', level: 'recorded', at }], cards = more => { show(crew(role('engineer', 'working', { on: { voyage: 's', step: 'a' } })), undefined); return journalHTML(read(steps, [], more)).split('<div data-now-card').length - 1 }
+  assert.deepEqual([cards({}), cards({ omitted: 4, reconciled: true }), cards({ omitted: 4 })], [2, 2, 0])
+})
+
+test('a question is on the one step it can be about, and not on one whose result waits', () => {
+  const done = step('b', ENGINEER); done.assignment.handback = { entry: 'h', level: 'recorded', at, outcome: 'Done.', refs: [], commits: [], claims: [] }
+  show(crew(role('engineer', 'waiting', { on: { voyage: 's' } })), undefined)
+  const html = journalHTML(read([step('a', ENGINEER), done], [], { sitting: {}, asking: [{ role: 'engineer', kind: 'question', voyage: 's' }] }))
+  assert.equal(html.match(/Engineer can’t go on until you answer/g).length, 1); assert.equal(html.split('<div data-now-card').length - 1, 2)
+})

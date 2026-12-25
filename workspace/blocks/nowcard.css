@@ -24,6 +24,8 @@
 .development [data-now-band] > :is(span:not([data-lamp]), div:not([data-moves])) { flex: 1; min-width: 0; }
 .development .journey [data-now-band] p { margin: 0; }
 .development .journey [data-now-band] :is([data-now-why], [data-hand=ready]) { color: var(--ink-2); }
+/* Beside more than one line the light is level with the first. */
+.development [data-now-band]:has([data-now-why]) > [data-lamp] { align-self: start; }
 .development [data-now-band] > time { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .development [data-now-band] > :is([data-lamp], svg, button) { flex: none; }
 .development [data-journal] [data-now-band] button[type]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
@@ -41,6 +43,7 @@
 .development .journey [data-now-title] > p { margin: var(--talk-space-2) 0 0; }
 .development .journey [data-now-title] > p:first-child { margin: 0; color: var(--ink); font-size: 1.15em; font-weight: 650; line-height: 1.3; text-wrap: balance; }
 .development [data-now-mate] { padding-bottom: var(--talk-space-16); }
+.development [data-now-done]:not(:has(> [data-now-foot])) { padding-bottom: var(--talk-space-16); }
 .development [data-now-mate]:has(> [data-now-foot]) { padding-bottom: 0; }
 /* In the list of what needs them each is its own card, with no rules between. */
 .development [data-journal] [data-needs] > li[data-need-card] { display: block; padding: 0; border: 0; }
@@ -50,13 +53,15 @@
 .development [data-tone=failure] + [data-now-foot] { background: color-mix(in srgb, var(--failure) 14%, transparent); }
 .development [data-now-done] { margin-top: var(--talk-space-16); }
 .development [data-accepted-work] > h2 { margin-top: var(--talk-space-24); }
-@media (min-width: 48em) { .development [data-now-mate] > [data-now-foot] { display: flex; flex-wrap: wrap; padding-inline-start: calc(var(--face) + var(--talk-space-16) + var(--talk-space-14)); } .development [data-journal] [data-now-mate] > [data-now-foot] > button[type] { width: auto; } }
-/* Where the list of what waits is on the page, the head doesn't count it again, unless the count may be old. The owner can take the list off their page. */
-.development .journey[data-journal=ready]:has([data-needs]) [data-voyage-waiting]:not([data-voyage-waiting=then]) { display: none; }
+/* Where the whole list of what waits is on the page, the head doesn't count it again, unless the count may be old. The owner can take the list off their page. */
+.development .journey[data-journal=ready]:has([data-needs]:not([data-needs=part])) [data-voyage-waiting]:not([data-voyage-waiting=then]) { display: none; }
 /* On a phone the scene gives half its height to what needs the owner, and to a step's own page. */
 @media (max-width: 47.99em) { :root .development:has(.journey:not([hidden]) :is([data-needs], [data-view=step])) { --voyage-art: 100px; }
   .development .journey > [data-journal=ready]:is(:has([data-needs]), [data-view=step]) > [data-life=voyage] .life-picture { top: 22%; --picture: max(100cqw, 100cqh * 4.2); }
   .development .journey > [data-journal=ready]:is(:has([data-needs]), [data-view=step]) > [data-life=voyage]::after { background: linear-gradient(transparent 44%, color-mix(in srgb, var(--canvas) 78%, transparent) 72%, var(--canvas) 94%); } }
+@media (max-width: 47.99em) { .development .journey > [data-journal=ready]:not(:has([data-needs]), [data-view=step]) > [data-life=voyage]::after { background: linear-gradient(transparent 50%, color-mix(in srgb, var(--canvas) 78%, transparent) 72%, var(--canvas) 88%); } }
+/* The tab they are on shows what waits there itself. */
+.development [data-voyage-views] > [aria-current] > [data-waits] { display: none; }
 /* With nobody at work there is no Now, only Next, until First mate's own work comes to stand under it. */
 .development section[data-now=next]:has(> [data-work-at]:empty) > #journal-now { display: none; }
 .development .journey [data-now-band] > [data-hand=ready] { flex: 1 0 100%; }

@@ -271,7 +271,7 @@ const complaint = 'Ask a second pilot.'
       await s.push(view([], [], {}))
       await s.push({ ...view([]), decided: [{ ...by, by: 'owner', agent: false, question: d.question, resolution: 'Keep it\nbut by tide', asked: 've_7' }] })
       await s.tab('overview')
-      check(width + ' and so does the Voyage', await s.page.locator('[data-resolution]').innerText() === 'Keep it\nbut by tide', await s.page.locator('[data-resolution]').innerText())
+      check(width + ' and so does the Voyage', /^Keep it\n[^]*\nbut by tide\n/.test(await s.page.locator('[data-ruling]').innerText()), await s.page.locator('[data-ruling]').innerText())
       await s.close()
     })
     // Quit and opened again.

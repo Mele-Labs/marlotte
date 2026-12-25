@@ -41,7 +41,7 @@ async function sized(browser, width, height, theme) {
     await s.go('home'); await page.waitForTimeout(300)
     check(of + 'Home has the way to the plan, and no Approve', !(await presses(page)).length && /plan to approve/i.test(await text(page.locator('main'))), await text(page.locator('main')))
     await open(); await side('page'); await tab('overview')
-    check(of + 'Overview has two other things waiting, and the way to the plan', /Needs you 2 .*The plan 1 step, “.*” Read the plan .*Which harbour|Needs you 2 .*The plan 12 steps, starting with “.*” Read the plan .*Which harbour is first/.test(await text(page.locator('.journey').first())), await text(page.locator('.journey').first()))
+    check(of + 'Overview has two other things waiting, and the way to the plan', /Needs you 2 .*The plan is ready 1 step, “.*” Read the plan .*Which harbour|Needs you 2 .*The plan is ready 12 steps, starting with “.*” Read the plan .*Which harbour is first/.test(await text(page.locator('.journey').first())), await text(page.locator('.journey').first()))
     // The plan is on its own tab, so Overview has its row and nothing to approve.
     const row1 = page.locator('.journey [data-open-waiting=plan]')
     check(of + 'no steps and no Approve there, only that way', !await page.locator('.journey [data-plan], .journey [data-approve-yes]').count() && await row1.count() === 1, [await page.locator('.journey [data-plan], .journey [data-approve-yes]').count(), await row1.count()])

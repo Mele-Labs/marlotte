@@ -1559,8 +1559,8 @@ function open(cfg, o) {
   // about, or changed. Two of them, or one it only read, leave it unsaid, unless Marlotte gave it the work it is on.
   function workingOn(r, asked) {
     const started = new Map(), acted = new Set(), named = new Set()
-    const turn = asked ? r.thread.slice(0, Math.max(0, r.thread.indexOf(asked))) : r.thread
-    for (const { kind, name, input, about, running, error } of turn.slice(Math.max(0, turn.findLastIndex(arrived)))) {
+    const all = asked ? r.thread.slice(0, Math.max(0, r.thread.indexOf(asked))) : r.thread, turn = all.slice(Math.max(0, all.findLastIndex(arrived)))
+    for (const { kind, name, input, about, running, error } of turn) {
       if (kind === 'you' && about?.kind === 'Voyage') { acted.add(about.id); named.add(about.id) }
       const tool = kind === 'tool' && !running && !error && /^mcp__marlotte__(.+)$/.exec(name)?.[1]
       if (!tool || typeof input?.voyage !== 'string') continue
@@ -1571,7 +1571,7 @@ function open(cfg, o) {
       else if (['voyage_step', 'voyage_report'].includes(tool)) started.delete(key)
     }
     if (started.size) return started.size === 1 ? [...started.values()][0] : {}
-    return acted.size === 1 && (named.size === 1 || turn.some(i => arrived(i) && i.from === 'Marlotte' && acted.has(i.about?.id))) ? { voyage: [...acted][0] } : {}
+    return acted.size === 1 && (named.size === 1 || arrived(turn[0]) && turn[0].from === 'Marlotte' && acted.has(turn[0].about?.id)) ? { voyage: [...acted][0] } : {}
   }
   // What a crew member has asked the owner and hasn't been answered.
   const asking = () => [...roles.values()].flatMap(r => [...r.waiting.values()].map(i =>

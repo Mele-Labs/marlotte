@@ -86,7 +86,8 @@
   .development [data-board-block]::before { display: none; }
   .development [data-kind=page] h2, .development [data-journal] [data-kind=conversation] [data-own-head] { padding-inline-end: var(--board-gutter); }
   /* A button on the heading's line ends before the handle. */
-  .development [data-journal] [data-place-pages] [data-home-head] { --line: var(--desk-target); padding-inline-end: calc(var(--desk-target) + var(--talk-space-6)); }
+  .development [data-journal] [data-place-pages] [data-home-head] { --line: var(--desk-target); }
+  .development [data-journal] [data-board]:not([data-fixed], [data-lone]) [data-place-pages] [data-home-head] { padding-inline-end: calc(var(--desk-target) + var(--talk-space-6)); }
   /* It takes a thumb, into the page's margin and clear of that button. */
   .development [data-journal] [data-board-handle]::after { content: ''; position: absolute; inset: calc((var(--board-gutter) - var(--desk-target)) / 2) calc(-1 * var(--talk-space-14)) calc((var(--board-gutter) - var(--desk-target)) / 2) calc(-1 * var(--talk-space-10)); }
 }
@@ -179,7 +180,7 @@
   .development [data-home-brief] { margin-top: 0; }
   .development [data-home-brief] [data-board-add] { min-height: var(--desk-target); }
   .development [data-home-brief] [data-board-block] > [data-board-handle] { top: var(--talk-space-14); width: var(--desk-target); height: var(--desk-target); inset-inline-end: calc(-1 * var(--talk-space-14)); }
-  .development [data-home-brief] :is([data-home-head], section > h2, [data-ship-focus]) { padding-inline-end: calc(var(--desk-target) - var(--talk-space-4)); }
+  .development [data-home-brief] [data-board]:not([data-fixed], [data-lone]) :is([data-home-head], section > h2, [data-ship-focus]) { padding-inline-end: calc(var(--desk-target) - var(--talk-space-4)); }
 }
 /* Beside another block, a boat is no larger than where Missions has the row to itself. */
 @media (min-width: 48em) { .development [data-home-brief] [data-board-column]:not(:only-child) [data-home-work] li { max-width: var(--board-boat); } }

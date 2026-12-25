@@ -25,7 +25,7 @@ import { loading } from '../components/lamp'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { asRead } from '../components/at-work'
+import { asRead, type HomeOrder, inSight } from '../components/at-work'
 import { lights, relight } from './patch'
 import { afterPress, midway, released } from './released'
 import { holdsMessage, onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, roleArt, seated, messageAuthor, working, activity, activityLamp, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewMembers, crewDoes, crewStanding, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewItem, type CrewRole, type CrewView } from '../components/crew-conversation'
@@ -2943,7 +2943,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }
     sync = () => render(lastView)
     // Home as blocks. What the briefing draws, and what others draw into elements of their own, are its sections.
-    const homeNote = document.createElement('div'), own = [home.querySelector('[data-home-pages]'), port.roster ? duties : null].filter(x => x !== null)
+    const homeNote = document.createElement('div'), homeOrder: HomeOrder = {}, own = [home.querySelector('[data-home-pages]'), port.roster ? duties : null].filter(x => x !== null)
     let drawnHome = '', homeLights: HTMLElement[] = [], sections: Element[] = []
     if (port.journal) {
       brief.append(homeNote)
@@ -2951,7 +2951,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       homeBlocks = board(root, home, { conversation: () => 'none', ...(store ? { pages: pageBlocks(store) } : {}), dress() {} }, here && afterPress(here), homePlace(here))
     }
     paintBrief = () => {
-      const html = homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot()), goals.needs())
+      const html = homeHTML(lastView, shownMission(lastView), !!(lastView?.state === 'ready' && lastView.sitting), !!port.roster, crew && voyageStart(crew.snapshot()), goals.needs(), inSight(homeOrder, !home.hidden && document.visibilityState !== 'hidden'))
       // Who is at work changes often, and what he is pressing or reading stays through it.
       if (drawnHome && relight(brief, drawnHome, html, homeLights)) {
         drawnHome = html

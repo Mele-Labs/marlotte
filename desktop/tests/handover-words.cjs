@@ -125,7 +125,7 @@ test('a step that stands still says why and needs the owner, and one that goes o
 test('Home and the Voyage name the step and open whoever has it, with nothing of theirs drawn as markup', () => {
   const v = view({ hand: { role: 'engineer', state: 'stopped' } }, [{ role: 'engineer', of: 'engineer', kind: 'stopped', voyage: 'v', step: 's1', title: 'Send <b>it</b>' }].map(named))
   // On the Voyage the step's own card names it, so the line under it doesn't.
-  assert.match(plain(journalHTML(v)), /Pending work 1 E Send it It arrives\. Engineer stopped before it finished\. Open/)
+  assert.match(plain(journalHTML(v)), /Pending work 1 E Send it It arrives\. Engineer stopped before it finished\. See what happened/)
   assert.match(homeHTML(v), /Engineer stopped before finishing “Send &lt;b&gt;it&lt;\/b&gt;”/)
   for (const html of [journalHTML(v), homeHTML(v)]) {
     assert.doesNotMatch(html, /<b>it/)
@@ -143,7 +143,7 @@ test('each thing that stands still is named under Needs you with the one press t
     [ask('no-start', { role: 'engineer', press: 'retry', on: 'k' }), /Engineer couldn’t be started on “Send it”/, /data-quiz-press="retry" data-quiz-on="k"[^>]*>Try again</],
     [ask('ready', { role: 'engineer', press: 'start', on: 'v e s1' }), /Start “Send it”/, /data-quiz-press="start" data-quiz-on="v e s1"[^>]*>Start</],
     [ask('halted', { role: 'engineer', press: 'start', on: 'v e s1' }), /You stopped Engineer before “Send it”/, /data-quiz-press="start"[^>]*>Carry on</],
-    [ask('stopped', { role: 'engineer' }), /Engineer stopped before finishing “Send it”/, /data-open-asker="engineer"[^>]*>Open</],
+    [ask('stopped', { role: 'engineer' }), /Engineer stopped before finishing “Send it”/, /data-open-asker="engineer"[^>]*>See what happened</],
     [ask('not-sent', { role: 'engineer' }), /Engineer hasn’t started “Send it”/, /data-open-asker="engineer"/],
     [ask('unsure', { role: 'engineer' }), /Marlotte can’t tell whether Engineer has “Send it”/, /data-open-asker="engineer"/],
     [ask('no-mate'), /Start First mate, so Engineer can begin “Send it”/, /data-open-asker="first-mate"/],

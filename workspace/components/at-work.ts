@@ -50,6 +50,15 @@ export function nobodyNow(known: boolean, working: boolean, waits: number, accep
 }
 
 // Home shows this many Voyages of one Mission, and its page has them all. Those with the lowest `rank` come first, and
-// those alike stay in their order.
+// those alike stay in their order. One that waits on the owner is never left out.
 export const FEW = 3
-export const firstOf = <T>(all: readonly T[], most: number, rank: (one: T) => number): T[] => most >= all.length ? [...all] : [...all].sort((a, b) => rank(a) - rank(b)).slice(0, most)
+/** What waits on the owner or is worked on comes first on Home, as it stood when they opened it. The browser forgets the order
+ * while Home is out of sight. `whole` is whether enough was read to keep it. One that came since is among the rest. */
+export type HomeOrder = { kept?: Map<string, number> }
+export const inSight = (order: HomeOrder, sees: boolean): HomeOrder => (sees || (order.kept = undefined), order)
+export function homeRank<T extends { slug: string }>(order: HomeOrder | undefined, all: readonly T[], now: (one: T) => number, whole: boolean): (some: readonly T[]) => number {
+  const ranks = order?.kept ?? new Map(all.map(x => [x.slug, now(x)]))
+  if (order && whole) order.kept = ranks
+  return some => Math.min(2, ...some.map(x => ranks.get(x.slug) ?? 2))
+}
+export const firstOf = <T>(all: readonly T[], most: number, rank: (one: T) => number, always: (one: T) => boolean): T[] => most >= all.length ? [...all] : [...all].sort((a, b) => rank(a) - rank(b)).filter((x, i) => i < most || always(x))

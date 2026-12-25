@@ -2303,7 +2303,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-journal] article:is([data-decision], [data-ruling]) { grid-template-columns: minmax(0, 1fr); }
 .development [data-journal] [data-recommendation] { color: var(--ink-2); }
 .development [data-journal] [data-about]:not(:where([data-own] *)) { color: var(--ink-2); font-weight: 400; white-space: pre-line; overflow-wrap: anywhere; }
-.development [data-journal] [data-resolution] [data-part] { color: var(--ink-2); margin-inline-end: var(--talk-space-6); }
+.development [data-journal] [data-ruling] p[data-asked] { margin: 0; color: var(--ink-2); }
 .development [data-journal] [data-about][data-about]:not(:where([data-own] *)) { display: block; }
 .development [data-journal] :is(ul, h3) { margin-block: var(--talk-space-8) 0; }
 .development [data-journal] ul { padding-inline-start: var(--talk-space-16); }
