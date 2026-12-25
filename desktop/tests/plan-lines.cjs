@@ -59,6 +59,8 @@ test('lines come back with their steps, and are refused only where they say two 
   }
   assert.deepEqual([take(read).refs, take(read).no], [p.refs, undefined], 'copied back, nothing changes, not even the order')
   assert.deepEqual(take([{ id: 's1' }, { id: 's2' }]).refs, p.refs, 'left out, they stay')
+  assert.equal(lines.stale(p, read), undefined); assert.equal(lines.stale(undefined, [{ title: 'New', status: 'waiting' }]), undefined)
+  assert.match(lines.stale(p, [read[0], { ...read[1], status: 'running' }]), /“Step s2” as running\. Use voyage_step/)
   const other = { what: 'It is late', then: 'You are told.' }
   assert.deepEqual(take([read[0], { ...read[1], wrong: [other] }]).what, [['wont', 's1', NO.what], ['wrong', 's2', other.what]])
   assert.deepEqual(take([{ ...read[0], wont: [] }, read[1]]).what, [['wrong', 's2', LATE.what]])

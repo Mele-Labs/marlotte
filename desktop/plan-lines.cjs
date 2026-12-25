@@ -64,7 +64,12 @@ const input = {
 }
 // A step of voyage_plan, which takes one as voyage_read gives it.
 const mine = list => rows(`Its lines under ${list}, as voyage_read gives them. Leave it out to keep them.`, { what: { type: 'string' }, then: { type: 'string' } }, ['what', 'then'], { maxItems: MOST })
-const copied = step => ({ ...step, properties: { ...step.properties, wrong: mine('wrong'), wont: mine('wont'), status: text('Only what voyage_read said. It changes nothing: state does.') } })
+const copied = step => ({ ...step, properties: { ...step.properties, wrong: mine('wrong'), wont: mine('wont'), status: text('As voyage_read gave it, or left out. It moves no step.') } })
+// Why a step's status can't be taken: it is only read back, so one the plan doesn't have would look like a step that moved.
+function stale(plan, steps = []) {
+  const s = steps.find(s => s.status !== undefined && s.status !== (plan?.body.steps.find(x => x.id === s.id)?.status ?? 'waiting'))
+  if (s) return `The plan doesn’t have “${s.title}” as ${s.status}. Use voyage_step to move a step, or leave status out. Nothing was recorded.`
+}
 // Why these can't be recorded with these steps, or nothing. `asked` is whether First mate asked anything on this Voyage.
 function refuses(steps, refs, { situations = [], clash, ...lists }, asked) {
   if (clash) return clash
@@ -103,4 +108,4 @@ function unseen(questions, plan, asked) {
 const told = ({ lines = [], ...step }) => ({ ...step, ...Object.fromEntries(Object.keys(LISTS).flatMap(list => { const mine = lines.filter(l => l.list === list).map(({ what, then }) => ({ what, then })); return mine.length ? [[list, mine]] : [] })) })
 const said = lines => lines.map(({ list, what, then }) => `${LISTS[list]}: ${what.replace(/[.]$/, '')}. ${then}`)
 
-module.exports = { all, byId, carry, copied, crowded, given, hidden, input, left, moved, on, read, refuses, said, stepsOf, told, unseen }
+module.exports = { all, byId, carry, copied, crowded, given, hidden, input, left, moved, on, read, refuses, said, stale, stepsOf, told, unseen }

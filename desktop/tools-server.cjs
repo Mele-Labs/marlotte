@@ -303,7 +303,7 @@ const tools = [
       hold.writes(v.me, Said)
       if (!steps && !page && !wrong && !wont) throw new Said('Give steps, page or both, or a list of lines. Nothing was recorded.')
       if (!steps && !v.plan) throw new Said('This Voyage has no plan yet, so it needs steps. Nothing was recorded.')
-      if (page) await shownPage(page)
+      const old = lines.stale(v.plan, steps); if (old) throw new Said(old); if (page) await shownPage(page)
       const made = steps ? outline(steps, v.plan?.body.steps, v.all.filter(x => x.kind === 'plan')) : v.plan.body.steps, before = lines.byId(v.plan), given = lines.given(v.plan, made, steps, { wrong, wont }), refs = lines.carry(v.plan?.refs ?? [], made, given)
       const no = lines.refuses(made, refs, { situations, ...given }, v.all.some(d => d.kind === 'decision' && d.caller === v.caller && !d.refs?.length)); if (no) throw new Said(no)
       const now = made.map(s => approval.begun(s) && lines.moved(before.get(s.id), lines.on({ refs }, s)) ? { ...s, status: 'waiting' } : s)
