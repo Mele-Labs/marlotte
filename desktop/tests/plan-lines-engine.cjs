@@ -94,6 +94,31 @@ async function putBack({ fm, me, voyage, write }) {
   await fm.use('voyage_plan', { voyage: v, wrong: [{ ...LATE, then: 'Nothing is kept.' }] }); assert.deepEqual((await fm.use('voyage_plan', { voyage: v, steps: STEPS, wrong: [LATE] })).accepted_again, ['Send it']); assert.equal(me.approval(v).begun, undefined)
 }
 
+// An accepted step, and one whose result waits, given to someone else and then back.
+async function renamed({ fm, me, voyage, write }) {
+  const open = v => require('../acceptance.cjs').open(journal(v), require('../presses.cjs').book(host)), now = v => plan(v).body.steps[1], theirs = [STEPS[0], { ...STEPS[1], role: 'engineer' }]
+  const reported = async () => { const v = await voyage(); await write(v); await me.approve(v); for (const [step, state] of [['s1', 'done'], ['s2', 'running']]) await fm.use('voyage_step', { voyage: v, step, state }); await fm.use('voyage_report', { voyage: v, step: 's2', result: 'It arrived.' }); return v }
+  const a = await reported(); await me.accept(a, 's2'); await fm.use('voyage_step', { voyage: a, step: 's2', state: 'done' }); assert.equal(open(a).step(now(a)), true)
+  await write(a, { steps: theirs }); assert.deepEqual([now(a).status, open(a).step(now(a))], ['waiting', false])
+  assert.deepEqual([(await write(a)).accepted_again, now(a).status, open(a).step(now(a))], [['Send it'], 'done', true])
+  const b = await reported(); await write(b, { steps: theirs }); assert.deepEqual([now(b).status, open(b).waiting()], ['waiting', []])
+  assert.deepEqual([(await write(b)).result_waits, open(b).waiting().map(w => w.title)], [['Send it'], ['Send it']])
+  // Started in the same call, it is refused, and nobody is told that the owner is asked.
+  const c = await voyage(); await write(c); await me.approve(c); await fm.use('voyage_step', { voyage: c, step: 's1', state: 'running' }); const count = journal(c).length
+  await fm.refused('voyage_plan', { voyage: c, steps: [{ ...STEPS[0], role: 'engineer', state: 'running' }, STEPS[1]] }, /Record it with voyage_plan first, as a step that waits/)
+  assert.deepEqual([journal(c).length, me.approval(c).open], [count, undefined])
+}
+// A plan from before steps named anybody: naming someone on a step they accepted keeps that.
+async function firstNamed({ fm, me, voyage, write }) {
+  const v = await voyage(); await write(v); const { id, body } = plan(v)
+  run('--caller', 'agent:first-mate', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', randomUUID(), '--input', JSON.stringify({ voyage: v, kind: 'plan', level: 'recorded', supersedes: id, body: { ...body, revision: body.revision + 1, steps: body.steps.map(({ role, ...s }) => s) } }))
+  assert.equal(plan(v).body.steps[1].role, undefined); await me.approve(v)
+  for (const [step, state] of [['s1', 'done'], ['s2', 'running']]) await fm.use('voyage_step', { voyage: v, step, state })
+  await fm.use('voyage_report', { voyage: v, step: 's2', result: 'It arrived.' }); await me.accept(v, 's2'); await fm.use('voyage_step', { voyage: v, step: 's2', state: 'done' })
+  await write(v, { steps: [STEPS[0], { ...STEPS[1], role: 'engineer' }] })
+  const s = plan(v).body.steps[1]; assert.deepEqual([s.role, s.status, require('../acceptance.cjs').open(journal(v), require('../presses.cjs').book(host)).step(s)], ['engineer', 'done', true])
+}
+
 test('plan lines against the Engine', { timeout: 300_000 }, async t => {
   t.after(async () => { for (const stop of stops) stop(); await Promise.all(sessions.map(s => s.close())); engine?.kill('SIGKILL') })
   for (const d of [home, host]) fs.mkdirSync(d, { mode: 0o700 })
@@ -154,6 +179,8 @@ test('plan lines against the Engine', { timeout: 300_000 }, async t => {
     assert.deepEqual([stopped.stopped, plan(v).body.steps[1].status, kept(v)], [['Send it'], 'waiting', [as('wont', NO)]])
   })
   await t.test('an accepted step that is changed and put back is done again in that same entry', () => putBack({ fm, me, voyage, write }))
+  await t.test('a step given to someone else and back keeps the owner’s yes, or its result', () => renamed({ fm, me, voyage, write }))
+  await t.test('naming someone on a step accepted without a name keeps the yes', () => firstNamed({ fm, me, voyage, write }))
   await t.test('an accept of a result whose step changed first records nothing', () => tooLate({ fm, me, voyage, write }))
   await t.test('the steps voyage_read gives can be handed back, with one line or one title changed', () => handedBack({ fm, me, voyage, write }))
   await t.test('a line goes with its step or its list, and First mate is told', async () => {

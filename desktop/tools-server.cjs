@@ -114,7 +114,7 @@ async function ask(v, plan_, next) {
 async function unapproved(v, step) {
   const what = `The owner hasn’t approved “${step.title}” as it is worded now, so it can’t start. Nothing was recorded. `
   const a = approval.approvalOf(v.all ?? [], pressed), said = a?.answer, now = v.plan?.body.steps.find(s => s.id === step.id)
-  if (!now || !approval.same(now, step)) return new Said(what + 'Record it with voyage_plan first, as a step that waits.')
+  if (!now || !approval.alike(now, step)) return new Said(what + 'Record it with voyage_plan first, as a step that waits.')
   if (v.me !== 'first-mate') return new Said(what + 'Only First mate can ask them to. Tell First mate.')
   if (said?.choice === approval.CHANGES && approval.still(v.all, said.plan, v.plan)) return new Said(what + `They asked for changes to this plan: ${said.words} Change it with voyage_plan, and they are asked again. If it was only a question, answer it: they can still approve the plan as it is.`)
   try { await ask(v, v.plan.id, v.plan) } catch { return new Said(what + 'They couldn’t be asked just now. Try again. If it still fails, say in one sentence what you want to do and that it waits for them, with no tool names and none of this message.') }
@@ -149,7 +149,7 @@ function answerOf(v, d) {
 const changed = error => error.reason === 'already_superseded' ? new Said('Someone changed this Voyage since it was read, and nothing was recorded. Read it again, then make your change.') : error
 
 // A started step with other words, lines or crew member is other work, which hasn't started.
-const reworded = (was, now) => approval.begun(was) && !approval.alike(was, now)
+const reworded = (was, now) => approval.begun(was) && !approval.goesOn(was, now)
 // `past` is every plan before this one, so that the id of a step that was dropped is never another step's.
 function outline(steps, was = [], past = []) {
   const had = new Map(past.flatMap(p => p.body.steps).map(s => [s.id, s])), kept = new Map(was.map(s => [s.id, s])), ids = new Set(steps.map(s => s.id).filter(Boolean))

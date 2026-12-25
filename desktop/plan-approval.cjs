@@ -67,7 +67,9 @@ function approves(all, pressed, next) {
 // Whether the last thing the owner said to the plan is to change it. What was started goes on, and nothing new starts.
 const paused = (all, pressed) => approvalOf(all, pressed)?.answers.at(-1)?.choice === CHANGES
 const begun = s => ['queued', 'running', 'done', 'failed'].includes(s?.status)
+// Whether a started step goes on as it was. One recorded as done before steps named anybody is still done when it gets a name.
+const goesOn = (was, step) => alike(was, step) || was.status === 'done' && !was.role && same(was, step)
 // Whether recording `step` in the place of `was` starts it. Reporting how started work ended starts nothing.
-const starts = (was, step) => begun(step) && !(begun(was) && alike(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
+const starts = (was, step) => begun(step) && !(begun(was) && goesOn(was, step) && (was.status === step.status || ['done', 'failed'].includes(step.status)))
 
-module.exports = { alike, asks, ofPlan, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, named, paused, same, starts, still }
+module.exports = { alike, asks, ofPlan, APPROVE, CHANGES, QUESTION, approvalOf, approves, begun, dropped, goesOn, named, paused, same, starts, still }

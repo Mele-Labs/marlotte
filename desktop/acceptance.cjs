@@ -8,7 +8,7 @@
 //
 // It is the owner's only with the proof of a press. Any program on this Mac can record as person:owner.
 const { createHash } = require('node:crypto')
-const { approvalOf, approves, begun, named, same: alike } = require('./plan-approval.cjs'), { moved, on } = require('./plan-lines.cjs')
+const { alike, approvalOf, approves, begun, goesOn, named } = require('./plan-approval.cjs'), { moved, on } = require('./plan-lines.cjs')
 
 const OWNER = 'person:owner'
 const isOwner = name => name === 'owner' || String(name).startsWith('person:')
@@ -95,7 +95,7 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     const work = deciding(s.id), back = work && newest(work.id)
     if (!back) return { work }
     const now = on(plan, s), was = at(planAt(back.seq), s.id), told = going(plans, s.id, back.seq), { approved } = approval ??= approvalOf(all, pressed) ?? {}
-    const other = () => { const agreed = approved?.entry.seq > back.seq && at(approved.plan, s.id); return agreed !== false && !(agreed && alike(agreed, now)) }
+    const other = () => { const agreed = approved?.entry.seq > back.seq && at(approved.plan, s.id); return agreed !== false && !(agreed && goesOn(agreed, now)) }
     return { work, back, told, why: told ? 'again' : sentBack(back) ? 'sent' : was && !answers(plans, s.id, back.seq, was, now) ? 'words' : other() ? 'plan' : undefined, reworded: !!was && !alike(was, now) }
   }
   // Whether a step's result is no longer the owner's to judge, as it is done again (`now`, `again`) or waits for them to approve the plan (`plan`).
@@ -169,7 +169,7 @@ function unapproved(all, given, book) {
 function halted(all, steps, book) {
   if (!steps.length) return {}
   const work = open(all, book), done = steps.filter(s => work.plan.body.steps.some(x => x.id === s.id && work.step(x))).map(s => s.title)
-  return { stopped: steps.map(s => s.title), stop: 'These had started. Their words or lines changed, so they wait for the owner again. Stop any work on them.',
+  return { stopped: steps.map(s => s.title), stop: 'These had started. Their words, their lines or who does them changed, so they wait for the owner again. Stop any work on them.',
     ...(done.length ? { accepted_before: done, again: 'The owner had accepted these. Once they approve the change, they are done again. If the change needs no new work, put these back as they were and give the line to a step still to come.' } : {}) }
 }
 
