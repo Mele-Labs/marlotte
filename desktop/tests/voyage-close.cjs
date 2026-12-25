@@ -19,7 +19,7 @@ function voyage() {
   const about = e('voyage', { title: 'Count the notes', goal: 'A number', scope: 'mission:boat', status: 'open' }, { refs: [{ kind: 'url', id: 'marlotte:mission-name/The%20boat' }] })
   e('plan', { revision: 1, steps })
   const work = e('assignment', { step: 's', holder: { role: 'engineer' } }); e('handback', { assignment: work.id, outcome: '3' })
-  const w = { all, e, about, steps, sent: [], how: [], partial: false, pressed,
+  const w = { all, e, about, steps, sent: [], told: [], how: [], partial: false, pressed,
     accept() { const x = e('acceptance', { assignment: work.id, accepted_by: 'owner', judgment: 'Accepted.' }, { caller: OWNER, key: 'a' }); pressed.add(x.key) },
     async record(input, key) {
       w.sent.push(key)
@@ -36,7 +36,7 @@ function voyage() {
       return put()
     } }
   const host = open({ read: async () => { if (w.gone) throw Error('gone'); return { all: [...all], partial: w.partial } }, book: { pressed: x => pressed.has(x.key), saw: () => [] },
-    prove: a => pressed.add(a.key), record: w.record })
+    prove: a => pressed.add(a.key), record: w.record, done: (...of) => w.told.push(of) })
   w.press = (action, question = String(all.at(-1).seq)) => host.act({ action, voyage: 'count', question })
   return w
 }
@@ -63,7 +63,7 @@ test('a name given since is kept', async () => {
 test('nothing is recorded while something is left, or came since, or can’t be read', async () => {
   const cases = {
     'not accepted': [voyage(), 'changed'],
-    'a question waits': [ready(), 'changed', w => w.e('decision', { question: 'Which?', status: 'requested', waiting_on: 'owner' })],
+    'a question waits': [ready(), 'asks', w => w.e('decision', { question: 'Which?', status: 'requested', waiting_on: 'owner' })],
     'cut short': [ready(), 'unread', w => { w.partial = true }], 'not read': [ready(), 'unread', w => { w.gone = true }],
   }
   for (const [name, [w, says, first]] of Object.entries(cases)) {
@@ -114,8 +114,21 @@ test('who closed it stays the one who did, whoever renames it after', async () =
   await w.press('close')
   w.e('voyage', { title: 'Renamed', status: 'done' }, { supersedes: w.all.at(-1).id })
   assert.deepEqual(shown(w.all, by), { closed: { by: OWNER } })
+  w.e('voyage', { title: 'Renamed', status: 'archived' }, { supersedes: w.all.at(-1).id })
+  assert.deepEqual(shown(w.all, by), { closed: { by: OWNER } }, 'archived by First mate later')
   await w.press('reopen')
   assert.deepEqual(shown(w.all, by), {})
+  w.e('decision', { question: 'Which?', status: 'requested', waiting_on: 'owner' })
+  assert.deepEqual(shown(w.all, by), { asksOwner: true })
+})
+
+test('what is on record is said for First mate, by its own key, and what isn’t is not', async () => {
+  const w = ready(); w.how = ['lost', 'offline']
+  assert.deepEqual([await w.press('close'), w.told], ['unknown', []])
+  assert.equal(await w.press('close'), true)
+  assert.deepEqual(w.told, [[w.all.at(-1).key, 'count', 'close']])
+  const theirs = ready(); theirs.e('voyage', { title: 'Count the notes', status: 'done' }, { supersedes: theirs.about.id })
+  assert.deepEqual([await theirs.press('close'), theirs.told], [true, []], 'First mate closed it')
 })
 
 const v = more => ({ voyage: { status: 'open', through: 9 }, steps: [{ title: 'Count', accepted: true }], ...more })
@@ -127,17 +140,27 @@ test('the page names what stays open before the press', () => {
   assert.equal(closingHTML(v({ steps: [{ title: 'Count' }] })), '')
   assert.equal(closingHTML(v({ steps: [] })), '')
   assert.equal(closingHTML(v({ voyage: { status: 'open' } })), '')
+  assert.equal(closingHTML(v({ asksOwner: true })), '', 'a question or a plan waits for them')
 })
 test('a closed one says who closed it, and opens again', () => {
   const closed = (c, more) => words(closingHTML(v({ voyage: { status: 'done', through: 9 }, closed: c, ...more })))
   assert.equal(closed({ level: 'recorded', by: 'owner' }), 'You closed this Voyage Open it again')
   assert.equal(closed({ level: 'recorded', by: 'first-mate', agent: true }), 'First mate closed this Voyage Open it again')
   assert.equal(closed({ level: 'recorded', by: 'someone', outside: true }), 'This Voyage was closed under your name, not here Open it again')
+  assert.equal(words(closingHTML(v({ voyage: { status: 'archived', through: 9 }, closed: { level: 'recorded', by: 'owner' } }))), 'You closed this Voyage Open it again')
   assert.equal(closed(undefined), 'This Voyage is closed Open it again')
   assert.match(closed({ level: 'recorded', by: 'owner', at: '2026-01-02T10:00:00Z' }), /^You closed this Voyage · Jan 2, /)
   assert.match(closed({ level: 'recorded', by: 'owner' }, { steps: [{ title: 'Count' }] }), /Once it’s open, the crew can go on with what you approved\./)
 })
 test('a press that did nothing says what is known', () => {
   assert.match(closingFailed('close', 'unknown'), /didn’t hear whether the Voyage was closed\. Press again/)
+  assert.equal(closingFailed('close', 'asks'), 'A question here still waits for you.')
   assert.equal(closingFailed('reopen', false), 'The Voyage wasn’t opened again. Try again.')
+})
+test('the line for First mate stays over a restart, one for each Voyage, and is no press', () => {
+  const presses = require('../presses.cjs'), kept = [], keep = line => { book.add(line); kept.push(line) }, book = presses.parse(''), { shut } = presses.lets(book, keep)
+  shut('a', 'count', 'close'); shut('a', 'count', 'close'); shut('b', 'count', 'reopen')
+  assert.equal(kept.length, 2)
+  const again = presses.parse(kept.map(x => JSON.stringify(x)).join('\n'))
+  assert.deepEqual([again.shuts(), again.lines.size], [[{ key: 'b', voyage: 'count', action: 'reopen' }], 0])
 })

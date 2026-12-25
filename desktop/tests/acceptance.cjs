@@ -137,6 +137,7 @@ real('they close it and open it again, over a restart, and the Engine has all of
   const again = await w.see()
   assert.deepEqual([again.voyage.status, again.closed, said(again)], ['open', undefined, true])
   assert.deepEqual(w.entries().slice(before).map(x => [x.kind, x.caller, x.body.status]), [['voyage', 'person:owner', 'done'], ['voyage', 'person:owner', 'open']])
+  assert.deepEqual(require('../presses.cjs').book(w.state).shuts(), [{ key: w.entries().at(-1).key, voyage: w.voyage, action: 'reopen' }], 'kept for First mate')
   w.report('There are 5.')
   assert.equal(await press('close'), 'changed', 'a newer result waits for them')
 })

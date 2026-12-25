@@ -1164,7 +1164,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     need(view?.state === 'ready')
     return answered(() => sitting.act(request, view))
   })
-  const closes = sitting && voyageClose.open({ read: voyage => entries(cfg, voyage), book: sitting, prove: sitting.prove, record: voyageClose.recorder(cfg) })
+  const closes = sitting && voyageClose.open({ read: voyage => entries(cfg, voyage), book: sitting, prove: sitting.prove, record: voyageClose.recorder(cfg), done: sitting.lets.shut })
   if (quiz) handle('quiz-act', async (sender, request) => {
     // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
     need(view?.state === 'ready' && request && typeof request.voyage === 'string')
