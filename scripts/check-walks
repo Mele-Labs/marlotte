@@ -10,10 +10,11 @@ side: one is always under way, and another starts only while the load is below t
 its turn from scripts/lane. With a commit it runs that commit's own scripts in a new worktree, else this working tree.
 
 It prints a line for each command as it ends, then what still ran nowhere and why. It ends with 1 when one fails, runs
-no test, skips one, or runs fewer files than name it, and when a file says "not run" and names no command, unless
+no test, skips one, or runs more or fewer files than name it, and when a file says "not run" and names no command, unless
 ELSEWHERE below says why. A walk that reached its own time limit with nothing failed "ran out of time". That is no
 pass, and no fault found either, so with nothing worse this ends with 75. The load is printed beside whatever didn't
-pass. It needs macOS, Node, tsc and what those scripts need. Their own first lines say what a pass of each does not show.
+pass. PASSED covers only tests that say "not run" when they skip. One that skips in other words is seen by nobody here.
+It needs macOS, Node, tsc and what those scripts need. Their own first lines say what a pass of each does not show.
 """
 import os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -49,13 +50,19 @@ def find(tests):
     return commands, nowhere
 
 
+def end(child):
+    """Tells all it started to stop. macOS refuses that for one that has ended and wasn't waited for yet."""
+    try: os.killpg(child.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError): pass
+
+
 def start(command, tree, log, env):
     """Runs one command in a group of its own, so that stopping this stops it with all it started."""
     with turn, open(log, "w") as out:
         if stopping.is_set(): return 1
         child = subprocess.Popen(command, cwd=tree, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         running.add(child)
-        if stopping.is_set(): os.killpg(child.pid, signal.SIGTERM)
+        if stopping.is_set(): end(child)
     # Woken every second, so that a signal is heard.
     while True:
         try: code = child.wait(1); break
@@ -68,9 +75,7 @@ def stop(*_):
     """Tells each once: a second signal would stop them while they remove their folders."""
     if stopping.is_set(): return
     stopping.set()
-    for child in list(running):
-        try: os.killpg(child.pid, signal.SIGTERM)
-        except ProcessLookupError: pass
+    for child in list(running): end(child)
 
 
 def verdict(code, files, text):
@@ -80,10 +85,14 @@ def verdict(code, files, text):
     ran = len([n for n in passed if n])
     limit = re.search(r"test timed out after (\d+)ms", text)
     if sum(count("fail")): return "FAIL", f"{sum(count('fail'))} failed", sum(passed)
-    if limit: return "TIME", f"ran out of time at its limit of {int(limit[1]) // 1000} s, with nothing failed", sum(passed)
+    if limit:
+        # One started by itself that crashes has no summary, and Node ends with its version.
+        if re.search(r"^Node\.js v\d", text, re.M): return "FAIL", "a file crashed", sum(passed)
+        less = f". Only {len(passed)} of its {len(files)} files ran" if len(passed) < len(files) else ""
+        return "TIME", f"ran out of time at its limit of {int(limit[1]) // 1000} s, with nothing failed{less}", sum(passed)
     if code: return "FAIL", f"ended with {code}", sum(passed)
     if sum(count("skipped")) + sum(count("cancelled")) + sum(count("todo")): return "FAIL", "skipped some", sum(passed)
-    if ran < len(files): return "FAIL", f"ran {ran} of its {len(files)} files", sum(passed)
+    if ran != len(files): return "FAIL", f"ran {ran} files, and {len(files)} name it", sum(passed)
     return "pass", "", sum(passed)
 
 
@@ -159,6 +168,7 @@ def main():
         sys.exit("usage: D3_INPUTS=<packaging seed> scripts/check-walks <Electron.app> [commit]")
     if not shutil.which("tsc"): sys.exit("check-walks: tsc is not on PATH")
     for sign in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): signal.signal(sign, stop)
+    os.environ.pop("NODE_OPTIONS", None)  # It could leave tests out, as --test-name-pattern does.
     began, electron, tree = time.time(), os.path.realpath(sys.argv[1]), root
     logs = Path(tempfile.mkdtemp(prefix="d21-walks-", dir="/private/tmp"))
     if len(sys.argv) == 3:

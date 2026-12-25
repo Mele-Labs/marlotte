@@ -21,7 +21,7 @@ function made(t, walks, more = {}) {
   git('init', '--quiet'); git('add', '.'); git('commit', '--quiet', '-m', 'Start')
   const { NODE_TEST_CONTEXT, ...env } = process.env
   const args = [path.join(at, 'scripts/check-walks'), path.join(at, 'Electron.app'), ...(more.args ?? [])]
-  return { at, start: [args, { cwd: at, encoding: 'utf8', env: { ...env, D3_INPUTS: at, PATH: `${at}/bin:${env.PATH}` } }] }
+  return { at, start: [args, { cwd: at, encoding: 'utf8', env: { ...env, ...more.env, D3_INPUTS: at, PATH: `${at}/bin:${env.PATH}` } }] }
 }
 const swept = said => { const logs = /logs in (\S+)/.exec(said)?.[1]; if (logs) fs.rmSync(logs, { recursive: true, force: true }) }
 const run = m => { const x = spawnSync('python3', ...m.start); swept(x.stdout); return [x.status, x.stdout + x.stderr] }
@@ -52,13 +52,27 @@ test('one that ran out of time after a failure has failed', mac, t => {
   const [code, said] = run(made(t, { one: slow.replace('() => {}', "() => { throw Error('no') }") }))
   assert.equal(code, 1, said); assert.match(said, /FAIL {2}scripts\/check-one/)
 })
-for (const [what, body, why] of [['runs nothing', '', /ran 0 of its 1 files/], ['skips its tests', "test('no', { skip: true }, () => {})", /skipped some/]])
+for (const [what, body, why] of [['runs nothing', '', /ran 0 files, and 1 name it/], ['skips its tests', "test('no', { skip: true }, () => {})", /skipped some/]])
   test(`one that ${what} fails it`, mac, t => { const [code, said] = run(made(t, { one: body })); assert.equal(code, 1, said); assert.match(said, why) })
 test('a command that leaves out one of the files that name it fails it', mac, t => {
   const other = "return require('node:test')('b', { skip: 'not run: needs the Engine that scripts/check-one builds' })"
   const [code, said] = run(made(t, { one: ok }, { files: { 'desktop/tests/b.cjs': other } }))
-  assert.equal(code, 1, said); assert.match(said, /ran 1 of its 2 files/)
+  assert.equal(code, 1, said); assert.match(said, /ran 1 files, and 2 name it/)
 })
+test('a file that names a command which runs two others fails it', mac, t => {
+  const two = '#!/bin/sh\necho "test(\'fine\', () => {})" | sed "s/^/const test = require(\'node:test\');/" > a.cjs\nnode a.cjs\nnode a.cjs\n'
+  const [code, said] = run(made(t, { one: ok }, { files: { 'scripts/check-one': two } }))
+  assert.equal(code, 1, said); assert.match(said, /2 passed.*ran 2 files, and 1 name it/)
+})
+test('the caller’s NODE_OPTIONS leave no test out', mac, t => {
+  const [code, said] = run(made(t, { one: "test('broken', () => { throw Error('no') })\n" + ok }, { env: { NODE_OPTIONS: '--test-name-pattern=fine' } }))
+  assert.equal(code, 1, said); assert.match(said, /\n {8}broken\n/)
+})
+for (const [what, then, code, why] of [['never started', 'exit 1', 75, /TIME .*Only 1 of its 2 files ran/], ['crashed', 'node -e "throw Error()"', 1, /FAIL .*a file crashed/]])
+  test(`one that ran out of time, and whose other file ${what}`, mac, t => {
+    const files = { 'desktop/tests/b.cjs': "return require('node:test')('b', { skip: 'not run: needs the Engine that scripts/check-one builds' })", 'scripts/check-one': `#!/bin/sh\nnode desktop/tests/one.cjs x\n${then}\n` }
+    const [ended, said] = run(made(t, { one: slow }, { files })); assert.equal(ended, code, said); assert.match(said, why)
+  })
 test('a test that is not run and names no command fails it, and one it knows of doesn’t', mac, t => {
   const no = why => `return require('node:test')('x', { skip: 'not run: ${why}' })`
   const known = { 'desktop/tests/try-marlotte.cjs': no('needs a seed') }
@@ -75,6 +89,18 @@ test('a command that names no script fails it, and the others still run', mac, t
 test('without its Engine it walks nothing', mac, t => {
   const m = made(t, { one: ok }, { engine: '#!/bin/sh\nexit 1\n' }), [code, said] = run(m)
   assert.equal(code, 1, said); assert.match(said, /no Engine/); assert.ok(!fs.existsSync(path.join(m.at, 'ran')))
+})
+test('told to stop, one that has ended and wasn’t waited for keeps no other from being told', mac, () => {
+  const both = `import subprocess, sys, time
+space = {"__file__": sys.argv[1], "__name__": "x"}
+exec(open(sys.argv[1]).read().rsplit("main()", 1)[0], space)
+over = subprocess.Popen(["true"], start_new_session=True); time.sleep(.5)
+live = subprocess.Popen(["sleep", "30"], start_new_session=True)
+space["running"] = [over, live]
+try: space["stop"]()
+finally: live.poll() is None and time.sleep(.5); print(live.poll()); live.kill()`
+  const x = spawnSync('python3', ['-c', both, script], { encoding: 'utf8' })
+  assert.equal(x.stdout.trim(), '-15', x.stderr)
 })
 test('stopped, it stops what it started and settles nothing', mac, async t => {
   const m = made(t, { one: ok }, { files: { 'scripts/check-one': '#!/bin/sh\ntrap "echo gone > gone; exit 1" TERM\necho one > ran\nsleep 30 & wait\n' } })
