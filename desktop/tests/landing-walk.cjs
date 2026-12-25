@@ -173,7 +173,7 @@ async function leftOut() {
   await tab('plan'); await me.click('article[data-step=s4] [data-quiz-press=bring]')
   // Step 3 never committed the file that step 4 took out, so no merge of the two can take it out of the project: it is there, and
   // the app says so until that is settled. First mate's stand-in settles nothing, so it is done here by hand.
-  await row('s4', 'The work is in the project, and so is work it had taken out, which came in with an earlier step.'); await bothOf('s4', '5-back'); assert.ok(there('s4') && there('tides'))
+  await row('s4', 'Something this step removed is back in the project. First mate corrects that, and you accept the correction before it goes in.'); await bothOf('s4', '5-back'); assert.ok(there('s4') && there('tides'))
   git('rm', '-q', 'tides.txt'); git('commit', '-qm', 'As step 4 left it'); await isIn('s4')
 }
 async function rewritten() {

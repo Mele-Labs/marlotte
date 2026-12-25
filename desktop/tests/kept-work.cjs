@@ -208,10 +208,13 @@ test('one kept wrongly shows only its own changes, is the same however often it 
 test('accepted work that an earlier merge lost isn’t said to be in: First mate settles it, and then it is', async () => {
   const x = await two('lost', wrongly), { w, r, one } = x, mate = w.crew['first-mate']; mate.busy = undefined
   git(r.project, 'merge', '-q', '--no-ff', '-m', 'As it was put in before', x.other); w.accept('s2'); await x.in('s2'); w.accept('s1')
-  await w.until(() => w.told('first-mate').some(t => t.includes('isn’t whole in the project')))
+  await w.until(() => w.told('first-mate').some(t => t.includes('are missing from the project')))
   assert.deepEqual([w.hand('s1').hand.state, w.hand('s1').hand.placed, x.there()], ['clash', false, [false, false, true]])
   const told = mate.thread.at(-1).text, command = /“(git diff .*?--3way)”/.exec(told)[1]; assert.ok(told.includes('a1.txt') && told.includes(one), told)
-  w.start(); await w.go(); await w.rest(); assert.equal(w.told('first-mate').filter(t => t.includes('isn’t whole')).length, 1)
+  assert.equal(w.told('first-mate').filter(t => t.includes('are missing from')).length, 1)
+  // One sent under the title it had before counts, so a restart doesn't tell them again.
+  mate.thread.at(-1).text = told.replace(/^.*/, '“Send the reminder” isn’t whole in the project'); w.start(); await w.go(); await w.rest()
+  assert.deepEqual(w.told('first-mate').filter(t => /are missing from|isn’t whole/.test(t)), ['“Send the reminder” isn’t whole in the project'])
   const own = join(r.project, '.claude/worktrees/first-mate'); git(r.project, 'worktree', 'add', '-q', '-b', 'first-mate', own, 'main')
   require('node:child_process').execSync(command, { cwd: own }); git(own, 'commit', '-qm', 'Back'); const settled = await keep(own, r.project)
   const given = w.put('tides', MATE, 'assignment', { step: 's1', holder: { role: 'first-mate' } }); w.put('tides', MATE, 'handback', { assignment: given.id, outcome: 'Back.' }, { refs: [refTo(settled)] }); w.accept('s1')
@@ -286,8 +289,8 @@ test('a file an earlier step never committed, taken out by the next, is told onc
     const r = setup('took out ' + order), w = world({ steps: [ONE, TWO], project: r.project }), in_ = id => w.until(() => w.hand(id).hand?.placed); w.crew['first-mate'].busy = undefined; w.approve(); await w.go(); await until(() => w.told('engineer').length)
     r.write({ 'a.js': 'alpha\n' }); w.report('s1', 'tides', [refTo(await r.kept())]); w.mark('s1', 'done'); r.commit({ 'a.js': null, 'c.js': 'c\n' })
     w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.report('s2', 'tides', [refTo(await r.kept())]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
-    w.accept(order[0]); await in_(order[0]); await w.rest(); assert.deepEqual(w.told('first-mate').filter(t => t.includes('took out')), []); w.accept(order[1])
-    await w.until(() => w.told('first-mate').some(t => t.includes('took out work that is in the project'))); assert.deepEqual([w.hand('s1').hand.placed, w.hand('s2').hand.state], [true, 'clash'])
+    w.accept(order[0]); await in_(order[0]); await w.rest(); assert.deepEqual(w.told('first-mate').filter(t => t.includes('is back in the project')), []); w.accept(order[1])
+    await w.until(() => w.told('first-mate').some(t => t.includes('removed is back in the project'))); assert.deepEqual([w.hand('s1').hand.placed, w.hand('s2').hand.state], [true, 'clash'])
     // Settled by hand, it is over.
     git(r.project, 'rm', '-q', 'a.js'); git(r.project, 'commit', '-qm', 'Out'); await in_('s2')
   }
@@ -302,13 +305,13 @@ test('a file taken out by one step and written again by the next is there on pur
   }
   w.crew.engineer.state = 'idle'; w.accept('s3'); await in_('s3'); w.accept('s4')
   await w.until(() => w.hand('s4').hand?.why === 'back'); assert.deepEqual([read(r.project, 's4.txt'), read(r.project, 'tides.txt'), w.hand('s4').hand.state], ['s4\n', tides, 'clash'])
-  await w.until(() => w.told('first-mate').some(t => t.includes('took out work that is in the project')))
+  await w.until(() => w.told('first-mate').some(t => t.includes('removed is back in the project')))
   // The last step has it on purpose, so nothing is left to settle.
   w.accept('s5'); await in_('s5'); await in_('s4'); assert.equal(read(r.project, 'tides.txt'), tides)
 })
 test('moved by the owner’s own hand onto a commit kept wrongly, the project is seen to lack the first step’s work', async () => {
   const x = await two('forwarded', wrongly), { w, r } = x; w.crew['first-mate'].busy = undefined
-  git(r.project, 'merge', '-q', '--ff-only', x.other); w.accept('s1'); await w.until(() => w.told('first-mate').some(t => t.includes('isn’t whole in the project'))); assert.equal(w.hand('s1').hand.placed, false)
+  git(r.project, 'merge', '-q', '--ff-only', x.other); w.accept('s1'); await w.until(() => w.told('first-mate').some(t => t.includes('are missing from the project'))); assert.equal(w.hand('s1').hand.placed, false)
 })
 // Pairs of steps made at random: SEEDS=<how many> and FIRST=<from which> for more of them, or one again.
 test('of any two steps, every accepted line is in the project or First mate was told', { timeout: 3_600_000 }, async () => {
@@ -326,7 +329,7 @@ test('of any two steps, every accepted line is in the project or First mate was 
       }
     }
     const own = (now, was, name) => [...new Set(now.split('\n'))].filter(l => l.startsWith(name) && !was.includes(l + '\n'))
-    const w = world({ steps: [ONE, TWO], project: r.project }), mate = w.crew['first-mate'], told = () => w.told('first-mate').filter(t => /clashes with|isn’t whole|took out/.test(t)); mate.busy = undefined
+    const w = world({ steps: [ONE, TWO], project: r.project }), mate = w.crew['first-mate'], told = () => w.told('first-mate').filter(t => /clashes with|are missing from|is back in/.test(t)); mate.busy = undefined
     w.approve(); await w.go(); await until(() => w.told('engineer').length)
     const committed = rnd(2), way = pick(['fresh', 'on', 'on', 'squashed', 'reset']); step('alpha'); if (committed) r.commit({}); const a = all_(r.copy), one = await r.kept()
     if (way === 'fresh' || way === 'reset') { git(r.copy, 'add', '-A'); git(r.copy, 'stash', '-q'); if (way === 'fresh') git(r.copy, 'checkout', '-q', '-b', 'second', 'main'); else git(r.copy, 'reset', '-q', '--hard', 'main') }
