@@ -268,7 +268,10 @@ real('above Accept, a step with other words than its result was made for says so
     const w = await accepted(); w.plan(change); const v = await w.see()
     for (const html of [screens.stepHTML(v, 's'), screens.resultsHTML(v)]) { assert.equal(words(html).split(SINCE).length, 2, words(html)); assert.ok(html.indexOf(SINCE) < html.indexOf('data-sitting-action="accept"')) }
   }
-  const w = await accepted(); w.plan({ status: 'waiting' }); const v = await w.see(), as = more => words(screens.resultsHTML({ ...v, steps: [{ ...v.steps[0], assignment: { ...v.steps[0].assignment, ...more } }] }))
+  const w = await accepted(); w.plan({ status: 'waiting' }); const v = await w.see(), as = (more, html = v => screens.resultsHTML(v)) => words(html({ ...v, steps: [{ ...v.steps[0], assignment: { ...v.steps[0].assignment, ...more } }] }))
+  // One that counts again hasn't changed since they accepted it, so nothing says it has.
+  for (const html of [screens.resultsHTML, v => screens.stepHTML(v, 's'), screens.journalHTML, screens.homeHTML]) assert.doesNotMatch(as({ redo: 'plan', stays: true }, html), /Changed after you accepted it|(^|\s)\.(\s|$)/)
+  assert.match(as({}), /Changed after you accepted it\./); assert.match(as({ redo: 'plan', stays: true }, v => screens.stepHTML(v, 's')), /this result counts again\./)
   assert.equal(v.steps[0].assignment.redo, 'again'); assert.match(as({}), /This is to be done again\./); assert.match(as({ redo: 'plan', stays: true }), /Once you approve the plan, this result counts again\./)
   assert.match(as({ redo: 'plan', stays: true, acceptedBefore: undefined }), /Once you approve the plan, this result will wait for you again\./)
 })

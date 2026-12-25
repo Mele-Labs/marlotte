@@ -63,3 +63,5 @@ export const hashText = new Map([
 ])
 // The newest result of a step, sent back and not accepted since.
 export const isBack = (a: Assignment, s: { again?: boolean }) => !!a.handback?.returned && !a.accepted && !s.again
+// An Accept on this very result holds again once the plan is approved, so nothing changed after it.
+export const counts = (a: Assignment) => a.redo === 'plan' && !!a.stays && !!a.acceptedBefore && a.acceptedBefore.handback === a.handback?.entry
