@@ -11,6 +11,7 @@ const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 const { typing, saving, apart, writingOn } = require('./cards-typing-press.cjs')
 const { scrolling } = require('./cards-scroll-press.cjs')
+const { places } = require('./cards-place-press.cjs')
 const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
@@ -58,7 +59,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     const on = {}, sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
     window.development = { read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub(), draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
-      follow: sub(), menu: sub(), history: async () => ({ history: '', ship: { id: 'ship', name: 'Studio Bookings', destinations: ['home', 'conversations'], history: '' } }),
+      follow: sub(), menu: fn => { window.__menu = fn; return () => {} }, history: async () => ({ history: '', ship: { id: 'ship', name: 'Studio Bookings', destinations: ['home', 'conversations'], history: '' } }),
       readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub(), ready: () => {} }
     new Function('require', 'process', preload)(() => ({
       contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') window.offlineVoyage = value } },
@@ -110,7 +111,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
-;pieces(6, 914, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 992, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
@@ -580,16 +581,17 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       } finally { await s.close() }
     })
     // The second click of a double-click falls on whatever took the place of the button.
-    for (const gap of [60, 250, 450]) await part(`double skip ${gap}`, async () => {
-      const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]')
+    for (const width of [1440, 390]) for (const gap of [60, 250, 450]) await part(`double skip ${gap} ${width}`, async () => {
+      const s = await start(browser, { width }), { page } = s, box = page.locator('[data-own-quiz]')
       try {
         await s.talk(); s.j.ask(NEW); s.did('quiz_ask', { voyage: NEW, questions: quiz }, { voyage: NEW, asked: [] }); await s.show(); await page.waitForTimeout(700)
-        const b = await box.locator('[data-quiz-skip]').boundingBox(), xy = [b.x + b.width / 2, b.y + b.height / 2]
+        await box.locator('[data-quiz-skip]').scrollIntoViewIfNeeded(); await page.waitForTimeout(700); const b = await box.locator('[data-quiz-skip]').boundingBox(), xy = [b.x + b.width / 2, b.y + b.height / 2]
         await page.mouse.click(...xy); await page.waitForTimeout(gap); await page.mouse.click(...xy); await page.waitForTimeout(400)
-        check(`double skip, ${gap} ms: one question is skipped, and it stays on the next`, await box.locator('[id$=quiz-title]').textContent() === quiz[1].question && (await text(box)).split('Skipped').length === 2, await text(box))
+        check(`double skip, ${gap} ms, ${width}: one question is skipped, and it stays on the next`, await box.locator('[id$=quiz-title]').textContent() === quiz[1].question && (await text(box)).split('Skipped').length === 2, await text(box))
+        if (gap === 60) { await page.waitForTimeout(300); await box.locator('[data-quiz-back]').click({ force: true }); await page.waitForTimeout(200); check(`double skip, ${width}: Back pressed on purpose 0.7 s later goes back`, await box.locator('[id$=quiz-title]').textContent() === quiz[0].question, await text(box)) }
       } finally { await s.close() }
     })
-    await saving(tools, browser); await apart(tools, browser); await writingOn(tools, browser); await scrolling(tools, browser)
+    await saving(tools, browser); await apart(tools, browser); await writingOn(tools, browser); await scrolling(tools, browser); await places(tools, browser)
     // Taken back and asked again, with an answer half written.
     for (const later of [false, true]) await part(`asked again ${later}`, async () => {
       const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), kept = page.locator('[data-own-thread] [data-kept-words]'), HALF = 'Ask the teachers first', name = `asked again${later ? ' later' : ' at once'}`
@@ -653,7 +655,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check('half written: Remove takes it off this Mac', !saved() && !(await text(box)).includes(HALF), [s.kept(), await text(box)])
         // An answer recorded is done with its words.
         await box.locator('textarea').fill('By post'); await box.locator('[data-quiz-answer]').click(); await title(page, quiz[2].question); await s.show()
-        check('half written: one that was sent isn’t kept', !Object.values(s.kept()).includes('By post') && !/hadn’t sent/.test(await text(box)), [s.kept(), await text(box)])
+        check('half written: one that was sent isn’t kept', !Object.values(s.kept()).includes('By post') && !/(hadn|haven)’t sent/.test(await text(box)), [s.kept(), await text(box)])
         check('half written: no errors', !s.errors.length, s.errors)
       } finally { await s.close() }
     })

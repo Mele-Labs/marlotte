@@ -143,7 +143,9 @@ A build that finds the file damaged, or from a newer build, renames it to `<role
 
 To close a row, record the replacement revision, exact check and independent result from a clean environment without the old roots. Reproducing a historical observation and qualifying a successor are different tasks. Never relocate an active dependency to simulate its absence.
 
-Left over since the messaging-only build was retired (`2ee63216`, 24 Dec 2026), to remove in one later change: the Rust feature `messaging-dialogue` with `scripts/check-dialogue-addon`, the message-inbox screens (`messagingOnly` in `workspace/`), and the `operator-test` mode of `desktop/package.mjs`.
+Left over since the messaging-only build was retired (`2ee63216`, 24 Dec 2026), to remove in one later change: the Rust feature `messaging-dialogue` with `scripts/check-dialogue-addon`, the message-inbox screens (`messagingOnly` in `workspace/`), the `operator-test` mode of `desktop/package.mjs`, and the 18 tests in `crates/marlotte-engine/src/registry/threads/guarded_post/composer/socket.rs` and `crates/marlotte-engine/src/registry/threads/guarded_post/composer/socket/engineer.rs`. Those need `--cfg crew_rehearsal`, which nothing sets any more, so they never run.
+
+The same change is to retire the offline Voyage pilot of 16 December 2026 ([its guide](crew/offline-work.md)). Since its four checks went, no end-to-end check covers it: handing a step to the other worker and back, a worker from an old generation, evidence manifests and foreign tickets.
 
 ### Read-only access to the Engine: asked for versus enforced
 

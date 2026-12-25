@@ -30,7 +30,7 @@ const WAIT = 30_000, TRY = 10_000
 
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
 // is no longer open, and `unread` that it may be and wasn't read. `pressed` and `saw` are the Sitting's. `changed` is told when what is shown changed.
-function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, go, ins = () => undefined, letIn, outs = () => false, keepOut, there = () => false, sayThere, within = () => [], row, read: readAll, log, changed, later = LATER, now = Date.now }) {
+function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, go, ins = () => undefined, letIn, outs = () => false, keepOut, there = () => false, sayThere, within = () => [], row, read: readAll, log, mayMerge = () => true, changed, later = LATER, now = Date.now }) {
   // The crew's conversations, once there are any: names, who a step can be given to, member(role), assign({voyage, step, role, key}) and project().
   let crew, seen, timer
   // What is on its way, what couldn't be done and when, and what was sent again by itself since the app opened.
@@ -44,7 +44,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   const work = v => ({ ...v, ...(worked.get(v.all) ?? worked.set(v.all, planned(v.all, pressed, saw)).get(v.all)) })
   const voyages = () => every().map(({ slug, title, all }) => work({ slug, title, all }))
   // What the owner accepted, on its way into the project.
-  const landing = new Landing({ voyages, work, crew: () => crew, tell: (...a) => tell(...a), mates: (...a) => mates(...a), lets: v => lets(v), follow: () => follow(), ins, letIn, outs, keepOut, there, sayThere, within, row, readAll, log, changed, later, now })
+  const landing = new Landing({ voyages, work, crew: () => crew, tell: (...a) => tell(...a), mates: (...a) => mates(...a), lets: v => lets(v), follow: () => follow(), ins, letIn, outs, keepOut, there, sayThere, within, row, readAll, log, mayMerge, changed, later, now })
   const results = () => landing.results()
   // One the owner took back and let start again is given anew, so when they did is a part of it.
   const key = (v, s) => { const again = lets(v).findLast(g => g.again && g.step === s.step.id && Date.parse(g.at) > when(s.from)); return keyOf('step', v.slug, s.step.id, s.from.id, ...(again ? [again.at] : [])) }
@@ -389,6 +389,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     act: (action, shown) => presses[action](shown),
     connect(conversations) { crew = conversations; changed(); follow() },
     bring: of => landing.bring(of),
+    // Whether accepted work is being put into the project now, and the wait for that as the app closes.
+    merging: () => landing.merging(), close: limit => landing.close(limit),
     look,
     // Whether anyone has a step of it, or is about to.
     begun: slug => voyages().some(v => v.slug === slug && v.steps.some(s => ['working', 'queued', 'giving'].includes(stands(v, s)?.state))),

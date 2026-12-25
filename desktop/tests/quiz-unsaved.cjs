@@ -11,7 +11,7 @@ test('a finished quiz names a change that wasn’t saved, with the way back, and
   const { quizHTML } = require(join(out, 'components/quiz.js')), of = { slug: 'reminders', title: 'Reminders' }
   const quiz = { id: 'q', told: 'sent', questions: ['Who gets one?', 'How should it arrive?'].map((question, i) => ({ entry: 've_' + i, question, choices: [{ choice: 'One', recommended: false }] })), answers: [0, 1].map(() => ({ pick: 0, words: '', state: 'recorded' })) }
   assert.match(quizHTML(quiz, { at: -1 }, of), /That’s settled/)
-  assert.match(quizHTML(quiz, { at: -1, begun: true }, of), /Your answers</)
+  assert.match(quizHTML(quiz, { at: -1, begun: [{ said: 'By email', keys: ['k'], entries: ['ve_1'], why: 'change' }] }, of), /Your answers<[\s\S]*Change not sent</)
   const failed = quizHTML(quiz, { at: -1, unsaved: [{ at: 1, why: 'not-saved', said: 'By email', change: true }] }, of)
   assert.match(failed, /Your answers<[\s\S]*Your change wasn’t saved: “How should it arrive\?”<[\s\S]*<p data-stands>“One” still stands\.<\/p>\s*<p data-said-label>The change that wasn’t saved:<\/p>\s*<blockquote>By email<[\s\S]*data-quiz-unsaved="1">Go back to it</)
   assert.doesNotMatch(failed, /That’s settled/)

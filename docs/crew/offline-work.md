@@ -1,5 +1,7 @@
 # Review a Marlotte checkout offline
 
+> This is the offline Voyage pilot of 16 December 2026. It has had no end-to-end check since 24 December 2026, so nothing shows that these still work: handing a step to the other worker and back, a worker from an old generation, evidence manifests and foreign tickets. It is [planned to be retired](../engineering-notes.md#historical-dependencies).
+
 This development workflow runs on a trusted Mac with Git, cached Cargo dependencies, Python 3, Node 24 and local Unix sockets. No per-task script is required. The offline Engine runs as a standalone Rust executable. The reusable host and worker adapters use Python. The operator desktop view observes the same session.
 
 First mate uses MCP to coordinate work. Crew use the CLI to run repository checks. Both roles are simulated locally. The check results come from actual tools running against the selected checkout. No Claude or Codex account participates.
