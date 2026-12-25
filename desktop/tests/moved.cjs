@@ -102,9 +102,18 @@ async function joined(t) {
     await port.refresh(); await until(() => host.card(line).plan?.approval?.open, 'the plan of ' + voyage); talk.thread.push(line); give(line)
     return { line, press: () => handlers['quiz-act'](null, { action: 'approve', voyage, question: id }) }
   }
-  return { port, host, page, plan, approval, worked, mode, all, add, until, now: v => card(talk.thread.find(i => i.id === v)),
-    press: v => handlers['quiz-act'](null, { action: 'answer', voyage: v, question: host.card(talk.thread.find(i => i.id === v)).quiz.questions[0].entry, pick: 0, words: '' }) }
+  return { port, host, handlers, talk, page, plan, approval, worked, mode, all, add, until, now: v => card(talk.thread.find(i => i.id === v)),
+    press: (v, words = '') => handlers['quiz-act'](null, { action: 'answer', voyage: v, question: host.card(talk.thread.find(i => i.id === v)).quiz.questions[0].entry, pick: 0, words }) }
 }
+test('an answer to First mate, in a quiz or to a decision, ends an earlier Stop, and one that isn’t taken doesn’t', { timeout: 60_000 }, async t => {
+  const w = await joined(t)
+  for (const [what, act] of [['quiz', () => w.press(V)], ['decision', () => w.handlers['sitting-act'](null, { action: 'answer', target: w.handlers['operator-read']().journal.decisions[0].entry, answer: 'Yes' })]]) {
+    w.talk.stopped = { after: 0 }
+    assert.equal(await w.press(V, 'x'.repeat(3000)), 'too-long'); assert.ok(w.talk.stopped, what)
+    assert.equal(await act(), true); assert.equal(w.talk.stopped, undefined, what)
+    await w.port.sitting.idle(); await w.port.refresh()
+  }
+})
 test('an answer the Engine turns away says so on its card, though nothing else moves', { timeout: 60_000 }, async t => {
   const w = await joined(t)
   for (const voyage of [V, OTHER]) {

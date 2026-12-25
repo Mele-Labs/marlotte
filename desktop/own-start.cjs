@@ -8,7 +8,7 @@
 // How long the press waits for the disk before it says that the Stop isn't there yet.
 const SOON = 3000
 
-// `begin` starts the program and says whether it runs. `presses` is how many have let a step start so far. The rest is own-session.cjs's own.
+// `begin` starts the program and says whether it runs. `presses` is how many have let a step start so far, and beyond them all until that is known (after-stop.cjs). The rest is own-session.cjs's own.
 module.exports = ({ begin, leave, state, event, save, changed, wait, presses }) => {
   // What a start is asked with, made as it is asked for. `win` is where the owner pressed, and `owner` says that they did.
   const askedBy = (r, win, owner = false) => ({ win, owner, since: r.stops ?? 0 })
@@ -21,6 +21,14 @@ module.exports = ({ begin, leave, state, event, save, changed, wait, presses }) 
     r.stopped = undefined
     void save(r)
     changed()
+  }
+
+  // A version before this one kept no Stop on record (`unmarked`). It held while a cut was the last thing the owner did there.
+  function earlier(r, carries) {
+    const n = r.unmarked ? r.thread.findLastIndex(i => i.kind === 'event' && i.event === 'cut') : -1
+    if (n < 0 || r.stopped || r.thread.slice(n + 1).some(i => i.kind === 'you' && !carries(i).some(k => k.startsWith('stop:')))) return
+    r.stopped = { after: presses() }
+    void save(r)
   }
 
   async function start(r, by = askedBy(r)) {
@@ -40,10 +48,14 @@ module.exports = ({ begin, leave, state, event, save, changed, wait, presses }) 
   async function stop(r) {
     r.stops = (r.stops ?? 0) + 1
     r.stopped = { ...r.stopped, after: presses() }
-    if (await Promise.race([save(r).then(() => !r.unsaved), wait(SOON)]) || !r.stopped || r.stopped.said) return
+    r.stopping = (r.stopping ?? 0) + 1
+    const kept = save(r).then(() => !r.unsaved).finally(() => { r.stopping-- })
+    if (await Promise.race([kept, wait(SOON)]) || !r.stopped || r.stopped.said) return
     r.stopped.said = true
     event(r, 'stop-unsaved')
   }
+  // Whether what the disk doesn't take is said of the Stop, and so not of the conversation too.
+  const quiet = r => !!r.stopping || !!r.stopped?.said
   // Ends the program too, or the start of one.
   async function end(r) {
     const kept = stop(r)
@@ -53,5 +65,5 @@ module.exports = ({ begin, leave, state, event, save, changed, wait, presses }) 
     else state(r, 'off')
     await kept
   }
-  return { askedBy, off, start, stop, end, spoke }
+  return { askedBy, off, start, stop, end, spoke, quiet, earlier }
 }

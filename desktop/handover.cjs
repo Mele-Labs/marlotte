@@ -119,7 +119,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     if (s.accepted) return landing.standing(v, s)
     if (!s.ok) return { has: 'owner' }
     if (s.lost) return mates(v, s, 'still', when(s.back))
-    if (s.reported) return { has: 'owner', ...(deaf(keyOf('report', s.reported.id)) && who(s.reported.caller) !== MATE && m?.delivered()?.[key(v, s)] ? { ask: 'unheard', hand: {} } : {}) }
+    if (s.reported) return { has: 'owner' }
     if (!s.wanted) {
       // First mate's own hold is its decision, and says why. What the crew held or failed is First mate's once it has heard.
       if (status === 'done' && !s.bare) return { has: 'over' }
@@ -179,7 +179,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       // Start on one lets those after it start too, so only the first is asked for. So does Try again for what kept the whole project shut.
       return asks.filter((x, i) => (x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')) && (!SHUT.includes(x.hand.why) || x.ask !== 'apart' || i === asks.findIndex(y => y.ask === 'apart' && y.hand.why === x.hand.why))).map(({ s, ask, hand }) =>
         called({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
-          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(ask === 'unheard' && s.reported ? { reported: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring || hand.there) ? { press: hand.there ? 'there' : PRESS[ask], on: hand.start ?? hand.bring ?? hand.there ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
+          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(ask === 'unheard' && crew.member(MATE)?.stopped() ? { halted: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring || hand.there) ? { press: hand.there ? 'there' : PRESS[ask], on: hand.start ?? hand.bring ?? hand.there ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
           ...(s.from ? { message: key(v, s) } : {}), at: (s.accepted ? when(s.word) : turn(v, s)) || undefined, ...(hand.cut ? { cut: true } : {}), ...(crew.member(s.role)?.working() ? { busy: true } : {}) }))
     }), half = list.some(a => ['half', 'copied'].includes(a.apart?.why)) ? undefined : landing.loose()
     return half ? [...list, called({ role: MATE, kind: 'apart', of: MATE, ...half })] : list
