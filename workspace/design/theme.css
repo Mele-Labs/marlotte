@@ -3405,7 +3405,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-note-here] { position:fixed; z-index:6; pointer-events:none; border:var(--pref-ring) solid var(--attention); border-radius:var(--r-md); }
 .development [data-note-here][hidden] { display:none; }
 .development header [data-note-replies] { gap:var(--talk-space-4); color:var(--primary); font-size:max(.86em,var(--desk-min-type)); white-space:nowrap; }
-.development header [data-note-replies][hidden] { display:none; }
+.development header :is([data-note-replies][hidden], [data-note-replies] > svg) { display:none; }
 /* The page's own heading says where he is. The reply says itself in full. */
 @media (max-width: 47.99em) {
   .development header:has([data-note-replies]:not([hidden])) :is(.current, span:has(+ .current), span:has(+ [data-crumb-mission]), .ship > svg:last-child) { display:none; }
@@ -4042,8 +4042,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-voyage-views][data-cut~=end]::after { margin-inline: calc(-1 * (var(--talk-space-24) + var(--talk-space-4))) 0; inset-inline: auto 0; background: linear-gradient(to left, var(--canvas), transparent); }
 .development [data-voyage-views] [aria-current]::after { content: ''; position: absolute; inset: auto var(--talk-space-8) 0; height: var(--talk-space-2); border-radius: var(--talk-space-2) var(--talk-space-2) 0 0; background: var(--primary); }
 @media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development .journey [data-voyage-head] h1 { font-size: 1.6em; }
-  /* A long name has the row to itself, and takes two lines. The Overview has all of it. */
-  .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
+  /* “Needed you when last checked” is too long to stand beside a name, and goes under it. A long name takes two lines. The Overview has all of it. */
+  .development [data-voyage-head]:has([data-voyage-waiting=then]) { grid-template-columns: minmax(0, 1fr); } .development [data-voyage-head] [data-voyage-waiting=then] { justify-self: start; } .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 .development [data-pick] { position: relative; display: grid; }
 .development [data-pick] select { appearance: none; padding-inline-end: var(--talk-space-24); }
 .development [data-pick] svg { position: absolute; inset-inline-end: var(--talk-space-8); align-self: center; pointer-events: none; color: var(--ink-2); }
@@ -4286,16 +4286,16 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
   .development header:has([data-beside-switch]:not([hidden])) .ship > span:not(.mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .development header:has([data-beside-switch]:not([hidden])) > [aria-hidden=true], .development header:has([data-beside-switch]:not([hidden])) > .current { display: none; }
 }
-/* On a phone the switch leaves room for the Ship's mark, what waits and Settings. The page has the way back, and Below Deck its keys. */
+/* On a phone the switch leaves room for the Ship's mark, the replies' number, what waits and Settings. The page has the way back, and Below Deck and Leave notes their keys, ⌘K and right click. */
 @media (max-width: 33.99em) {
-  .development header [data-beside-switch] button { position: relative; padding-inline: var(--talk-space-6); }
-  .development header [data-beside-switch] button[data-waits] { padding-inline-end: var(--talk-space-14); }
+  .development header [data-beside-switch] button { position: relative; padding-inline: var(--talk-space-6); } .development header [data-beside-switch] button[data-waits] { padding-inline-end: var(--talk-space-14); }
   .development [data-beside-switch] [data-waits]::after { position: absolute; inset-inline-end: var(--talk-space-4); margin: 0; }
-  .development header:has([data-beside-switch]:not([hidden])) .ship { flex: none; padding-inline: var(--talk-space-2); }
+  .development header:has([data-beside-switch]:not([hidden])) .ship { flex: none; padding-inline: var(--talk-space-2); } .development header:has([data-beside-switch]:not([hidden])) [data-note-replies]:not([hidden]) { min-width: var(--desk-target); min-height: var(--desk-target); justify-content: center; padding-inline: 0; } .development header:has([data-beside-switch]:not([hidden])) [data-note-replies] > svg { display: block; }
   .development header:has([data-beside-switch]:not([hidden])) .ship > span:not(.mark) { position: absolute; width: var(--talk-rule); clip-path: inset(50%); }
-  .development header:has([data-beside-switch]:not([hidden])) :is(.ship > svg, [data-deck-start]) { display: none; }
+  .development header:has([data-beside-switch]:not([hidden])) :is(.ship > svg, [data-note-start], [data-deck-start], [data-note-replies] > span) { display: none; }
   .development:has(.journey:not([hidden]) > [data-view=step]) header:has([data-beside-switch]:not([hidden])) [data-crumb]:not([hidden]) { display: none; }
 }
+@media (max-width: 23.99em) { .development header [data-beside-switch] button { padding-inline: var(--talk-space-4); } }
 /* Over the rules by which a scene places it. */
 .development[data-beside-only] main { position: absolute !important; inset: 0; visibility: hidden; }
 .development[data-beside-only] [data-beside] { flex: 1; width: auto; max-width: none; border: 0; }
