@@ -13,10 +13,22 @@ export function resultPictures(pane: HTMLElement, read: (ticket: string) => Prom
     const at = ev.target as HTMLElement
     if (at !== pane) on = at.matches('[data-picture-open]') ? at.closest<HTMLElement>('[data-result-picture]')?.dataset.resultPicture : undefined
   })
+  // The same of one that is only a button, among the evidence of a Voyage. Each has a row, and the line stands in it.
+  const buttons = () => [...pane.querySelectorAll<HTMLElement>('button[data-visual]')]
   const slots = () => [...pane.querySelectorAll<HTMLElement>('[data-result-picture]')]
-  function say(slot: HTMLElement) {
-    const t = told.get(slot.dataset.resultPicture!), line = slot.closest('figure')?.querySelector<HTMLElement>('[data-picture-went]')
-    if (!t || !line) return
+  // The same line for as long as the page keeps it, so it is read out when it changes.
+  function lineOf(place: HTMLElement) {
+    const row = place.closest<HTMLElement>('figure, [data-recording]')!, had = row.querySelector<HTMLElement>('[data-picture-went]')
+    if (had) return had
+    const line = document.createElement('p')
+    line.dataset.pictureWent = ''
+    line.setAttribute('role', 'status')
+    row.append(line)
+    return line
+  }
+  function say(place: HTMLElement) {
+    const line = lineOf(place), t = told.get(place.dataset.resultPicture ?? place.dataset.visual!)
+    if (!t) return
     line.textContent = t.how === 'sending' ? `Sending to ${t.to.title}` : t.how === 'sent' ? `Sent to ${t.to.title}.` : `It didn’t go. It’s back in your message to ${t.to.title}.`
     if (t.how === 'sending') return
     const go = document.createElement('button')
@@ -25,15 +37,17 @@ export function resultPictures(pane: HTMLElement, read: (ticket: string) => Prom
     go.onclick = ev => { ev.stopPropagation(); crew.talk(t.to.name) }
     line.append(' ', go)
   }
-  async function open(slot: HTMLElement, src: string) {
-    const { resultPicture: ticket = '', name = '', by = '', entry, said = '' } = slot.dataset, to = crew.maker(by), open = crew.open()
-    if (!to) return
-    const about: OwnAbout | undefined = open?.kind === 'Voyage' ? { kind: 'Result', id: `${entry} in Voyage ${open.id}`, name: said } : open
-    const tell = (how: 'sending' | 'sent' | 'left') => { told.set(ticket, { to, how }); for (const s of slots()) if (s.dataset.resultPicture === ticket) say(s) }
+  async function large(ticket: string, picture: OwnPicture, to: Maker, about?: OwnAbout) {
+    const places = () => [...slots().filter(s => s.dataset.resultPicture === ticket), ...buttons().filter(b => b.dataset.visual === ticket)]
+    const tell = (how: 'sending' | 'sent' | 'left') => { told.set(ticket, { to, how }); for (const p of places()) say(p) }
     // The page may have been drawn again since.
-    const back = () => slots().find(s => s.dataset.resultPicture === ticket)?.querySelector<HTMLElement>('[data-picture-open]')?.focus({ preventScroll: true })
-    const how = await to.picture({ src, name }, { about, sending: () => tell('sending'), back })
+    const back = () => places().map(p => p.matches('button') ? p : p.querySelector<HTMLElement>('[data-picture-open]')).find(b => b?.checkVisibility())?.focus({ preventScroll: true })
+    const how = await to.picture(picture, { about, sending: () => tell('sending'), back })
     if (how) tell(how)
+  }
+  function open(slot: HTMLElement, src: string) {
+    const { resultPicture: ticket = '', name = '', by = '', entry, said = '' } = slot.dataset, to = crew.maker(by), open = crew.open()
+    if (to) void large(ticket, { src, name }, to, open?.kind === 'Voyage' ? { kind: 'Result', id: `${entry} in Voyage ${open.id}`, name: said } : open)
   }
   // The same picture as before the page was drawn again, so nothing on it moves.
   const before = new Map<string, HTMLImageElement | HTMLVideoElement>()
@@ -51,25 +65,25 @@ export function resultPictures(pane: HTMLElement, read: (ticket: string) => Prom
     if (slot.querySelector('video, [data-picture-open]')) return say(slot)
     const media = mediaOf(ticket, kind, name, src)
     if (media instanceof HTMLVideoElement || !crew.maker(by)) return slot.replaceChildren(media)
-    // Under its name, and the same line for as long as the page keeps it, so it is read out when it changes.
-    if (!slot.parentElement!.querySelector('[data-picture-went]')) {
-      const went = document.createElement('p')
-      went.dataset.pictureWent = ''
-      went.setAttribute('role', 'status')
-      slot.parentElement!.append(went)
-    }
     const press = document.createElement('button'), again = on === ticket
     press.type = 'button'
     press.dataset.pictureOpen = ''
     press.setAttribute('aria-label', `Open ${name} to draw on it`)
     press.append(media)
-    press.onclick = ev => { ev.stopPropagation(); void open(slot, src) }
+    press.onclick = ev => { ev.stopPropagation(); open(slot, src) }
     slot.replaceChildren(press)
     if (again && [null, document.body, pane].includes(document.activeElement as HTMLElement | null)) press.focus({ preventScroll: true })
     say(slot)
   }
   return {
+    // One among the evidence, which First mate kept. False when there is nobody to send it to, so it is only shown.
+    evidence(ticket: string, name: string, src: string): boolean {
+      const to = crew.maker('first-mate')
+      if (to) void large(ticket, { src, name }, to, crew.open())
+      return !!to
+    },
     draw() {
+      for (const b of buttons()) if (told.has(b.dataset.visual!)) say(b)
       if (!slots().some(s => s.dataset.resultPicture === on)) on = undefined
       for (const slot of slots()) {
         const ticket = slot.dataset.resultPicture!, ready = srcs.get(ticket)

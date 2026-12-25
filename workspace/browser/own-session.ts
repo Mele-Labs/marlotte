@@ -443,7 +443,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     rest(rows.get(row.dataset.id!) ?? (sent && rows.get(sent.id)) ?? row)
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
-  type Pressed = { text: string; images: OwnPicture[]; arriving: ReturnType<typeof incoming.arriving>; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
+  type Pressed = { text: string; images: OwnPicture[]; arriving: ReturnType<typeof incoming.arriving>; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; stays?: boolean; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
   const says = (p: Pressed) => p.images.length + p.arriving.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
   const now = (later?: boolean): Pressed => ({ text: field.value, images, arriving: incoming.arriving(), pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
   function send(press: Pressed = now()) {
@@ -489,7 +489,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       pieces = pieces.filter(p => !given.includes(p))
       record.forget()
       onto()
-      if (el.dataset.view === 'box') then?.()
+      if (el.dataset.view === 'box' && !press.stays) then?.()
       // The next ones are about whatever is open then. What a command couldn’t take is still here.
       if (!command(text)) say(undefined)
       paintPieces()
@@ -876,7 +876,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (peeked) { const text = document.createElement('pre'); text.tabIndex = 0; text.textContent = peeked.text; pieceRow.append(text) }
   }
   const marks = pictureMarks({ how, awaits, room, file: src => port.draft.picture(src), write(words) { field.value = words; edited(words.length); controls() }, done: () => field.focus({ preventScroll: true }),
-    send(about) { const press = now(); send({ ...press, beside: press.beside ?? about }) }, async settled() { while (presses.size) await Promise.allSettled([...presses]) },
+    send(outside) { const press = now(); send({ ...press, beside: press.beside ?? outside?.about, stays: !!outside }) }, async settled() { while (presses.size) await Promise.allSettled([...presses]) },
     box: () => ({ to: { name, title: page!.title }, sending: { name: working() ? 'Add now' : 'Send', ready: !!page?.project }, words: field.value, pictures: images }),
     // Behind something that asks, the message has to be in sight again.
     put(all) { if (asked) writes(true); images = all; paintPieces(); controls() } })

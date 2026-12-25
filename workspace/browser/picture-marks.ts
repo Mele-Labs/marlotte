@@ -24,7 +24,8 @@ type Host = {
   // What was sent has gone, or is in the box again.
   settled(): Promise<unknown>
   file(src: string): Promise<string | false>
-  send(about?: OwnAbout): void
+  // `outside` when it was opened from a page that isn't the conversation, which stays open then.
+  send(outside?: From): void
   done(): void
 }
 // Opened from outside the conversation: what it is of, and `back` puts the keyboard where it was.
@@ -154,7 +155,7 @@ function show(host: Host, work: Work, image: HTMLImageElement, from: HTMLElement
     pen.end()
     layer.remove()
     const outside = from instanceof HTMLElement ? undefined : from
-    if (sent) { host.send(outside?.about); outside?.sending() }
+    if (sent) { host.send(outside); outside?.sending() }
     if (outside) outside.back()
     else if (from instanceof HTMLElement && !sent && from.isConnected) from.focus({ preventScroll: true })
     else host.done()

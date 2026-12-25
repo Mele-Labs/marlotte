@@ -60,6 +60,9 @@ const handed = (id, title, role) => ({ id, title, status: 'running', ...by, assi
     const s = await start({ width: 390, theme: 'midnight' })
     await s.step('s2'); await s.shown('s2').locator('[data-picture-open]').click(); await s.canvas.waitFor(); await s.rest()
     check('of one nobody can write to, it goes to First mate', await s.line.getAttribute('placeholder') === 'Tell First mate about it')
+    await s.line.fill('Darker.'); await s.layer.locator('[type=submit]').click(); await s.rest(500)
+    check('sent to First mate too, the page they were on stays', (await s.sent()).length === 1 && /^Sent to First mate/.test(await s.went('s2').innerText()))
+    await s.shown('s2').locator('[data-picture-open]').click(); await s.canvas.waitFor(); await s.rest()
     await s.page.evaluate(() => { window.__press.refuse = true })
     await s.ring(.5, .4, .3, .06); await s.line.fill('Brighter.'); await s.layer.locator('[type=submit]').click(); await s.rest(500)
     check('one that didn’t go says so, and is still in the message', /^It didn’t go\. It’s back in your message to First mate\./.test((await s.went('s2').innerText()).trim()), await s.shown('s2').innerText())
@@ -69,6 +72,23 @@ const handed = (id, title, role) => ({ id, title, status: 'running', ...by, assi
     check('with its words', await s.thumbs.count() === 1 && await s.box.locator('textarea[data-crew-composer]').inputValue() === 'Brighter.')
     await s.context.close()
   } catch (e) { check('could not go on with First mate', false, e.message.split('\n').slice(0, 3)) }
+  // ---- Among the evidence of the Voyage ----
+  for (const theme of ['midnight', 'fieldnotes']) try {
+    const s = await start({ width: 390, theme, journal: { ...journal, visuals: [{ ticket: 'v1', title: 'Home on the phone', seq: 3, journal: 7, kind: 'image' }, { ticket: 'v2', title: 'Gone', seq: 2, journal: 6, kind: 'image' }] } }), shot = n => s.page.locator(`[data-visual=v${n}] >> visible=true`)
+    await s.page.evaluate(src => { window.offlineVoyage.visual = async ticket => ticket === 'v1' ? src : null }, screen)
+    await s.page.locator('[data-voyage-views] [data-view=results]').click(); await shot(1).waitFor()
+    await shot(1).click(); await s.canvas.waitFor(); await s.rest()
+    check(`a Screenshot among the evidence opens the same way, and goes to First mate, ${s.at}`, await s.line.getAttribute('placeholder') === 'Tell First mate about it' && !await s.page.locator('dialog[data-player][open]').count())
+    await s.page.keyboard.press('Escape'); await s.rest()
+    check(`closed, the keyboard is on its button again, ${s.at}`, await s.page.evaluate(() => document.activeElement.dataset.visual) === 'v1')
+    await shot(1).click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.line.fill('Lower.'); await s.layer.locator('[type=submit]').click(); await s.rest(500)
+    const all = await s.sent()
+    check(`it goes once, and is said by its button, ${s.at}`, all.length === 1 && all[0].role === 'first-mate' && /^Home on the phone\.png, marked /.test(all[0].pictures[0].name) && all[0].about?.id === 'alpha-one' && /^Sent to First mate/.test(await s.page.locator('[data-recording] [data-picture-went] >> visible=true').innerText()), all)
+    await s.shot('r6-evidence')
+    await shot(2).click(); await s.rest()
+    check(`one that can’t be read says so where it did, ${s.at}`, /Evidence unavailable/.test(await s.page.locator('dialog[data-player][open]').innerText()) && !await s.layer.count())
+    await s.context.close()
+  } catch (e) { check(`could not go on among the evidence, ${theme}`, false, e.message.split('\n').slice(0, 3)) }
   await browser.close()
   ended(results.length, results.filter(ok => !ok).length)
 })()

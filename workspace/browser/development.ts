@@ -2095,6 +2095,30 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     await keep()
     return !unkept()
   }
+  // A recording or a screenshot among the Voyage's evidence. A screenshot opens to be drawn on, once it could be read.
+  function openVisual(button: HTMLButtonElement, item: NonNullable<Extract<JournalView, { state: 'ready' }>['visuals']>[number], read: (ticket: string) => Promise<string | null>) {
+    const player=(button.closest('[data-side]') ?? pane).querySelector<HTMLDialogElement>('dialog[data-player]')
+    if (!player || player.open) return
+    const slot=player.querySelector('div')!
+    player.querySelector('h2')!.textContent=item.title+' · Evidence #'+item.journal
+    slot.textContent='Checking recording…'
+    const marker=slot.firstChild
+    player.onclose=()=>{slot.querySelector('video')?.pause();slot.replaceChildren()}
+    player.showModal()
+    void read(item.ticket).catch(()=>null).then(src=>{
+      if (!player.isConnected || !player.open || marker!==slot.firstChild) return
+      const failed=()=>{slot.textContent='Evidence unavailable. The saved file is missing, changed or unreadable.'}
+      if (!src) return failed()
+      if (item.kind==='image' && shots.evidence(item.ticket,item.title.replace(/\.png$/i,'')+'.png',src)) return player.close()
+      const media=document.createElement(item.kind==='video'?'video':'img')
+      if(media instanceof HTMLVideoElement){media.controls=true;media.playsInline=true;media.preload='metadata'}
+      else media.alt=item.title
+      media.setAttribute('aria-label',item.title)
+      media.onerror=()=>{if(media.parentElement===slot)failed()}
+      media.src=src
+      slot.replaceChildren(media)
+    })
+  }
   // A file, commit or branch from the record, over the page it was opened from.
   async function openEvidence(button: HTMLButtonElement, reading: Promise<Evidence | null>) {
     const ticket = button.dataset.openEvidence!
@@ -2454,27 +2478,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         }
         if (button?.dataset.openEvidence && port.evidence) return void openEvidence(button, port.evidence(button.dataset.openEvidence))
         if (button?.dataset.visual && port.visual && lastView?.state==='ready') {
-          const player=(button.closest('[data-side]') ?? pane).querySelector<HTMLDialogElement>('dialog[data-player]')
           const item=lastView.visuals?.find(v=>v.ticket===button.dataset.visual)
-          if (!player || !item || player.open) return
-          const slot=player.querySelector('div')!
-          player.querySelector('h2')!.textContent=item.title+' · Evidence #'+item.journal
-          slot.textContent='Checking recording…'
-          const marker=slot.firstChild
-          player.onclose=()=>{slot.querySelector('video')?.pause();slot.replaceChildren()}
-          player.showModal()
-          void port.visual(item.ticket).catch(()=>null).then(src=>{
-            if (!player.isConnected || !player.open || marker!==slot.firstChild) return
-            const failed=()=>{slot.textContent='Evidence unavailable. The saved file is missing, changed or unreadable.'}
-            if (!src) return failed()
-            const media=document.createElement(item.kind==='video'?'video':'img')
-            if(media instanceof HTMLVideoElement){media.controls=true;media.playsInline=true;media.preload='metadata'}
-            else media.alt=item.title
-            media.setAttribute('aria-label',item.title)
-            media.onerror=()=>{if(media.parentElement===slot)failed()}
-            media.src=src
-            slot.replaceChildren(media)
-          })
+          if (item) openVisual(button,item,port.visual)
           return
         }
         if (button && button.hasAttribute('data-setup-mate') && lastView?.state === 'ready' && !lastView.lost && !lastView.partial &&

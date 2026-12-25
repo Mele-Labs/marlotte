@@ -28,6 +28,6 @@
 .development [data-own] button[data-own-picture-open] { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; cursor: zoom-in; }
 .development button[data-picture-open] { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; cursor: zoom-in; }
 .development [data-picture-went] { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--talk-space-4); margin: 0; color: var(--ink-2); }
-.development [data-picture-went] button { padding-inline: 0; text-decoration: underline; }
+.development :is(figure, [data-recording]) [data-picture-went] button { padding-inline: 0; text-decoration: underline; }
 .development [data-picture-went]:empty { display: none; }
 .development :is([data-own] button[data-own-picture-open], button[data-picture-open]):focus-visible { outline: var(--pref-ring) solid var(--focus); }
