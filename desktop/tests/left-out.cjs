@@ -7,23 +7,12 @@ const { keep, leftOut, mergeTree, refTo, without } = require('../work.cjs')
 const { merge } = require('../merge.cjs')
 const { world, repo, until, git, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
 
-const OLD = 'a1\na2\na3\na4\na5\na6\na7\na8\n', NEW = 'b1\nb2\n', EDIT = OLD.replace('a2\n', 'a2\nput in\n'), TRIM = 'a1\n'
-const put = (dir, files) => { for (const [f, text] of Object.entries(files)) { const at = join(dir, f); if (text === null) fs.rmSync(at); else { fs.mkdirSync(join(at, '..'), { recursive: true }); fs.writeFileSync(at, text) } } }
-// All but the crew's own copy, which is in the project's folder.
-const add = dir => git(dir, 'add', '-A', '--', '.', ':!.claude')
+const { EDIT, GONE, NEW, OLD, add, put } = require('./fixtures/left-out.cjs')
 // Two branches of one project, each from `was` with its own files.
 function sides(name, was, left, right) {
   const { project: dir } = repo('left out ' + name), on = (branch, files) => { git(dir, 'checkout', '-q', '-B', branch, 'was'); put(dir, files); add(dir); git(dir, 'commit', '-qm', branch, '--allow-empty') }
   put(dir, was); add(dir); git(dir, 'commit', '-qm', 'Was'); git(dir, 'branch', '-f', 'was'); on('left', left); on('right', right)
   return dir
-}
-const GONE = {
-  'the target there with the old content': [{ 'one.js': OLD }, { 'one.js': NEW, 'moved.js': OLD }, { 'one.js': null, 'moved.js': OLD }, ['one.js']],
-  'the target there as the other side has it, moved and edited': [{ 'one.js': OLD }, { 'one.js': NEW, 'moved.js': EDIT }, { 'one.js': null, 'moved.js': EDIT }, ['one.js']],
-  'only lines taken out': [{ 'one.js': OLD }, { 'one.js': TRIM, 'moved.js': OLD }, { 'one.js': null, 'moved.js': OLD }, ['one.js']],
-  'a whole folder moved': [{ 'src/one.js': OLD, 'src/two.js': OLD.replaceAll('a', 'c') }, { 'src/one.js': NEW, 'lib/one.js': OLD }, { 'src/one.js': null, 'src/two.js': null, 'lib/one.js': OLD, 'lib/two.js': OLD.replaceAll('a', 'c') }, ['src/one.js']],
-  'split on one side': [{ 'one.js': OLD }, { 'one.js': 'a1\na2\na3\n', 'moved.js': OLD, 'rest.js': 'a4\na5\na6\na7\na8\n' }, { 'one.js': null, 'moved.js': OLD }, ['one.js']],
-  'copied to more than one place': [{ 'one.js': OLD }, { 'one.js': NEW, 'moved.js': OLD, 'more.js': OLD }, { 'one.js': null, 'moved.js': OLD, 'other.js': EDIT }, ['one.js']],
 }
 const CLEAN = {
   'only moved on both sides': [{ 'one.js': OLD }, { 'one.js': null, 'moved.js': OLD }, { 'one.js': null, 'moved.js': OLD }, { 'one.js': undefined, 'moved.js': OLD }],

@@ -29,7 +29,7 @@ The rest of the time, just do what they ask.`
 const doing = `Marlotte gives you one step at a time, as a message. For each:
 1. Read the Voyage with mcp__marlotte__voyage_read, and the plan's Page if it has one. Follow what is decided there.
 2. Set the step running with mcp__marlotte__voyage_step, and do only that step. Leave the others, even if you see how.
-3. Check that what the step promises is really there. Then report it with mcp__marlotte__voyage_report: what they can now see or do in two or three sentences, and what you checked, what you didn't and anything else as separate short parts. Commit your work in your own copy, on its own branch. Never merge it into the project or push it.
+3. Check that what the step promises is really there. Then report it with mcp__marlotte__voyage_report: what they can now see or do in two or three sentences, and what you checked, what you didn't and anything else as separate short parts. Commit your work in your own copy, on its own branch, and always before you merge the project in: Git can drop what isn’t committed without a word. Never merge it into the project or push it.
 4. If what it promises isn't there, don't report it. Put it on hold with mcp__marlotte__voyage_step and say what is missing or your question. First mate gets that and answers you.
 5. End your turn with one or two sentences.
 First mate settles questions about the plan. Don't ask the owner about it. If they write to you themselves, answer them and do what they ask.`

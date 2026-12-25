@@ -10,7 +10,7 @@ import { escape as e, unmarked, worded } from '../design/ui'
 // changes their copy lacks, and `waits` that its changes keep accepted work out.
 export type Hand = { role: string; start?: string; state: 'ready' | 'giving' | 'queued' | 'working' | 'back' | 'accepted' | 'coming' | 'under' | 'left' | 'taken' | 'there' | 'bare' | Stands; after?: string; in?: string; at?: string; stuck?: true; said?: string; why?: string; cut?: true; signedOut?: true; behind?: true; changed?: true; placed?: boolean; branch?: string; skipped?: string; also?: string[]; bare?: true } & Apart
 export type { Ask }
-type Step = { title: string; hand?: Hand; lacks?: { of?: string[]; lost?: true; told: boolean } }
+type Step = { title: string; hand?: Hand; lacks?: { of?: string[]; lost?: true; aside?: true; unsure?: true; told: boolean } }
 const firstLine = (s: string) => s.split('\n', 1)[0].trim()
 // What the row says of whoever does the step, beside its state.
 export const stillOwners = (s: Pick<Step, 'hand'>) => ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(s.hand?.state ?? '')
@@ -100,9 +100,9 @@ export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: st
 // What a result was made without, for the owner to read before they accept it.
 export const lacksWords = (s: Pick<Step, 'lacks'>) => {
   if (!s.lacks) return ''
-  const { of, lost, told } = s.lacks, went = 'Part of this result went missing when the project’s newest work was merged in.'
+  const { of, lost, aside, unsure, told } = s.lacks, went = 'Part of this result went missing when the project’s newest work was merged in.'
   const made = of ? `This was made without ${of.length ? `your accepted work on ${new Intl.ListFormat('en').format(of.map(t => `“${t}”`))}` : 'the newest work in the project'}.` : ''
-  return [made, lost && went, told && 'First mate has been told.', lost && (told ? 'Wait for its answer before you accept this.' : 'Wait for First mate before you accept this.')].filter(Boolean).join(' ')
+  return [made, lost && went, aside && 'Some lines were set aside before a merge and aren’t in this result.', unsure && 'Whether a merge left anything out of this couldn’t be checked.', told && 'First mate has been told.', lost && (told ? 'Wait for its answer before you accept this.' : 'Wait for First mate before you accept this.')].filter(Boolean).join(' ')
 }
 // What they say they checked themselves, which nobody else has. It is their word alone, so it is never drawn as a check that passed.
 export const ownWord = (a: { checks: unknown[]; handback?: { claims: string[] } }, who: string) => {
