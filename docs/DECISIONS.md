@@ -647,4 +647,11 @@ First mate's reading: it comes after the version the owner will install and does
 - **A Voyage can hold follow-ups.** The owner and any crew member can write one down, with where it came from and why it can wait. It stays in view on the Voyage, holds nothing up, and can become a step, a Voyage of its own, or be dropped. This takes in "findings outside the step are parked" in [what else deep plan can teach Marlotte](design/planning-depth/beyond-planning.md).
 - This replaces that proposal's rule that open findings must be settled before a Voyage closes. Open ones are listed when it closes and stay findable.
 
+**The app has to carry what the owner and First mate do in this conversation.** Owner, 25 December: "the point of using the app is to perform what we're doing here in the app. So I need to be able to use the mobile version for when I'm away from my Mac." and "Decisions like adding graphs should be an easy click of the button in the app."
+
+- **A yes is one press.** When First mate needs the owner to decide, the app shows what is asked, what each answer leads to, and buttons. It works for anything in the Ship, inside a Voyage or not. Today First mate can only ask on a Voyage. First mate's reading: whether graphs go in is the first question to ask this way. These words don't answer it.
+- **The phone moves up.** First mate's reading: it comes right after one-press decisions, follow-ups and playbooks, ahead of joining the other built pieces, and it starts with what the owner does from their phone today: see what waits, look at pictures and clips, answer, and write to First mate. The phone design had writing last. It now belongs to the first version that can answer.
+- The three yeses in the phone design (`docs/design/phone` on `design/phone`) for opening anything beyond this Mac still stand, one at a time. Its security work isn't skipped.
+- How to judge a piece of work from here: would the owner still need this conversation for it?
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
