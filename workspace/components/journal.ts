@@ -1376,7 +1376,7 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
 }
 
 function lostLine(v: Ready): string {
-  return v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
+  return v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing what Marlotte knew as of ${when(v.read)}.</p>`
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
 }
 
