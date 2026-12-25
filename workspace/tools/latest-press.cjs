@@ -4,17 +4,18 @@
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/latest-press.cjs [new folder for pictures]
 //
 // Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { ended } = require('./ending.cjs')
 const { open, showing, crewRole, v, pw, EXE } = require('./mission-press.cjs')
+const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
 const shots = process.argv[2]
 const results = [], check = (what, ok, saw) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' — ' + JSON.stringify(saw))) }
 const listed = [v('reminders', 'Remind students', 'mission:studio'), v('posters', 'Print the posters'), v('invoices', 'Send the invoices'), v('timetable', 'Fix the timetable')]
 const row = slug => `nav [role=treeitem][data-slug=${slug}]`, LINK = '[data-own-item=role] [data-in-app]'
 
 // `held` is the call that waits until it is let go: 'choose' or 'observe'.
-async function held(what, { theme = 'fieldnotes', said = 'Hello.', own = [{ kind: 'role', text: said }] } = {}) {
+async function held(what, { theme = 'fieldnotes', said = 'Hello.', own = [{ kind: 'role', text: said }], more } = {}) {
   const s = await open(browser, { theme, own, layouts: () => ({ show: 'hidden' }), journal: showing(listed, 'reminders'),
-    crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] } })
+    crew: { state: 'ready', login: 'shared', roles: [crewRole('first-mate', 'First mate', 'idle', { running: true, own: true })] }, ...more })
   await s.page.locator(row('posters')).waitFor()
   await s.page.evaluate(what => {
     const port = window.offlineVoyage, p = window.__press, { observe } = port, gates = []
@@ -150,6 +151,86 @@ async function links(theme) {
   })
 }
 
+// A Page opens after its text is read. Meanwhile the owner goes elsewhere and starts to write there, or presses another Page.
+async function pages() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'latest-press-')); fs.chmodSync(dir, 0o700)
+  const engine = pagesEngine('demo', 9), host = pagesHost({ native: engine.native, ship: 'demo', hostDir: dir, submit: w => w(), check() {}, stopped: () => false })
+  const [tides, lamps] = [engine.write('Tide notes', 'Low water at six.'), engine.write('Lamp notes', 'Oil on Fridays.')]
+  const names = { list: host.list, latest: host.latest, read: host.page, draft: host.draft, keep: host.keep, discard: host.discard, 'use-saved': host.useSaved, save: host.save, arrange: host.arrange, place: host.place }
+  const need = { id: 'n1', key: 'page:' + lamps, title: 'Read the lamp notes', kind: 'question', name: 'Lamp notes', stuck: [] }
+  const start = async (page = tides, mode = '') => {
+    let gates
+    const s = await held(mode, { said: `See [the lamps](marlotte:page/${lamps}).`, more: { pages: async (n, ...a) => { if (gates && ['list', 'read', 'draft'].includes(n)) await new Promise(go => gates.push(go)); return names[n]({}, ...a.map(x => x ?? undefined)) },
+      journal: { ...showing(listed, 'reminders'), page }, listed: { known: true, on: true, needs: [need], gone: {}, voyages: [], unchecked: [], settings: { stuck: true, review: false, badge: true, quiet: [] }, mac: 'unasked' } } })
+    await s.page.locator('nav [data-ship-pages]').waitFor({ state: 'attached' }); await s.page.waitForTimeout(300)
+    return { ...s, voyageGo: s.letGo, hold: () => { gates = [] }, letGo: async () => { for (let i = 0; i < 12; i++) { for (const go of gates.splice(0)) go(); await s.page.waitForTimeout(20) }; gates = undefined; await s.page.waitForTimeout(200) },
+      seen: () => s.page.evaluate(() => { const p = document.querySelector('section.pages'), on = document.activeElement; return { page: !p.hidden && !p.dataset.under ? p.querySelector('[aria-label="Page title"]')?.value ?? 'the list' : '', voyage: !document.querySelector('.journey').hidden && [...document.querySelectorAll('#journal-title')].find(x => x.checkVisibility())?.innerText, home: !document.querySelector('.private').hidden, wrote: on.value ?? '', at: on.tagName } }) }
+  }
+  const talk = s => s.press('nav [data-crew-rail=first-mate]')
+  const from = {
+    'a link in the conversation': async s => { await talk(s); await s.page.locator(LINK).waitFor(); s.hold(); await s.press(LINK) },
+    'All Pages': async s => { await s.press('nav [data-ship-pages]'); const row = `section.pages [data-page="${lamps}"]`; await s.page.locator(row).first().waitFor(); s.hold(); await s.press(row) },
+    '⌘K': async s => { await s.page.evaluate(() => window.__press.menu('search')); await s.page.locator('[data-palette][open]').waitFor(); await s.page.keyboard.type('Lamp notes'); await s.page.locator('#palette-list [role=option]', { hasText: 'Lamp notes' }).first().waitFor(); s.hold(); await s.page.keyboard.press('Enter') },
+    'a notification': async s => { s.hold(); await s.page.evaluate(() => window.__heard['attention-open'].forEach(f => f(null, window.__press.list.needs[0]))) },
+    'the Voyage that has it underneath': async s => { await s.press('nav [data-journey-row]'); await s.page.locator('[data-voyage-views] [data-view=plan]').click(); await s.page.locator('.pages[data-under] [data-page-text]').waitFor(); s.hold(); await s.page.evaluate(id => { const b = document.createElement('button'); b.type = 'button'; b.dataset.inApp = 'marlotte:page/' + id; document.querySelector('.journey').append(b); b.click(); b.remove() }, lamps) },
+  }
+  const words = 'Half a sen', to = {
+    Home: async s => { await s.press('nav [data-place=home]'); return x => x.home },
+    'the conversation': async s => { await talk(s); return x => !x.home && !x.voyage },
+    'another Voyage': async s => { await s.press(row('posters')); await s.page.waitForFunction(() => [...document.querySelectorAll('#journal-title')].some(x => x.checkVisibility() && x.innerText === 'Print the posters')); return x => x.voyage === 'Print the posters' },
+  }
+  try {
+    for (const [way, press] of Object.entries(from)) {
+      await part(way, async () => {
+        const s = await start(); await press(s); await s.letGo()
+        const at = await s.seen(); check(`a Page from ${way} opens when nothing was pressed after it`, at.page === 'Lamp notes', at); await s.context.close()
+      })
+      for (const [place, go] of Object.entries(to)) await part(`${way}, then ${place}`, async () => {
+        const s = await start(); await press(s)
+        const there = await go(s), box = s.page.locator('[data-own-box] textarea >> visible=true')
+        if (!await box.count()) await s.press('[data-beside]')
+        await box.click(); await s.page.keyboard.type(words)
+        await s.letGo()
+        const at = await s.seen()
+        check(`a Page from ${way}, left for ${place} before it opens, stays away, and the words begun there keep the keyboard`, !at.page && there(at) && at.at === 'TEXTAREA' && at.wrote === words, at); await s.context.close()
+      })
+    }
+    await part('two Pages', async () => {
+      const s = await start(), open = id => `section.pages [data-page="${id}"]`
+      await s.press('nav [data-ship-pages]'); await s.page.locator(open(lamps)).first().waitFor(); s.hold()
+      await s.press(open(lamps)); await s.press(open(tides)); await s.letGo()
+      const at = await s.seen(); check('of two Pages the last pressed opens', at.page === 'Tide notes', at); await s.context.close()
+    })
+    const late = async (mode = 'choose') => { const s = await start(tides, mode)
+      return { ...s, link: id => s.page.evaluate(id => { const b = document.createElement('button'); b.type = 'button'; b.dataset.inApp = 'marlotte:page/' + id; document.querySelector('main').append(b); b.click(); b.remove() }, id) } }
+    for (const first of ['Voyage', 'Page']) await part(`a Voyage, then a Page, the ${first} first`, async () => {
+      const s = await late(); await s.press(row('posters')); s.hold(); await s.link(lamps); await s.page.waitForTimeout(100)
+      for (const go of first === 'Voyage' ? [s.voyageGo, s.letGo] : [s.letGo, s.voyageGo]) { await go(); await s.page.waitForTimeout(300) }
+      const at = await s.seen(); check(`a Voyage then a Page pressed, the ${first} answering first: the Page is there`, at.page === 'Lamp notes' && !at.voyage, at); await s.context.close()
+    })
+    await part('a Page, then a Voyage', async () => {
+      const s = await late(); s.hold(); await s.link(lamps); await s.press(row('posters')); await s.letGo(); await s.voyageGo(); await s.page.waitForTimeout(300)
+      const at = await s.seen(); check('a Page then a Voyage pressed, the Page answering first: the Voyage is there', !at.page && at.voyage === 'Print the posters', at); await s.context.close()
+    })
+    await part('two Pages while Home saves', async () => {
+      const s = await late('')
+      await s.page.evaluate(() => { const d = window.development, save = d.save; d.save = async (...a) => { await new Promise(go => { window.__saved = go }); return save(...a) } })
+      await s.press('nav [data-place=home]'); await s.page.waitForFunction(() => window.__saved)
+      await s.link(tides); await s.page.waitForTimeout(250); s.hold(); await s.link(lamps); await s.page.waitForTimeout(100)
+      await s.page.evaluate(() => window.__saved()); await s.page.waitForTimeout(200)
+      const mid = await s.seen(); await s.letGo()
+      const at = await s.seen(); check('of two Pages pressed while Home saves, the last opens, and the first moves nothing', at.page === 'Lamp notes' && !mid.page && mid.home, [mid, at]); await s.context.close()
+    })
+    await part('words, then a Page that never opens', async () => {
+      const s = await late(''), body = () => s.page.locator('[data-page-text] >> visible=true').first()
+      await s.link(tides); await body().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' Typed here.'); s.hold(); await s.link(lamps); await s.page.keyboard.type(' And more.')
+      await s.press('nav [data-place=home]'); await s.letGo(); await s.page.waitForTimeout(2000)
+      const at = await s.seen(); await s.link(tides); await s.page.waitForTimeout(500); const back = await s.seen(), text = await body().innerText()
+      check('words typed before and while a Page opens that he left are kept, under their own title', at.home && !at.page && back.page === 'Tide notes' && text.includes('Typed here. And more.'), [at, back, text]); await s.context.close()
+    })
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
 async function slow(theme) {
   const s = await held('choose', { theme }), shown = () => s.page.locator(row('posters')).evaluate(el => +getComputedStyle(el, '::after').opacity)
   await s.press(row('posters'))
@@ -167,7 +248,9 @@ async function slow(theme) {
   if (shots) fs.mkdirSync(shots)
   browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
+    if (process.env.ONLY === 'pages') return await part('Pages', pages)
     for (const call of ['choose', 'observe']) { await elsewhere(call); await another(call); await between(call); await stays(call) }
+    await part('Pages', pages)
     for (const theme of ['fieldnotes', 'midnight']) { await part('slow', () => slow(theme)); await links(theme) }
   } finally { await browser.close() }
   ended(results.length, results.filter(ok => !ok).length)

@@ -1201,6 +1201,16 @@ function withNotices<C>(root: HTMLElement, list: AttentionPort | undefined, crew
   return crew
 }
 
+// What is asked of a Page in a list is done once it is open, and only on the one asked for: it may not have opened, if they went elsewhere.
+function onPage(root: HTMLElement, own: ReturnType<typeof attachPages>) {
+  const there = (r: { draft?: string; page?: string }) => { const at = own.at(); return !!at && (r.page ? at.page === r.page : at.id === r.draft) }
+  return {
+    rename: (r: { draft?: string; page?: string }) => void Promise.resolve(openRow(own, r)).then(() => there(r) && root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select()),
+    // The draft opens, and its own Discard draft asks first.
+    discard: (id: string) => void own.openDraft(id).then(() => there({ draft: id }) && root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click()),
+  }
+}
+
 async function start() {
   const stop = port.follow(hydrate)
   const [r] = await Promise.all([port.draft(), p.reload()])
@@ -1281,10 +1291,12 @@ async function start() {
   shipThings = () => [...shipVoyages().map(v => ({ href: 'marlotte:voyage/' + v.slug, name: v.title, what: 'Voyage' })),
     ...(store?.rows() ?? []).flatMap(p => p.page ? [{ href: 'marlotte:page/' + p.page, name: p.title.trim() || 'Untitled', what: 'Page' }] : [])]
   crew = withNotices(root, host?.attention, attachCrew(root, canLeave))
-  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), planOf: async (page) => await host.planOf?.(page) ?? [] }, async () => {
+  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), gone: () => journey?.gone?.() ?? (() => true), planOf: async (page) => await host.planOf?.(page) ?? [] }, async wanted => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return false
+    // Another place may have been pressed while that was saved. This one then moves nothing.
+    if (!wanted()) return false
     journey?.leave()
     crew?.leave()
     return true
@@ -1302,9 +1314,7 @@ async function start() {
     filed = listing.filed
     relisting = listing.paint
     journey?.relist()
-    const rename = (r: { draft?: string; page?: string }) => void Promise.resolve(openRow(own, r)).then(() => root.querySelector<HTMLTextAreaElement>('.pages [aria-label="Page title"]')?.select())
-    // The draft opens, and its own Discard draft asks first.
-    const discard = (id: string) => void own.openDraft(id).then(() => root.querySelector<HTMLButtonElement>('.pages [data-discard-draft]')?.click())
+    const { rename, discard } = onPage(root, own)
     const items = pageItems = (r: { draft?: string; page?: string }, row?: HTMLElement): MenuItem[][] => {
       const at = root.querySelector<HTMLElement>('.pages:not([hidden]) [data-page-editor]'), shown = !row && !!at && [r.page, r.draft].includes(at.dataset.pageOf || at.dataset.pageEditor)
       const title = (shown ? at.querySelector<HTMLTextAreaElement>('[aria-label="Page title"]')?.value : [...store.rows(), ...store.archived()].find(x => x.page === r.page)?.title)?.trim()
@@ -1900,7 +1910,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   // What a part of a Page needs to show itself among blocks.
   const pageBlocks = (from: PageStore) => ({
     rows: from.rows, read: (page: string) => from.port.read(page).finally(released), changed: from.listen,
-    open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph) pages?.goTo(paragraph) }),
+    open: (page: string, paragraph?: string) => void pages?.openPage(page).then(() => { if (paragraph && pages?.at()?.page === page) pages.goTo(paragraph) }),
   })
   let paintBrief = () => {}
   // Takes back his last change to the overview's blocks. False when there is none to take back.
@@ -2410,7 +2420,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const opened = openListed(record.slug, record)
       void opened.then(async () => {
         if (found === record && lastView?.state === 'ready' && lastView.past?.rows.some(r => r.seq === record.seq)) await go({ view: 'results' })
-        if (pane.hidden || found !== record || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.', { failed: true })
+        // They went elsewhere since.
+        if (found !== record) return
+        if (pane.hidden || shownSlug() !== record.slug) return say('Couldn’t open that record. Try again.', { failed: true })
         const target = document.getElementById('past-entry-' + record.seq) ?? document.getElementById('found-title')
         const fold = target?.closest('details')
         if (fold) fold.open = true
@@ -3476,7 +3488,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       if (place.view === 'mission') return { kind: 'Mission', id: place.mission, name: viewTitle }
       return { kind: 'Voyage', id: lastView.voyage.slug, name: lastView.voyage.title }
     }
-    return { undo, select, leave, menu, open, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
+    return { undo, select, leave, gone: () => { going.to(true); return going.still() }, menu, open, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the cards in a conversation.
       startVoyage: port.journal && port.followNew ? startVoyage : undefined,
       cards: port.journal ? { quiz: port.quiz, words, ...startingHost, open: slug => void openListed(slug),
