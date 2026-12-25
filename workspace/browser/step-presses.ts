@@ -11,9 +11,9 @@ function copyFrom(b: HTMLButtonElement, words: string) {
 }
 
 const moves = (b: HTMLElement) => ['start', 'retry', 'bring', 'leave', 'there'].includes(b.dataset.quizPress ?? '')
-/** The owner's presses on a step that waits for them: to let it start, to try again, or to copy what they can run. The
+/** The owner's presses on a step that waits for them: to let it start, to try again, to copy what they can run, or to ask First mate. The
  * button names the step, whichever Voyage is shown. */
-export function attachSteps(places: HTMLElement[], port: { quiz?: (request: Record<string, unknown>) => Promise<unknown> }, host: { slug: () => string | undefined; draw: () => void; failed: (text: string) => void; read: () => Promise<void> }) {
+export function attachSteps(places: HTMLElement[], port: { quiz?: (request: Record<string, unknown>) => Promise<unknown> }, host: { slug: () => string | undefined; draw: () => void; failed: (text: string) => void; read: () => Promise<void>; discuss: (text: string) => void }) {
   const go = async (b: HTMLButtonElement) => {
     b.disabled = true
     const ok = await port.quiz?.({ action: b.dataset.quizPress, voyage: host.slug(), question: b.dataset.quizOn }).catch(() => false)
@@ -26,6 +26,7 @@ export function attachSteps(places: HTMLElement[], port: { quiz?: (request: Reco
   for (const place of places) place.addEventListener('click', event => {
     const b = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
     if (b?.dataset.copyCommand !== undefined) copyFrom(b, b.dataset.copyCommand)
+    else if (b?.dataset.discussStep) host.discuss(b.dataset.discussStep)
     else if (b && moves(b)) void go(b)
   })
 }

@@ -3206,7 +3206,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     }, port.layouts && afterPress(port.layouts), window.development.away && { ...voyagePlace, ...placesHere(window.development.away, () => shipId) })
     crewSeen = overview.refresh
     blocks = overview
-    attachSteps([pane, brief], port, { slug: () => lastView?.state === 'ready' ? lastView.voyage.slug : undefined, draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }) })
+    attachSteps([pane, brief], port, { slug: () => lastView?.state === 'ready' ? lastView.voyage.slug : undefined, draw: () => render(lastView), read: () => observe(), failed: text => say(text, { failed: true }), discuss: text => void startConversation(firstMate, { text }) })
     const quiz = attachQuiz(pane, port, {
       now: () => lastView?.state === 'ready' ? { slug: lastView.voyage.slug, quiz: lastView.quiz, steps: lastView.steps } : undefined,
       draw: () => render(lastView), read: () => observe(),

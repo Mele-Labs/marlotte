@@ -2132,6 +2132,7 @@ test('only the press on Accept lets its work into the project, and it still does
 
 test('his word that work is there counts once it is on disk, and a line cut short spoils none after it', async () => {
   const s = setup(), h = await host(s), files = require('../private-files.cjs'), presses = require('../presses.cjs'), append = files.append, file = presses.fileIn(s.state)
+  assert.equal(h.port.merging(), false)
   const { lets } = h.port.sitting, one = { key: 'one' }, two = { key: 'two' }, kept = () => presses.parse(fs.readFileSync(file, 'utf8'))
   files.append = (to, line) => { if (line[0] !== 'there') return append(to, line); fs.appendFileSync(to, JSON.stringify(line).slice(0, 9)); throw Error('no space left') }
   try { assert.throws(() => lets.sayThere('one')) } finally { files.append = append }
