@@ -16,7 +16,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const { dirname, join, relative, resolve } = require('node:path')
 const { execFile } = require('node:child_process')
-const { git, AS_NAMED } = require('./work.cjs')
+const { git, dropped, AS_NAMED } = require('./work.cjs')
 const records = require('./private-files.cjs'), { adds } = require('./presses.cjs')
 
 const NAME = 'marlotte-merge'
@@ -67,6 +67,9 @@ async function make(dir, from, sha, words, path) {
       const files = [...new Set(parts(await git(folder, ['diff', '--name-only', '--diff-filter=U', '-z'])))]
       throw files.length ? new Held('clash', files) : error
     }
+    // Git can leave out what one side changed, and say nothing.
+    const quiet = [...(await dropped(folder, from, sha, await git(folder, ['write-tree']))).keys()]
+    if (quiet.length) throw Object.assign(new Held('clash', quiet), { quiet: true })
     const message = await at(folder, 'MERGE_MSG')
     fs.writeFileSync(message, words + '\n')
     await hook('pre-merge-commit')

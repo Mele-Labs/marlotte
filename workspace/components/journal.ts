@@ -26,8 +26,8 @@ type Earlier = { title: string; step?: string; retired: boolean; assignment: Ass
 // projects it only from a complete, trustworthy read.
 // `accepted` is the host's word, the only one, that the owner accepted what this step ends in (desktop/acceptance.cjs).
 // `hold` is why it is on hold, as whoever held it said.
-// `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none.
-type Step = Source & { lacks?: { of: string[]; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true }
+// `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none, and `lost` that some of its own is gone.
+type Step = Source & { lacks?: { of?: string[]; lost?: true; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[]; plan?: AskedPlan }
 // The plan a decision names, when it names one: whether it is still in force, or isn't in the journal at all.
@@ -611,12 +611,12 @@ export function whySentBack(v: Ready, entry: string): string | undefined {
 
 // The files a result changed, each opening on what changed in it, and any pictures among them.
 function changedFiles(h: Reported): string {
-  const w = h.work
+  const w = h.work, few = (w?.as ?? []).filter(x => !x.files.length).sort((a, b) => +!a.title - +!b.title).map(x => x.title ? `“${worded(x.title)}”` : 'other work')
   if (!w) return ''
   if (!w.files) return '<p class="journey-note" data-work-missing>Its changed files can’t be read on this Mac now.</p>'
   if (!w.files.length) return '<p class="journey-note">No files changed.</p>'
   return `<section data-work><h3>${w.files.length === 1 ? '1 file changed' : w.files.length + ' files changed'} ${lineTotals(w.files)}</h3>
-    ${w.first && w.files.length > 1 ? '<p class="journey-note">Everything changed in this copy of the project so far.</p>' : ''}${(w.as ?? []).map(x => `<p class="journey-note" data-work-as>${x.files.map(e).join(', ')} ${x.files.length === 1 ? 'is' : 'are'} the same in “${worded(x.title)}”, which you haven’t accepted.</p>`).join('')}
+    ${w.first && w.files.length > 1 ? '<p class="journey-note">Everything changed in this copy of the project so far.</p>' : ''}${(w.as ?? []).filter(x => x.files.length).map(x => `<p class="journey-note" data-work-as>${x.files.map(e).join(', ')} ${x.files.length === 1 ? 'is' : 'are'} the same in “${worded(x.title!)}”, which you haven’t accepted.</p>`).join('')}${few.length ? `<p class="journey-note" data-work-as>A few lines are also in ${few[0] === 'other work' ? 'work' : `${few.slice(0, -1).join(', ')}${few.length > 1 ? ' and ' : ''}${few.at(-1)}, which`} you haven’t accepted. That doesn’t hold this one back.</p>` : ''}
     ${w.files.map(f => changedFile(h.entry, f)).join('')}
     ${w.cut ? '<p class="journey-note">Only the first part of the changes is shown.</p>' : ''}</section>`
 }

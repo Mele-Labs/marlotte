@@ -357,7 +357,7 @@ const tools = [
         throw new Said(`Nobody gave you “${now.title}”${other ? `, which is with ${other}` : ''}, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
       }
       // Where the app can't keep the files, the result is recorded without them and its screen says so.
-      const { work, missing } = await app({ op: 'work', role: v.me, commits, redo: earlier(v.all, step) }, 60_000).catch(() => ({}))
+      const { work, missing } = await app({ op: 'work', role: v.me, commits, redo: earlier(v.all, step, judgments) }, 60_000).catch(() => ({}))
       if (missing) throw new Said(`Not in your copy’s history: ${missing.join(', ')}. Name only commits that are on your branch there, or leave them out. No result was recorded.`)
       await record({ voyage, kind: 'handback', ...(work ? { refs: [refTo(work)] } : {}), body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })
       return { voyage, step, recorded: true, waiting_on: 'owner' }

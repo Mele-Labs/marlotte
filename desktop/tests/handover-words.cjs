@@ -21,6 +21,13 @@ test('a result says which files an earlier one has just the same, by the step he
   const shown = as => page.stepHTML(view({ assignment: { ...by, step: 's1', holder: { role: 'engineer' }, checks: [], handback: { ...by, entry: 'h', seq: 2, outcome: 'Done.', claims: [], commits: [], refs: [], work: { files: [file], ...(as ? { as } : {}) } } } }), 's1')
   assert.match(plain(shown([{ title: 'Pick a <sound>', files: ['b.txt'] }])), /b\.txt is the same in “Pick a &lt;sound&gt;”, which you haven’t accepted\./)
   assert.match(plain(shown([{ title: 'Pick a sound', files: ['b.txt', 'c.txt'] }])), /b\.txt, c\.txt are the same in/)
+  assert.match(plain(shown([{ title: 'Pick a sound', files: [] }])), /A few lines are also in “Pick a sound”, which you haven’t accepted\. That doesn’t hold this one back\./)
+  const few = (...titles) => plain(shown([{ title: 'Pick a tune', files: ['b.txt'] }, ...titles.map(title => ({ title, files: [] }))]))
+  assert.match(few('X', 'Y'), /b\.txt is the same in “Pick a tune”, which you haven’t accepted\. A few lines are also in “X” and “Y”, which you haven’t accepted\. That doesn’t hold this one back\./)
+  assert.match(few('X', 'Y', 'Z'), /A few lines are also in “X”, “Y” and “Z”, which you haven’t accepted\. That doesn’t hold this one back\./)
+  assert.match(few(undefined), /A few lines are also in work you haven’t accepted\. That doesn’t hold this one back\./)
+  assert.match(few(undefined, 'X'), /A few lines are also in “X” and other work, which you haven’t accepted\. That doesn’t hold this one back\./)
+  assert.equal(few('X', 'Y', 'Z').match(/A few lines/g).length, 1)
   assert.doesNotMatch(shown(), /data-work-as/)
 })
 test('a result he sent back stays on Results with his words, and its step never says that it wasn’t started', () => {
@@ -167,6 +174,8 @@ test('what a result was made without is said where it is accepted, and First mat
   const said = lacks => plain(journalHTML(view({ lacks, status: 'done' })))
   assert.match(said({ of: ['Pick a sound'], told: true }), /made without your accepted work on “Pick a sound”\. First mate has been told\./)
   assert.doesNotMatch(said({ of: ['Pick a sound'], told: false }), /has been told/)
+  assert.match(said({ lost: true, told: true }), /Some of its own changes were lost when the project was merged in\. First mate has been told\./); assert.doesNotMatch(said({ lost: true, told: true }), /made without/)
+  assert.match(said({ of: [], lost: true, told: false }), /made without the newest work in the project\. Some of its own changes were lost/)
 })
 test('a result leads with its first paragraph, and the rest stands as separate parts', () => {
   const { stepHTML } = require(join(out, 'components/journal.js')), v = view({ status: 'done' })
