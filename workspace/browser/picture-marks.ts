@@ -60,7 +60,9 @@ function show(host: Host, kept: Keeper, from: HTMLElement | From): Promise<boole
     if (full) says.textContent = FULL
     others.hidden = !beside || full
     others.textContent = othersOf(beside)
-    send.disabled = going || !sending.ready || full || !n && !kept.now() && !words.value.trim()
+    // Dimmed and never disabled: the button under a press keeps the keyboard, or the next Escape isn't this window's.
+    send.ariaDisabled = String(going || !sending.ready || full || !n && !kept.now() && !words.value.trim())
+    send.ariaLabel = send.title = going ? 'Sending' : sending.name
   }
   function changed() {
     const n = lines().length
@@ -73,17 +75,19 @@ function show(host: Host, kept: Keeper, from: HTMLElement | From): Promise<boole
     if (kept.all.length < 2) return
     kept.all.pop()
     changed()
-    if (tools.hidden) layer.focus()
+    if (tools.hidden || clear.disabled && layer.querySelector(':focus') === clear) layer.focus()
   }
   async function go() {
-    if (send.disabled || going) return
+    if (send.ariaDisabled === 'true') return
     if (words.value.trim()) kept.along()
     kept.retry()
     going = true
     stands()
     // Never without the marks that are in sight. It isn't put away before that is known.
-    const safe = await kept.safe()
+    const slow = setTimeout(() => { says.textContent = 'Adding your marks first' }, 300), safe = await kept.safe()
+    clearTimeout(slow)
     going = false
+    says.textContent = kept.why()
     stands()
     if (!safe || !layer.open) return
     sent = true

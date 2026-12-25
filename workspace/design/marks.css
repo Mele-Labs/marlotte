@@ -19,7 +19,7 @@
 .development [data-mark-line] textarea { flex: 1; min-width: 0; box-sizing: border-box; min-height: var(--desk-target); max-height: 7.5em; padding: var(--mark-pad) var(--talk-space-4); border: 0; outline: 0; resize: none; background: none; color: var(--ink); font: inherit; font-size: max(var(--mark-type), 1em); line-height: var(--mark-line); }
 .development [data-mark-line] textarea::placeholder { color: var(--ink-2); }
 .development [data-mark-line] button { flex: none; display: grid; place-items: center; width: var(--desk-target); height: var(--desk-target); padding: 0; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
-.development [data-mark-line] button:disabled { background: none; color: var(--ink-2); }
+.development [data-mark-line] button[aria-disabled=true] { background: none; color: var(--ink-2); }
 .development [data-mark-picture] button:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--mark-in); }
 .development :is([data-mark-says], [data-mark-others]) { max-width: 44em; margin: 0 auto var(--talk-space-8); }
 .development [data-mark-others] { color: var(--ink-2); }
