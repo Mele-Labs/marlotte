@@ -44,7 +44,7 @@ function parse(text) {
   for (const line of text.split('\n')) if (line) try { add(JSON.parse(line)) } catch { /* cut off */ }
   return { lines, meant, add, telling: () => lines.has(JSON.stringify(TOLD)), told: entry => told.has(proof(entry)),
     pressed: entry => entry.caller === OWNER && lines.has(proof(entry)) && (!meant.has(entry.key) || meant.get(entry.key) === targetOf(entry)),
-    saw: entry => shown.get(entry.key) ?? [], goes: entry => goes.get(entry.key) ?? [], latest: () => latest, ins: entry => ins.get(entry.key), outs: entry => outs.has(entry.key), there: entry => there.get(entry.key), within: () => [...within] }
+    saw: entry => shown.get(entry.key) ?? [], goes: entry => goes.get(entry.key) ?? [], latest: at => at ? Math.max(0, ...[...goes.values()].flat().filter(g => !(Date.parse(g.at) > Date.parse(at))).map(g => g.n)) : latest, ins: entry => ins.get(entry.key), outs: entry => outs.has(entry.key), there: entry => there.get(entry.key), within: () => [...within] }
 }
 // Adds a line. One that failed may be there in part, which would spoil the next.
 function adds(file) {

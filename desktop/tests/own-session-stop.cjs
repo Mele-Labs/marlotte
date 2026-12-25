@@ -308,22 +308,55 @@ for (const [n, [what, may, act, { role = 'first-mate', before, quiz } = {}]] of 
   }
 })
 
-// The version before kept no Stop, only the cut. So it is written here as that did.
+// The version before kept no Stop, only the cut. So the record is written here as that did, once the owner has stopped `role`
+// or, with `quit`, once a quit ended the turn, whatever Claude Code writes of that.
+async function older(name, role = 'first-mate', quit) {
+  const fs = require('node:fs'), path = require('node:path'), { approve, connect } = require('./fixtures/one-step.cjs')(), o = { approve }
+  const file = more => path.join(o.me.dir, role + more + '.own.json'), act = (action, more) => o.me.s.act({ role, action, ...more }, {}, true), page = () => o.me.s.page(role)
+  const until = async test => { for (let i = 0; i < 300 && !test(); i++) await wait(25); assert.ok(test(), `${test} ${JSON.stringify(page()).slice(0, 900)}`) }
+  const drop = () => { const kept = world.saved(file('')); assert.ok('stopped' in kept); delete kept.stopped; fs.writeFileSync(file(''), JSON.stringify(kept)) }
+  o.open = async away => {
+    o.me = await session(name); o.me.crew.offline = !!away; o.me.crew.window = {}; o.steps = connect(o.me)
+    const given = o.steps.connect
+    o.me.s.join({ connect() {}, look() {}, follow() {}, card() {}, given() {} }, undefined, { ...o.steps, connect: c => { o.crew = c.member(role); given(c) } })
+    if (away) await wait(400); else await until(() => o.crew.delivered())
+  }
+  o.look = async () => { void act('open').catch(() => {}); for (let i = 0; i < 16; i++) { o.steps.look(); await wait(50) } return page().state }
+  o.close = async old => { await o.me.settled(); await o.me.close(); if (old) drop() }
+  await o.open()
+  await o.me.act('project'); await o.me.say('Hello'); await o.me.idle()
+  await act('send', { text: 'take your time over it' }); await until(() => page().items.some(i => i.writing)); await act('stop'); await until(() => page().state === 'idle')
+  await o.close(true)
+  if (quit) { const book = world.saved(file('-messages')); let n = 0; for (const e of Object.values(book.messages)) for (const id in e.ids) if (e.ids[id] === 'stopped') { e.ids[id] = 'unanswered'; n++ } assert.equal(n, 1); fs.writeFileSync(file('-messages'), JSON.stringify(book)) }
+  return o
+}
 test('a Stop pressed before the update still holds, and one that is over doesn’t come back', { timeout: 120_000, skip }, async () => {
-  const fs = require('node:fs'), path = require('node:path'), { approve, connect } = require('./fixtures/one-step.cjs')()
-  const older = me => { const file = path.join(me.dir, 'first-mate.own.json'), kept = world.saved(file); assert.ok('stopped' in kept); delete kept.stopped; fs.writeFileSync(file, JSON.stringify(kept)) }
-  let me = await known('stop-older'), crew
-  const open = async () => { me = await session('stop-older'); me.crew.window = {}; const steps = connect(me), given = steps.connect; me.s.join({ connect() {}, look() {}, follow() {}, card() {}, given() {} }, undefined, { ...steps, connect: c => { crew = c.member('first-mate'); given(c) } }); await me.read() }
-  await press(me, 'send', { text: 'take your time over it' }); await me.until('it to write', p => p.items.some(i => i.writing)); await me.act('stop'); await me.until('it to stop', p => p.state === 'idle'); await me.settled(); await me.close()
-  approve(); older(me); await open()
-  assert.deepEqual(crew.stopped(), { after: 1 }, 'and what was approved before doesn’t end it')
-  await look(me); await wait(500); assert.equal(me.page().state, 'off')
+  const o = await older('stop-older')
+  await o.open(); assert.ok(o.crew.stopped()); assert.equal(await o.look(), 'off')
   // Ended with nothing said there, as an answer elsewhere does. The cut is still the last thing in it.
-  crew.spoke(); await me.settled(); await me.close(); await open()
-  assert.equal(crew.stopped(), undefined); await me.close()
+  o.crew.spoke(); await o.close(); await o.open()
+  assert.equal(o.crew.stopped(), undefined); await o.close()
   // The older version, and they had written to it since.
-  await open(); await me.say('Go on'); await me.idle(); await me.settled(); await me.close(); older(me); await open()
-  assert.equal(crew.stopped(), undefined); await me.close()
+  await o.open(); await o.me.say('Go on'); await o.me.idle(); await o.close(true); await o.open()
+  assert.equal(o.crew.stopped(), undefined); await o.close()
+})
+test('a Stop from before the update isn’t lost when the Engine is away as the app first opens', { timeout: 120_000, skip }, async () => {
+  const o = await older('stop-older-away')
+  for (let i = 0; i < 2; i++) { await o.open(true); assert.equal(o.crew.stopped(), undefined, 'nobody can tell yet'); assert.equal(await o.look(), 'off'); await o.close() }
+  await o.open(); assert.ok(o.crew.stopped()); assert.equal(await o.look(), 'off'); await o.close()
+})
+test('a press after a Stop from before the update lets the step go on, and one before it doesn’t', { timeout: 120_000, skip }, async () => {
+  for (const later of [false, true]) {
+    const o = await older('stop-older-press-' + later, 'engineer'); o.approve(later ? new Date() : new Date(Date.now() - 36e5))
+    await o.open(); const state = await o.look()
+    assert.deepEqual([state === 'off', o.crew.thread().some(i => i.kind === 'you' && i.text.startsWith('To do: '))], [!later, later])
+    // The same the next time, whoever has it now.
+    await o.close(); await o.open(); assert.equal(!!o.crew.stopped(), !later); await o.close()
+  }
+})
+test('a turn that a quit ended before the update isn’t taken for his Stop', { timeout: 120_000, skip }, async () => {
+  const o = await older('quit-older', 'first-mate', true)
+  await o.open(); assert.equal(o.crew.stopped(), undefined); await o.close()
 })
 
 test('a Stop the disk doesn’t take ends the program all the same, is answered soon, and says so once', { timeout: 60_000, skip }, async () => {

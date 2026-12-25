@@ -24,3 +24,7 @@ test('Approve pressed here lets the crew start; one an earlier build took doesnâ
     assert.equal(presses.read(w.state)(w.given().at(-1)), true)
   }
 })
+test('how many presses let a step go on, in all and by a time', () => {
+  const presses = require('../presses.cjs'), at = n => `2026-12-24T10:0${n}:00.000Z`, book = presses.parse([1, 2, 3].map(n => JSON.stringify(['go', 'k' + n % 2, null, at(n)]) + '\n').join(''))
+  assert.deepEqual([undefined, at(0), at(2), at(9)].map(book.latest), [3, 0, 2, 3])
+})
