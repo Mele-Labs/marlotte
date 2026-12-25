@@ -92,7 +92,9 @@
     {"rule": "function-lines", "file": "desktop/tests/conversation.cjs", "name": "(anonymous)", "from": 980, "to": 993, "why": "The next group of fixes and running the crew on any agent, finished branches that add up in the same files"},
     {"rule": "function-lines", "file": "workspace/tools/cards-press.cjs", "name": "(anonymous)", "from": 663, "to": 685, "why": "The next group of fixes and running the crew on any agent, finished branches that add up in the same files"},
     {"rule": "function-lines", "file": "desktop/handover.cjs", "name": "open", "from": 385, "to": 387, "why": "The next group of fixes and running the crew on any agent, finished branches that add up in the same files"},
-    {"rule": "function-lines", "file": "workspace/tools/palette-press.cjs", "name": "(anonymous)", "from": 159, "to": 160, "why": "The next group of fixes and running the crew on any agent, finished branches that add up in the same files"}
+    {"rule": "function-lines", "file": "workspace/tools/palette-press.cjs", "name": "(anonymous)", "from": 159, "to": 160, "why": "The next group of fixes and running the crew on any agent, finished branches that add up in the same files"},
+    {"rule": "file-lines", "file": "workspace/tools/module-press.cjs", "name": "", "from": 1245, "to": 1254, "why": "The next group of fixes, finished branches that add up in the same files"},
+    {"rule": "function-lines", "file": "desktop/tests/notices.cjs", "name": "(anonymous)", "from": 217, "to": 221, "why": "The next group of fixes, finished branches that add up in the same files"}
   ],
   "caps": {
     "file-lines": {
@@ -215,7 +217,7 @@
       "workspace/tools/crew-press.cjs": {"": [1124]},
       "workspace/tools/interaction.cjs": {"": [663]},
       "workspace/tools/mission-press.cjs": {"": [3093]},
-      "workspace/tools/module-press.cjs": {"": [1245]},
+      "workspace/tools/module-press.cjs": {"": [1254]},
       "workspace/tools/pages-press.cjs": {"": [2689]},
       "workspace/tools/sitting-press.cjs": {"": [512]}
     },
@@ -307,7 +309,7 @@
       "desktop/tests/journey.cjs": {"(anonymous)": [227]},
       "desktop/tests/launch.cjs": {"exercise": [1718]},
       "desktop/tests/marlotte-tools.cjs": {"(anonymous)": [327]},
-      "desktop/tests/notices.cjs": {"(anonymous)": [217]},
+      "desktop/tests/notices.cjs": {"(anonymous)": [221]},
       "desktop/tests/operator.cjs": {"(anonymous)": [184]},
       "desktop/tests/own-session.cjs": {"(anonymous)": [110]},
       "desktop/tests/pages-desktop.cjs": {"(anonymous)": [382]},

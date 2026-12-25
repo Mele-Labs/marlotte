@@ -93,9 +93,9 @@ test('planning', { timeout: 240_000 }, async t => {
   await heading(quiz[1].question)
   await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
   await heading(quiz[2].question)
-  await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
+  const hold = path.join(base, 'plan.hold'); fs.writeFileSync(hold, ''); await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
   await heading('That’s settled')
-  await both('5-settled')
+  await both('5-settled'); fs.rmSync(hold)
   // Staying there, he is taken to the plan when it comes.
   await me.says('Approve this plan?'); await me.shot('5b-plan-ready')
   await said('The plan has two steps.'); await idle()
