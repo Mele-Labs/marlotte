@@ -4,7 +4,7 @@
 import { attention } from '../application/attention'
 import { firstMate } from '../components/crew-conversation'
 import { askPlan, missionName, planToApprove, railVoyage, type JournalView, type Ready, type Tab } from '../components/journal'
-import { goalNeeds, goalsStand, goalTitle, newVoyageActs, newVoyageHTML, newVoyageSays, NAMED, unsentOf, type Kept, type NewVoyage } from '../components/new-voyage'
+import { goalNeeds, goalsStand, goalTitle, newVoyageActs, newVoyageHTML, newVoyageSays, NAME, NAMED, unsentOf, type Kept, type NewVoyage } from '../components/new-voyage'
 import { shortOf, steadyClock, type Waits, type Work, workHTML, workTitle, working as atWork } from '../components/waits'
 import { voyageLamp } from '../components/lamp'
 import { doingText } from '../components/at-work'
@@ -210,6 +210,17 @@ const TITLE = 'new-voyage-title'
 function startPage(d: Desk, goals: Goals, paintWork: () => void) {
   const { pane } = d, s = d.starts
   const titleField = () => pane.querySelector<HTMLTextAreaElement>('[data-new-title]')
+  // Words too long for a name are the goal, so all of them go in the message, and the name follows it.
+  const asGoal = () => {
+    const field = titleField(), words = field?.value.trim() || s.starting?.title || ''
+    if (!s.starting || s.starting.sent || s.starting.title.length <= NAME) return false
+    s.starting.title = ''
+    d.drafts.delete(TITLE)
+    if (field) { field.value = goalTitle(words); field.toggleAttribute('data-follows', true) }
+    d.crew?.write()
+    void d.crew?.start(firstMate, { text: words })
+    return true
+  }
   const drawStarting = () => {
     s.starting ??= { title: String(d.drafts.get(TITLE) ?? ''), presses: [], ids: [] }
     if (!pane.querySelector('[data-starting]')) {
@@ -227,8 +238,9 @@ function startPage(d: Desk, goals: Goals, paintWork: () => void) {
       field.onkeydown = ev => {
         if (ev.key !== 'Enter' || ev.isComposing) return
         ev.preventDefault()
-        d.crew?.write(s.starting!.title, true)
+        if (!asGoal()) d.crew?.write(s.starting!.title, true)
       }
+      field.onblur = ev => { if ((ev.relatedTarget as Element | null)?.closest('[data-beside]')) asGoal() }
     }
     paintWork()
     const says = pane.querySelector<HTMLElement>('[data-new-says]')!, acts = pane.querySelector<HTMLElement>('[data-new-acts]')!, w = goals.work(s.starting), page = d.crew?.work?.page()
@@ -256,8 +268,10 @@ function startPage(d: Desk, goals: Goals, paintWork: () => void) {
     await d.go({ view: 'new' })
     paintWork()
   }
-  return { titleField, drawStarting, startVoyage, openGoal }
+  return { titleField, asGoal, drawStarting, startVoyage, openGoal }
 }
+// The name the owner gave it, for First mate. Words too long for one go in the message instead.
+export const givenName = (s?: NewVoyage) => s?.title && s.title.length <= NAME ? s.title : UNNAMED
 type StartPage = ReturnType<typeof startPage>
 
 // What the conversation tells that page, and asks of it.
@@ -267,7 +281,7 @@ function startHost(d: Desk, goals: Goals, page: StartPage, now: Now, arrives: Pl
     // What is written to First mate names it, until the owner does.
     writing(words: string) {
       const field = d.place.view === 'new' && !pane.hidden ? page.titleField() : null
-      if (!field || !s.starting || s.starting.sent || s.starting.title || document.activeElement === field) return
+      if (!field || !s.starting || s.starting.sent || document.activeElement === field || words.trim() && page.asGoal() || s.starting.title) return
       field.value = goalTitle(words)
       field.toggleAttribute('data-follows', !!field.value)
     },
@@ -290,7 +304,7 @@ function startHost(d: Desk, goals: Goals, page: StartPage, now: Now, arrives: Pl
       d.select()
       if (field) { field.readOnly = true; pane.querySelector('[data-new-name]')!.textContent = NAMED }
       // A name written as the message went isn't in it, so it is there to send.
-      if (s.starting.title && named !== undefined && s.starting.title.slice(0, 200) !== named) void d.crew?.start(firstMate, { text: `Call it “${s.starting.title}”.` })
+      if (s.starting.title && named !== undefined && s.starting.title !== named) void d.crew?.start(firstMate, { text: `Call it “${s.starting.title}”.` })
       d.drafts.delete(TITLE)
       void d.keep()
       if (d.place.view === 'new' && !pane.hidden) page.drawStarting()

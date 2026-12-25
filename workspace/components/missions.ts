@@ -1,4 +1,4 @@
-import { escape as e, icon } from '../design/ui'
+import { escape as e, icon, worded } from '../design/ui'
 import { diamond, freshRead, journalStatus, missionName, voyageCard, type JournalView, type Listed } from './journal'
 import { emptyPlace, missionScene } from './life'
 
@@ -58,7 +58,7 @@ export function missionHTML(v: JournalView | null, id: string): string {
   return `<section class="journey" data-journal="mission" tabindex="-1" aria-labelledby="mission-title">
     ${missionScene({ slug: id, voyages: all?.map(v => v.slug) ?? [] })}
     <h1 id="mission-title" tabindex="-1">${e(title || missionName(id))}</h1>
-    ${goal ? `<p class="voyage-goal" data-mission-goal>${e(goal)}</p>` : ''}
+    ${goal ? `<p class="voyage-goal" data-mission-goal>${worded(goal)}</p>` : ''}
     ${known ? '' : `<p role="status">${journalStatus(v)}</p>`}
     ${all ? `<section data-home-work aria-labelledby="mission-voyages"><div data-home-head><h2 id="mission-voyages">Voyages</h2><span data-mission-start hidden></span></div>
       <ul>${all.map(r => voyageCard(v, r, actionable, `id="group-voyage-${e(r.slug)}" data-voyage-row data-slug="${e(r.slug)}"${r.slug === shown ? ' aria-current="true"' : ''}`)).join('')}</ul></section>

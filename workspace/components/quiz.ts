@@ -1,6 +1,6 @@
 // First mate's quiz on a Voyage: one question at a time, the answers so far above it, and a
 // summary at the end. Drawn from what the host holds (desktop/quiz.cjs); every word is escaped.
-import { escape as e, icon } from '../design/ui'
+import { escape as e, icon, unmarked, worded } from '../design/ui'
 import { folds, quoted } from './quoted'
 import { planWaits, type Approval } from './plan-approval'
 
@@ -55,8 +55,8 @@ function standing(a: QuizAnswer): string {
 }
 const row = (q: Asked, i: number, mark = '', fixed = false, begun = false) => {
   const a = q.answers[i]
-  return `<li>${mark}<span data-quiz-asked>${e(q.questions[i].question)}</span><span data-quiz-said>${answered(a) ? e(saidOf(q.questions[i], a)) : 'Skipped'}${answered(a) && a.by ? `<small>${a.by === 'someone' ? 'Recorded under your name, not pressed here' : `Answered by ${e(a.by)}`}</small>` : ''}${standing(a)}${begun ? '<small data-quiz-state="begun">Change not sent</small>' : ''}</span>
-    ${fixed ? '' : `<button type="button" data-quiz-go="${i}" aria-label="${answered(a) ? 'Change' : 'Answer'}: ${e(q.questions[i].question)}">${answered(a) ? 'Change' : 'Answer'}</button>`}</li>`
+  return `<li>${mark}<span data-quiz-asked>${worded(q.questions[i].question)}</span><span data-quiz-said>${answered(a) ? worded(saidOf(q.questions[i], a)) : 'Skipped'}${answered(a) && a.by ? `<small>${a.by === 'someone' ? 'Recorded under your name, not pressed here' : `Answered by ${e(a.by)}`}</small>` : ''}${standing(a)}${begun ? '<small data-quiz-state="begun">Change not sent</small>' : ''}</span>
+    ${fixed ? '' : `<button type="button" data-quiz-go="${i}" aria-label="${answered(a) ? 'Change' : 'Answer'}: ${e(unmarked(q.questions[i].question))}">${answered(a) ? 'Change' : 'Answer'}</button>`}</li>`
 }
 
 // What the owner had begun to write on a question that is gone, where the question was. `keys` name it on this Mac.
@@ -67,7 +67,7 @@ const goesTo = (q: Quiz | undefined, k: KeptWords, fixed: number[] = []) => {
   return i < 0 || fixed.includes(i) ? undefined : i
 }
 export const keptHTML = (all: KeptWords[], quiz?: Quiz, fixed?: number[]) => all.map(k => {
-  const q = `“${e(k.question ?? '')}”`
+  const q = `“${worded(k.question ?? '')}”`
   const why = !k.question ? 'The Voyage closed. You hadn’t sent this about its plan:' : k.why === 'back' ? `First mate took back this question: ${q} You hadn’t sent this:` : k.why === 'by' ? `${e(k.by!)} answered ${q} You hadn’t sent this:`
     : k.why === 'closed' ? `This was still open when the Voyage closed: ${q} You hadn’t sent this:` : `You haven’t sent this change to ${q}`
   const to = goesTo(quiz, k, fixed), remove = `<button type="button" data-kept-remove="${e(k.keys.join(' '))}">Remove</button>`
@@ -101,7 +101,7 @@ export function quizNeedHTML(q: QuizNeed, slug: string, where: string, primary: 
   const id = 'home-quiz-' + e(slug)
   if (q.plan) return `<div><p id="${id}">${quizNeedName(q)}</p><p data-home-note>${e(where)}</p></div>
       <button type="button" data-quiz-open="${e(slug)}" data-quiz-plan-first${primary ? ' class="primary"' : ''} aria-describedby="${id}">${q.plan === 'approve' ? 'Read the plan' : 'Open'}</button>`
-  return `<div><p id="${id}">${quizNeedName(q)}</p><p data-home-note>${[q.unsent || !q.next ? '' : e(q.next), e(where)].filter(Boolean).join(' · ')}</p></div>
+  return `<div><p id="${id}">${quizNeedName(q)}</p><p data-home-note>${[q.unsent || !q.next ? '' : worded(q.next), e(where)].filter(Boolean).join(' · ')}</p></div>
       <button type="button" data-quiz-open="${e(slug)}"${primary ? ' class="primary"' : ''} aria-describedby="${id}">${q.unsent ? 'Open' : q.left < q.total ? 'Continue' : 'Answer'}</button>`
 }
 
@@ -109,7 +109,7 @@ const standings = { unknown: 'Checking whether First mate has them.', held: 'Fir
 // What comes after the answers, and only what is so now: a plan being made, one to read, or none yet.
 const onIt = (z: Asked) => z.told === 'sent' && (z.working === 'plan' || z.working === 'answers')
 function onward(z: Asked): string {
-  const held = z.held?.length ? ` On hold: ${z.held.map(e).join(', ')}.` : ''
+  const held = z.held?.length ? ` On hold: ${z.held.map(worded).join(', ')}.` : ''
   if (onIt(z)) return (z.working === 'plan' ? z.planned ? 'First mate is changing the plan now.' : 'First mate is writing your plan now.' : 'First mate is reading your answers now.') + held
   if (z.approval?.open) return 'Your plan is ready.' + held
   return z.planned ? 'Your plan is in the Voyage.' + held : z.told === 'sent' ? 'There’s no plan yet.' + (z.working === 'replying' ? ' First mate is replying to you.' : '') : ''
@@ -128,14 +128,14 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard,
   const list = (n ? `<ul data-quiz-heard data-quiz-settled>${given.map(i => row(z, i, `<span data-quiz-mark>${icon((z.answers[i] as { state: string }).state === 'recorded' ? 'done' : 'pending')}</span>`, fixed(i), begun.some(k => goesTo(z, k, card?.fixed) === i))).join('')}</ul>` : '')
     + (skipped.length ? `<section data-quiz-group>${n ? '<h3>Skipped, still open</h3>' : ''}<ul data-quiz-heard data-quiz-settled>${skipped.map(i => {
       const rec = z.questions[i].choices.filter(c => c.recommended).map(c => c.choice).join('; ')
-      return row(z, i, `<span data-quiz-mark>${icon('pending')}</span>`).replace('Skipped', () => rec ? 'First mate recommended: ' + e(rec) : 'No answer')
+      return row(z, i, `<span data-quiz-mark>${icon('pending')}</span>`).replace('Skipped', () => rec ? 'First mate recommended: ' + worded(rec) : 'No answer')
     }).join('')}</ul></section>` : '')
   // In the conversation it folds as soon as the last one is answered: what comes of it has its own card. Not while they
   // have a change they haven't sent.
   const stuck = !!z.unrecorded || !!z.unsent || z.told === 'unproved' || given.some(i => (z.answers[i] as { state: string }).state === 'refused')
   const way = card && z.approval?.open ? `<button type="button" data-to-plan="${e(slug)}" data-voyage-row="way" data-slug="${e(slug)}">Read the plan</button>` : ''
   const quiet = card && !stuck && !unsaved.length
-  const more = [z.held?.length ? `On hold: ${z.held.map(e).join(', ')}.` : '', z.behind ? 'First mate hasn’t changed the plan since.' : ''].filter(Boolean).join(' ')
+  const more = [z.held?.length ? `On hold: ${z.held.map(worded).join(', ')}.` : '', z.behind ? 'First mate hasn’t changed the plan since.' : ''].filter(Boolean).join(' ')
   if (quiet && !begun.length) {
     return `${notice}<details data-own-fold><summary id="${at}quiz-title"><strong>${n ? mine ? `You answered ${n} question${n === 1 ? '' : 's'}` : `${n} answer${n === 1 ? '' : 's'}` : 'You skipped every question'}${n && skipped.length ? `, ${skipped.length} skipped` : ''}</strong>${icon('chev')}</summary><div>${list}</div></details>${more ? `<p data-quiz-next role="status">${more}</p>` : ''}
       ${way ? `<div data-quiz-foot>${way}</div>` : ''}`
@@ -150,15 +150,15 @@ function summary(z: Asked, { slug, title }: Of, notice: string, card?: QuizCard,
 // The answer that stands when a change to it wasn't saved, by its own words. A long one is under that, the rest of it one press away.
 export function stillStands(z: Pick<Asked, 'questions' | 'answers'>, at: number): { said: string; more: string } {
   const a = z.answers[at], q = z.questions[at], said = answered(a) ? saidOf(q, a) : ''
-  return folds(said) || said.includes('\n') ? { said: 'Your earlier answer still stands:', more: quoted(`“${e(said)}”`, said, 'stands-' + q.entry) } : { said: `“${said}” still stands.`, more: '' }
+  return folds(said) || said.includes('\n') ? { said: 'Your earlier answer still stands:', more: quoted(`“${worded(said)}”`, said, 'stands-' + q.entry) } : { said: `“${said}” still stands.`, more: '' }
 }
 
 // An answer that wasn't saved, said under the question they're at now, with the way back to it.
 const unsavedHTML = (z: Asked, all: Unsaved[] = []) => all.map(u => {
-  const q = `“${e(z.questions[u.at].question)}”`
+  const q = `“${worded(z.questions[u.at].question)}”`
   const stands = u.change && u.why !== 'changed' ? stillStands(z, u.at) : undefined
   return `<div data-kept-words role="status"><p data-problem>${u.why === 'changed' ? `This changed, so your answer wasn’t saved: ${q}` : u.said === undefined ? `Skipping this wasn’t saved: ${q}` : `Your ${u.change ? 'change' : 'answer'} wasn’t saved: ${q}${u.why === 'too-long' ? ' It’s too long.' : ''}`}</p>
-    ${stands ? `<p data-stands>${e(stands.said)}</p> ${stands.more} <p data-said-label>The change that wasn’t saved:</p>` : ''}
+    ${stands ? `<p data-stands>${worded(stands.said)}</p> ${stands.more} <p data-said-label>The change that wasn’t saved:</p>` : ''}
     ${u.said === undefined ? '<span></span>' : `<blockquote>${e(u.said)}</blockquote>`}<button type="button" data-quiz-unsaved="${u.at}">Go back to it</button></div>`
 }).join('')
 
@@ -179,18 +179,18 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
   const given = (k: number) => !!z.answers[k] || z.questions[k].entry === place.saving
   const last = !place.unsaved?.length && z.answers.every((_, k) => given(k) || k === i), recommended = x.choices.some(c => c.recommended)
   const choice = (c: QuizQuestion['choices'][number], k: number) => `<label data-quiz-choice><input type="radio" name="${id}" id="${id}-${k}" value="${k}" data-draft="${key}-${k}"${mine?.pick === k ? ' checked' : ''}>
-    <span><span data-quiz-name>${e(c.choice)}${c.recommended ? ' <span data-recommended>Recommended</span>' : ''}</span>${c.about ? `<span data-quiz-about>${e(c.about)}</span>` : ''}</span></label>`
+    <span><span data-quiz-name>${worded(c.choice)}${c.recommended ? ' <span data-recommended>Recommended</span>' : ''}</span>${c.about ? `<span data-quiz-about>${worded(c.about)}</span>` : ''}</span></label>`
   return page(`<div data-quiz-step>${notice}${n > 1 ? `<p data-quiz-count>${track(z, i, given)}<span>${i + 1} of ${n}</span></p>` : ''}
-    <h2 id="${on}quiz-title" tabindex="-1">${e(x.question)}</h2>${x.why ? `<p data-quiz-why>${e(x.why)}</p>` : ''}
+    <h2 id="${on}quiz-title" tabindex="-1">${worded(x.question)}</h2>${x.why ? `<p data-quiz-why>${worded(x.why)}</p>` : ''}
     <form data-quiz-form${mine && mine.pick === undefined && mine.words ? ' data-own-words' : ''} aria-labelledby="${on}quiz-title">
       <fieldset><legend class="visually-hidden">Choose one</legend>${x.choices.map(choice).join('')}</fieldset>
-      ${recommended && x.reason ? `<p data-quiz-reason><strong>Why First mate recommends this:</strong> ${e(x.reason)}</p>` : ''}
+      ${recommended && x.reason ? `<p data-quiz-reason><strong>Why First mate recommends this:</strong> ${worded(x.reason)}</p>` : ''}
       <label for="${id}-text" data-quiz-label>Add a note, or answer in your words</label>
       <textarea id="${id}-text" rows="1" data-draft="${key}-text" aria-describedby="${on}quiz-said">${e(mine?.words ?? '')}</textarea>
       <p data-both role="status"></p>
     </form>${unsavedHTML(z, place.unsaved)}
     <div data-quiz-foot>
-      <p id="${on}quiz-said" role="status" tabindex="-1"${place.problem ? ' data-problem' : ''}>${e(place.said ?? '')}</p>${place.more ?? ''}
+      <p id="${on}quiz-said" role="status" tabindex="-1"${place.problem ? ' data-problem' : ''}>${worded(place.said ?? '')}</p>${place.more ?? ''}
       ${changing && z.plans?.[i] ? `<p data-quiz-plan>${z.plans[i] === 'approved' ? 'You approved the plan' : 'The plan was made'} ${mine ? 'with your old answer' : 'without this answer'}. First mate will check which steps ${mine ? 'a change' : 'it'} affects.</p>` : ''}
       <button type="button" class="primary" data-quiz-press="answer" data-quiz-on="${e(x.entry)}" data-quiz-answer${busy} aria-keyshortcuts="Meta+Enter">${changing ? 'Save' : last ? 'Finish' : 'Next'}${keycap}</button>
       ${changing ? '<button type="button" data-quiz-cancel>Cancel</button>' : `${i ? `<button type="button" data-quiz-back data-quiz-on="${e(x.entry)}">${icon('back')}Back</button>` : ''}${mine ? '' : `<button type="button" data-quiz-press="skip" data-quiz-on="${e(x.entry)}" data-quiz-skip${busy}>Skip</button>`}`}

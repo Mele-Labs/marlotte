@@ -58,12 +58,8 @@
 .development [data-work-count][aria-expanded=true] > svg { transform: rotate(var(--own-open)); }
 .development [data-own-item=work] [data-ship-foot] > [data-work-bad] { flex: none; color: var(--failure); }
 
-/* A command is shortened in its middle. */
-.development :is([data-did-words], [data-ship-text] button > span):has(> [data-cmd]) { display: flex; }
-.development [data-cmd] { display: flex; min-width: 0; line-height: inherit; }
-.development [data-cmd] i { font-style: normal; white-space: pre; }
-.development [data-cmd] i:first-child { min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
-.development [data-cmd] i:last-child { flex: none; }
+/* A command that is all its row says is cut once, at its end. One with words before it is cut by the row. */
+.development [data-cmd] { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: inherit; }
 
 /* A part of it that is over is one line, level with the words around it. */
 .development [data-own-item=work] :is(ul, ol) { list-style: none; margin: 0; padding: 0; }
@@ -76,7 +72,7 @@
 .development [data-own-thread] > [data-did-part] + [data-did-part] { margin-top: calc(-1 * var(--talk-space-16)); }
 
 /* All of it. */
-.development [data-own-item=work] summary > [data-did-mark] { display: grid; flex: none; place-items: center; width: var(--desk-glyph); height: var(--desk-glyph); }
+.development [data-own-item] :is(summary, [data-own-line]) > [data-did-mark] { display: grid; flex: none; place-items: center; width: var(--desk-glyph); height: var(--desk-glyph); }
 .development [data-own-item] summary > time { min-width: 0; }
 .development [data-did-group] > details > summary { width: 100%; }
 .development [data-did-group] > details > summary > [data-did-words] { flex: 1; color: var(--ink); }
@@ -96,7 +92,6 @@
 .development [data-ship-hand] > span { flex: 1; min-width: 0; }
 .development [data-ship-hand] > span > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .development [data-ship-hand] > span > span:not([data-say]) { color: var(--ink-2); }
-.development [data-ship-hand] [data-cmd] { display: inline; }
 .development [data-ship-crew] b { font-weight: 600; }
 .development [data-own-item=work] [data-ship-crew] > [data-ship-more] { flex: none; min-height: var(--talk-space-24); align-self: center; color: var(--ink-2); }
 .development [data-ship-crew] > [data-ship-more][data-trouble] { color: var(--attention); }

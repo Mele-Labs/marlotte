@@ -1,6 +1,7 @@
 import { attention } from '../application/attention'
 import type { CrewView } from '../components/crew-conversation'
 import { discussed, face, waitingRows, type JournalView } from '../components/journal'
+import { unmarked } from '../components/module-menu'
 import type { OwnAbout } from '../components/own-session'
 import type { MenuItem } from './menu'
 import { ready, screenOf, voyageIn, type Thing } from './things'
@@ -27,7 +28,7 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
   if (kind === 'role') {
     const work = v?.steps.filter(s => s.assignment?.holder.role === a) ?? []
     return [[...(away ? [{ icon: 'conversation' as const, name: 'Open conversation', run: go(thing.key) }] : []),
-      ...(work.length ? [{ icon: 'review' as const, name: 'Its work', end: String(work.length), more: (): MenuItem[] => work.map(s => ({ icon: 'review', name: s.title, wrap: true, run: go(`step:${v!.voyage.slug}:${s.id}`) })) }] : [])]]
+      ...(work.length ? [{ icon: 'review' as const, name: 'Its work', end: String(work.length), more: (): MenuItem[] => work.map(s => ({ icon: 'review', name: unmarked(s.title), wrap: true, run: go(`step:${v!.voyage.slug}:${s.id}`) })) }] : [])]]
   }
   if (kind === 'decision' || kind === 'handback') {
     const asked = discussed(v ?? null).find(s => s.about.id === `${b} in Voyage ${a}`)
@@ -39,6 +40,6 @@ export const thingMenus = (root: HTMLElement, at: ThingPort) => (thing: Thing): 
     : waitingRows(open).map(s => ({ name: s.name, end: s.result ? 'Result' : 'Question', key: `${s.result ? 'handback' : 'decision'}:${a}:${s.entry}` }))
   return [[...opens, ...ask({ kind: 'Voyage', id: a, name: thing.name })],
     [...(waits.length ? [{ icon: 'diamond' as const, name: 'Needs you', end: String(waits.length), more: (): MenuItem[] => waits.map(s => ({
-      icon: s.end === 'Result' ? 'review' : 'sitting', name: s.name, wrap: true, ...(s.end ? { end: s.end } : {}), run: go(s.key),
+      icon: s.end === 'Result' ? 'review' : 'sitting', name: unmarked(s.name), wrap: true, ...(s.end ? { end: s.end } : {}), run: go(s.key),
     })) }] : [])]]
 }

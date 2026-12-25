@@ -1,11 +1,19 @@
 // Where the owner is going. What is still opening when they go elsewhere leaves them there, and of several Voyages
-// pressed, the last one opens. `stay` tells the host to keep the Voyage on show.
-export function goings(stay: () => void) {
-  let moves = 0, away = 0, opening = 0, marked: HTMLElement[] | undefined
+// pressed, the last one opens. `stay` tells the host to keep the Voyage on show, and says whether it could. Until it
+// is told, the host shows whichever has the newest record, so news in another one would swap the page.
+export function goings(stay: () => unknown) {
+  let held = '', moves = 0, away = 0, opening = 0, marked: HTMLElement[] | undefined
   const settled = () => { for (const b of marked ?? []) b.removeAttribute('data-opening'); marked = undefined }
   return {
-    // They went to a place: `out` when it is outside the Voyage on show. Inside it, they stay in that Voyage.
-    to(out: boolean) { moves++; if (out) away++; else if (marked) { settled(); stay() } },
+    // They went to a place: `out` when it is outside the Voyage on show. Inside it, they stay in that Voyage, `on`.
+    to(out: boolean, on = '') {
+      moves++
+      if (out) return void away++
+      if (!marked && (!on || on === held)) return
+      settled()
+      held = on
+      void (async () => stay())().catch(() => false).then(kept => { if (kept !== true && held === on) held = '' })
+    },
     // Asked later: whether they have gone nowhere since.
     still() { const at = moves; return () => moves === at },
     // They pressed the Voyage `slug`, on one of `rows`, which says that it is opening. What it returns is asked once it has:
@@ -15,9 +23,10 @@ export function goings(stay: () => void) {
       const mine = ++opening, at = away, pressed = rows.find(b => b === document.activeElement && b.dataset.slug === slug)
       for (const b of rows) b.toggleAttribute('data-opening', pressed ? b === pressed : b.dataset.slug === slug)
       marked = rows
-      return () => {
+      return (opened: boolean) => {
         if (mine !== opening) return false
         settled()
+        held = opened ? slug : ''
         return away === at
       }
     },
