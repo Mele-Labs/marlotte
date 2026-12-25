@@ -89,7 +89,7 @@ class Offline extends Error {}
 class Unknown extends Error {}
 // The owner's words don't fit in one record. Nothing was written down or sent.
 class TooLong extends Error { constructor() { super('Too long') } }
-// The result pressed on isn't the one there is now, so nothing was taken.
+// The result pressed on isn't the one there is now, or its step is done `again`, so nothing was taken.
 class Moved extends Error {}
 // An answer that couldn't be written down, so it wasn't taken.
 class Unsaved extends Error {}
@@ -288,7 +288,7 @@ function open(binding, { read, changed }) {
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
     // Given out again since, so what was reported for it is history.
     const work = acceptance.open(all, book)
-    if (x.kind === 'assignment' && work.deciding(x.body.step)?.id !== t) return { waits: false }
+    if (x.kind === 'assignment' && (work.deciding(x.body.step)?.id !== t || work.redo(work.plan?.body.steps.find(s => s.id === x.body.step) ?? {}))) return { waits: false }
     const waiting = x.kind === 'assignment' && back &&
       // The Engine takes no send-back once anything of the assignment was accepted.
       (action.input.kind === 'return' ? !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y))
@@ -402,6 +402,7 @@ function open(binding, { read, changed }) {
       const r = request(raw)
       const shownBack = answerable(view, r.target)?.handback?.entry
       const row = view?.steps?.find(s => s.assignment?.entry === r.target)
+      if (r.action !== 'answer' && answerable(view, r.target)?.redo) throw new Moved('again')
       const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state) &&
         !(a.state === 'recorded' && a.input.kind !== 'decision' && (a.handback !== shownBack || reworded(a, row))))
       if (first) return first.key

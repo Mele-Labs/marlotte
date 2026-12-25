@@ -14,7 +14,9 @@ test('an accepted step whose words are changed and then put back is accepted aga
     w.does(); w.plan([{ ...ONE, status: 'done' }], ENGINEER, 'tides', lines(A[1])); w.accept(); await w.go(); assert.deepEqual([gave(w), state(w)], [1, ['done', true]])
     // Changed: it waits, and nobody is given it. Put back: done at once, so there is nothing to give, approved or not.
     assert.deepEqual(write(w, [step], lines(then)), []); await w.go(); await w.go(); assert.deepEqual([gave(w), state(w)], [1, ['waiting', false]])
-    assert.deepEqual(write(w, [ONE], lines(A[1])), ['s1']); assert.deepEqual(state(w), ['done', true]); await w.go(); await w.go(); assert.equal(gave(w), 1)
+    // Its result isn't theirs to judge, before they approve the change or after, and it is no more than that once put back.
+    const judged = () => { const work = acceptance.open(w.all.tides, { pressed: x => !!x.mine }); return [work.redo(w.planOf('tides').body.steps[0]), work.waiting().length] }; assert.deepEqual(judged(), ['plan', 0])
+    assert.deepEqual(write(w, [ONE], lines(A[1])), ['s1']); assert.deepEqual([state(w), judged()], [['done', true], [undefined, 0]]); await w.go(); await w.go(); assert.equal(gave(w), 1)
     assert.deepEqual(acceptance.unapproved(w.all.tides, w.planOf('tides').body.steps, { pressed: x => !!x.mine }), { redone: [], early: [], again: [] })
     w.approve(); await w.go(); await w.go(); assert.deepEqual([gave(w), state(w)], [1, ['done', true]])
     // Also when the owner had approved the change, and it was under way. Other words again are other work.
@@ -25,6 +27,8 @@ test('an accepted step whose words are changed and then put back is accepted aga
   // Set waiting with its words as they were, it is to be done again.
   const w = world(); w.approve(); await w.go(); w.does(); w.mark('s1', 'done'); w.accept(); await w.go(); w.mark('s1', 'waiting', MATE)
   assert.deepEqual(write(w, [ONE]), []); assert.deepEqual(write(w, [{ ...ONE, title: 'Post it' }]), []); assert.deepEqual(write(w, [ONE]), [])
-  // One the owner never accepted waits for them as before.
-  const other = world(); other.approve(); await other.go(); other.does(); write(other, [{ ...ONE, title: 'Post it' }]); assert.deepEqual(write(other, [ONE]), [])
+  // Of one the owner never accepted, the result waits for them until the step changes, and not while it waits to be done again.
+  const other = world(), left = () => { const work = acceptance.open(other.all.tides, { pressed: x => !!x.mine }); return [work.redo(other.planOf('tides').body.steps[0]), work.waiting().length] }
+  other.approve(); await other.go(); other.does(); assert.deepEqual(left(), [undefined, 1]); write(other, [{ ...ONE, title: 'Post it' }]); assert.deepEqual(left(), ['plan', 0])
+  const at = other.all.tides; other.approve(); assert.deepEqual(left(), ['now', 0]); other.all.tides = at; assert.deepEqual(write(other, [ONE]), []); assert.deepEqual(left(), [undefined, 1])
 })
