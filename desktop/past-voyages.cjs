@@ -10,7 +10,7 @@
 //
 // A result that is malformed or belongs to another Voyage is refused whole, with
 // an error that carries none of it.
-const { split, readAnswer, optionsOf } = require('./decision-text.cjs')
+const { split, readAnswer, optionsOf } = require('./decision-text.cjs'), promises = require('./plan-lines.cjs')
 const PAGE = 500, MAX_ENTRIES = 5000, MAX_VOYAGES = 1024
 const SLUG = /^[a-z0-9-]{1,64}$/, SCOPE = /^(?:ship|mission:([a-z0-9-]{1,64}))$/, ID = /^ve_[0-9A-Za-z_-]{1,64}$/
 // The Mission's own name, which an entry carries among its refs (mission-names.cjs).
@@ -330,7 +330,7 @@ function history(detail) {
     let title = 'Journal entry', lines = [], facts = []
     switch (kind) {
       case 'voyage': title = 'Voyage ' + SAID[b.status]; lines = [b.title, b.goal]; break
-      case 'plan': title = 'Plan, revision ' + b.revision; lines = b.steps.map(s => s.outcome ? s.title + ': ' + s.outcome : s.title); break
+      case 'plan': title = 'Plan, revision ' + b.revision; lines = [...b.steps.map(s => s.outcome ? s.title + ': ' + s.outcome : s.title), ...promises.said(promises.all({ refs }))]; break
       case 'assignment': title = step ?? 'Work assigned'; lines = ['Assigned to ' + b.holder.role.replace(/-/g, ' ')]
         if (!step) facts = ['Step ' + b.step]
         break
@@ -352,7 +352,7 @@ function history(detail) {
         if (!replaced_by.length) judgments.push({ title, text: b.judgment, remaining: b.residual })
         break
     }
-    const evidence = refs.map(r => {
+    const evidence = refs.filter(r => !promises.read(r)).map(r => {
       if (r.kind === 'file') return r.id.split('/').at(-1)
       if (r.kind === 'commit' && /^[0-9a-f]{40}$/.test(r.id)) return 'Commit ' + r.id.slice(0, 8)
       if (r.kind === 'pr' && /^#\d+$/.test(r.id)) return 'PR ' + r.id

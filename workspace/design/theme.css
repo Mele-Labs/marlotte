@@ -3206,15 +3206,6 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-holds] button { width:100%; text-align:left; display:grid; grid-template-columns:1fr auto; align-items:center; gap:var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); border-radius:0; padding:var(--talk-space-12) 0; }
 .development [data-holds] button small { display:block; color:var(--ink-2); margin-top:var(--talk-space-4); font-size:1em; }
 .development [data-holds] button svg { color:var(--primary); }
-
-/* Mission-first Home: the selected Mission, its outcome and its open Voyages as plain full-width rows.
-   Short lines first; nothing here is a toggle, grid of counts or raw ID. */
-
-@media (max-width: 47.99em) {
-}
-
-
-
 .development [data-plan-tools] {
   display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 10em);
   gap:var(--talk-space-8); align-items:center; margin-block:var(--talk-space-12);
@@ -3230,6 +3221,12 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-plan-tools] [data-plan-result] { color:var(--ink-2); }
 .development [data-journal] [data-plan-unseen]:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; column-gap:var(--talk-space-12); }
 .development [data-journal] [data-plan-unseen] button { min-height:var(--desk-target); padding:0; color:var(--primary); }
+.development [data-journal] [data-plan-lines] { padding-block: var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-journal] [data-plan-lines] h3 { margin: 0 0 var(--talk-space-8); font: 600 var(--talk-space-14)/1.43 var(--font); color: var(--ink); }
+.development [data-journal] [data-plan-lines] ul { display: grid; gap: var(--talk-space-12); margin: 0; padding: 0; padding-inline-start: calc(var(--talk-space-24) + var(--talk-space-12)); list-style: none; }
+.development [data-journal] [data-plan-lines] li { display: block; margin: 0; padding: 0; border: 0; }
+.development [data-journal] [data-plan-lines] li p { margin: 0; overflow-wrap: anywhere; color: var(--ink); }
+.development [data-journal] [data-plan-lines] li p + p { margin-top: var(--talk-space-2); font-size: var(--talk-label); line-height: 1.4; color: var(--ink-2); }
 .development [data-plan] [hidden] { display:none !important; }
 
 /* The Ship rail keeps history and diagnostics outside today's work. */
@@ -3799,9 +3796,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-quiz] [data-quiz-next] { margin: 0 0 var(--talk-space-16); font-weight: 600; }
 .development [data-approve] { scroll-margin-block: var(--talk-space-24); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--talk-space-12) var(--talk-space-16); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development [data-approve][data-open] > div:first-child:not([data-approve-says]) { flex-basis: 100%; }
-.development [data-approve] ul[data-approve-changes] { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
+.development :is([data-approve], [data-journal]) ul[data-approve-changes] { grid-column: 1 / -1; margin: 0; display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
 .development [data-approve-changes] li strong { margin-inline-end: var(--talk-space-6); }
-.development [data-approve-changes] small { display: block; color: var(--ink-2); }
+.development [data-approve-changes] small { display: block; color: var(--ink-2); } .development [data-approve-changes] li > span { display: block; }
 .development [data-approve-form] { display: grid; flex-basis: 100%; gap: var(--talk-space-6); }
 .development [data-approve-form] textarea { width: 100%; min-height: 4.5em; padding: var(--talk-space-8) var(--talk-space-12); color: var(--ink); background: var(--canvas); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); resize: vertical; } .development [data-approve-form] label { color: var(--ink-2); }
 .development [data-approve-foot] { display: flex; gap: var(--talk-space-8); }
@@ -4458,12 +4455,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-card] [data-focus-copy] [data-focus-goal] { color: var(--ink); font-weight: 400; overflow-wrap: anywhere; }
 .development [data-own] [data-ship-focus] [data-home-continue] { margin: 0; padding: 0; border: 0; color: var(--primary); }
 .development [data-own] [data-ship-focus] [data-home-continue]:enabled:hover { background: none; }
-/* What came while they were reading or answering further up. */
-.development [data-own-below] { flex: none; display: flex; justify-content: center; padding-block: var(--talk-space-6); }
-.development [data-own-below][hidden], .development [data-own][data-view=box] [data-own-below] { display: none; }
-.development [data-own-below] button { display: flex; align-items: center; gap: var(--talk-space-6); background: var(--elevated); }
 .development [data-own-item=you] > div:has(> details) { padding-block: 0; }
-@media (min-width: 48em) { .development [data-own-below] button { min-height: var(--desk-row); } .development [data-own-item=you] summary { min-height: var(--home-views); } }
+@media (min-width: 48em) { .development [data-own-item=you] summary { min-height: var(--home-views); } }
 .development [data-own-item=you] details > div { padding: 0 0 var(--talk-space-10); }
 .development :is([data-own-quiz], [data-own-plan]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-12); padding: var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development :is([data-own-quiz], [data-own-plan]) p { margin: 0; }
@@ -4484,6 +4477,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-plan] ol > li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .development [data-own-plan] ol > li > * { grid-column: 2; }
 .development [data-own-plan] ol > li > span { font-weight: 500; }
+.development [data-own-plan] [data-own-lines] { display: grid; gap: var(--talk-space-6); padding-top: var(--talk-space-4); } .development [data-own-plan] [data-own-lines] p { color: var(--ink); }
+.development [data-own-plan] [data-own-lines] ul { display: grid; gap: var(--talk-space-10); padding-inline-start: 1.6em; }
+.development [data-own-plan] [data-own-lines] li { display: grid; overflow-wrap: anywhere; }
 .development [data-own-plan] [data-own-link] { justify-self: start; }
 .development [data-own-brief] > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--talk-space-2) var(--talk-space-12); }
 .development [data-own-brief] small { color: var(--ink-2); }

@@ -1,7 +1,7 @@
 'use strict'
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { write, read, answer, readAnswer, optionsOf } = require('../decision-text.cjs')
+const { write, read, answer, readAnswer, optionsOf, unclear } = require('../decision-text.cjs')
 
 const asked = { question: 'Who should get a reminder?', why: 'This decides what Settings needs.', choices: [{ choice: 'Everyone', about: 'They can turn it off.' }, { choice: 'Only people who ask' }], recommended: 'Everyone', reason: 'Most people forget.' }
 test('a question reads back as it was written', () => {
@@ -31,4 +31,13 @@ test('an answer’s options are found on the question it replaced, through a cha
   const of = d => optionsOf(all[d], e => all[e.was])
   assert.deepEqual([of('q'), of('a'), of('b')], [['A', 'B'], ['A', 'B'], ['A', 'B']])
   assert.deepEqual([of('lone'), of('x'), of('none')], [undefined, undefined, undefined], 'none found, and a loop ends')
+})
+test('choices that could be misread are refused with what to change, and real quizzes pass', () => {
+  const of = (...lengths) => ({ question: 'Which?', choices: lengths.map((n, i) => ({ choice: 'Choice ' + i, about: 'x'.repeat(n - 9) })) })
+  // How long the choices of three real questions were, the most uneven of them first, and a short one beside a few words.
+  for (const lengths of [[120, 116, 165], [160, 143, 96], [76, 98], [12, 60]]) assert.equal(unclear(of(...lengths)), undefined, lengths.join())
+  for (const q of require('./fixtures/quiz-journal.cjs').quiz) assert.equal(unclear(q), undefined, q.question)
+  assert.match(unclear(of(60, 200, 70)), /“Choice 1” of “Which\?” says far more than the others[^]*200 characters, and the next has 70/)
+  for (const choice of ['All of the above', 'none of the above', 'Both of the above.']) assert.match(unclear({ question: 'Which?', choices: [{ choice: 'A' }, { choice: 'B' }, { choice }] }), /own words, or ask each part/)
+  for (const choice of ['All of them', 'None', 'Above the plan']) assert.equal(unclear({ question: 'Which?', choices: [{ choice: 'One' }, { choice }] }), undefined, choice)
 })

@@ -1,0 +1,30 @@
+/* The ways through a long conversation (browser/talk-jumps.ts). What waits further down has an edge; the rest is only words. */
+.development [data-own-below] { position: relative; flex: none; display: flex; justify-content: center; gap: var(--talk-space-8); padding-block: var(--talk-space-6); }
+.development [data-own-below] button[hidden], .development [data-own-below][hidden], .development [data-own][data-view=box] [data-own-below], .development [data-own-back][hidden] { display: none; }
+.development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]) { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--desk-target); min-height: var(--desk-target); background: var(--elevated); }
+.development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]) { border-color: transparent; background: none; color: var(--ink-2); }
+/* Filled only while it is held down: the pointer, or the last touch, is still over it when they have gone on reading. */
+.development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]):enabled:hover { background: none; color: var(--ink); }
+.development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]):enabled:active { background: var(--selection); }
+@media (min-width: 48em) { .development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]) { min-height: var(--desk-row); } }
+/* Always in view in the strip, so the keyboard coming to it scrolls nothing. */
+.development [data-own-head] button { scroll-margin-top: calc(-1 * (var(--crew-face-sheet) + 3 * var(--talk-space-16))); }
+/* It takes no room, and what scrolls ends at its edge. */
+.development [data-own-below][data-over] { --row: calc(var(--desk-target) + 2 * var(--talk-space-6)); box-sizing: border-box; height: var(--row); margin: calc(-1 * var(--row)) calc(-1 * var(--talk-space-16)) 0; background: var(--canvas); }
+@media (min-width: 48em) { .development [data-own-below][data-over] { --row: calc(var(--desk-row) + 2 * var(--talk-space-6)); } }
+.development [data-own-scroll]:has(+ [data-own-below][data-over]:not([hidden])) { scroll-padding-bottom: calc(var(--desk-target) + 2 * var(--talk-space-16)); }
+.development [data-own-back][data-gone] { visibility: hidden; }
+/* It hides what lies under it, so it takes the press meant for nothing. A finger on it scrolls (browser/talk-jumps.ts). */
+.development [data-own-below] { touch-action: pinch-zoom; }
+/* No line is cut in half over it. */
+.development [data-own-below]::before { content: ''; position: absolute; inset: auto 0 100%; height: var(--talk-space-16); background: linear-gradient(transparent, var(--canvas)); pointer-events: none; }
+/* In the strip each button's own space keeps it from the next, and its name opens under it, where there is room for it. */
+.development [data-own] [data-own-head] [data-own-back][data-own-back] { width: auto; gap: 0; padding-inline: var(--talk-space-4); margin-inline: calc(-1 * var(--talk-space-8)) calc(-1 * var(--talk-space-12)); white-space: nowrap; }
+.development [data-own][data-view=whole] [data-own-head] [data-own-back][data-own-back] { margin-inline-end: 0; }
+.development [data-view=beside] [data-own-head] button:not([data-own-back]) + button { margin-inline-start: calc(-1 * var(--talk-space-8)); }
+.development [data-own] [data-own-head] [data-tip]::after { inset-block: calc(100% + var(--talk-space-6)) auto; inset-inline: auto 0; }
+/* A finger's size there, in a strip that is no taller for it, so nothing under it moves. */
+@media (max-width: 47.99em) {
+  .development [data-own] [data-own-head] [data-own-back] { margin-block: calc((var(--crew-face-sheet) - var(--desk-target)) / 2); }
+  .development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]):focus-visible { outline-offset: calc(-1 * var(--pref-ring)); }
+}

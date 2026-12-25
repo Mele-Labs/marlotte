@@ -4,6 +4,7 @@ import { escape as e, icon, unmarked, worded } from '../design/ui'
 import { cutOff, type OwnCard, type OwnItem, type OwnTool } from './own-session'
 import { person } from './person'
 import { approvalHTML, needsHTML, onNow, planAsks, planSettled, type ApprovalPlace } from './plan-approval'
+import { cardLinesHTML } from './plan-lines'
 import { keptHTML, quizHTML, type KeptWords, type QuizPlace } from './quiz'
 
 export type CardPart = 'voyage' | 'quiz' | 'plan' | 'page'
@@ -60,7 +61,7 @@ const named = (c: OwnCard, i: OwnTool) => c.title ?? (str(i.input.title) || unde
 // under the steps it approves.
 function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] = [], on?: 'beside' | 'said'): string {
   const { steps, page, approval } = c.plan!, n = steps.length
-  const list = `<ol>${steps.map(s => `<li><span>${worded(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${worded(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
+  const list = `<ol>${steps.map(s => `<li><span>${worded(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${worded(s.outcome)}</small>` : ''}</li>`).join('')}</ol>${cardLinesHTML(steps)}`
   const link = page ? `<button type="button" data-own-link data-in-app="marlotte:page/${e(page)}">Read the plan’s Page</button>` : ''
   const head = `Plan for ${e(unmarked(c.title!))}`, count = `${n} step${n === 1 ? '' : 's'}`
   const whole = on === 'said' && !place?.seen && !approval?.kept && !approval?.missed && !approval?.refused && !place?.said
@@ -82,8 +83,13 @@ function quiz(c: OwnCard, at: string, place: QuizPlace, kept: KeptWords[] = []):
     ${c.quiz || c.back || c.left ? '' : note('First mate’s questions aren’t in this Voyage.')}</section>`
 }
 
-// What is under the last line they can see, and the way to it.
-export const belowHTML = (what?: 'quiz' | 'plan') => `<button type="button">${what === 'quiz' ? 'First mate has questions' : what === 'plan' ? 'Your plan is ready' : 'New below'}${icon('chevd')}</button>`
+// What is under the last line they can see, and the way to it: what asks first, then what is new, then only the end.
+export type Below = 'quiz' | 'plan' | 'new' | 'end'
+const BELOW: Record<Below, string> = { quiz: 'First mate has questions', plan: 'Your plan is ready', new: 'New below', end: 'Latest' }
+// As many of its words as there is room for.
+export const BACK = ['Your previous message', 'Previous', ''] as const
+export const backHTML = (words: string) => icon('chevu') + (words && `<span>${words}</span>`)
+export const belowHTML = (what: Below) => BELOW[what] + icon('chevd')
 
 export type CardPlace = { at: string; voyage?: string; quiz: QuizPlace; plan?: ApprovalPlace; on?: 'beside' | 'said'; page?: string; kept?: KeptWords[] }
 // `voyage` is Home's own card of it.

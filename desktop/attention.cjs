@@ -36,7 +36,7 @@ function shown(v) {
     const p = sitting[d.entry]
     return !p || p.state === 'refused' || (p.state === 'stale' && PLAN.includes(p.reason) && d.plan?.current === true && !(p.at && v.read < p.at))
   }).map(d => ({ id: d.entry, key: `decision:${voyage}:${d.entry}`, title: line(d.question), kind: 'question', voyage, name, at: time(d.at), stuck: [] }))
-  const waits = a => a?.handback && !a.accepted && !a.handback.returned && !a.replaced
+  const waits = a => a?.handback && !a.accepted && !a.handback.returned && !a.replaced && !a.redo
   const open = a => {
     const p = sitting[a.entry], earlier = !!p?.reworded || !!p?.handback && p.handback !== a.handback.entry
     if (!p || p.state === 'refused' || (earlier && p.kind !== 'decision' && p.state === 'recorded')) return true

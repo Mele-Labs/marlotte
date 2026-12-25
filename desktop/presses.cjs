@@ -62,8 +62,9 @@ function lets(book, keep, first) {
     sayThere: key => first(['there', key, now()]) }
 }
 // Whether an entry is one of them. With no file, or none that can be read, none is.
-function read(folder) {
-  try { return parse(files.readText(fileIn(folder))).pressed } catch { return () => false }
+const read = folder => book(folder).pressed
+function book(folder) {
+  try { return parse(files.readText(fileIn(folder))) } catch { return parse('') }
 }
 // Decisions name who they wait on in free text. The owner, or a person caller, is the owner.
 const owner = w => w === 'owner' || (typeof w === 'string' && w.startsWith('person:'))
@@ -80,4 +81,4 @@ const settling = (a, view) => {
   return x.accepted?.own || (a.input.kind === 'return' && x.final) ? 'accepted' : x.handback.returned ? 'returned' : x.handback.entry !== a.handback ? x.handback.entry : undefined
 }
 
-module.exports = { owner, late, answerable, settling, TOLD, adds, fileIn, lets, parse, proof, read, targetOf }
+module.exports = { owner, late, answerable, book, settling, TOLD, adds, fileIn, lets, parse, proof, read, targetOf }

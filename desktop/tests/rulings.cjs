@@ -452,6 +452,14 @@ test('one an older build held is in view after this one records it, though both 
   assert.equal(await w.rulings.send(w.rulings.beside({}).told[0].key), true)
   assert.equal(w.thread.length, 1)
 })
+test('First mate is told when the step they accepted is still failed or on hold, as nobody else hears that it doesn’t count', async () => {
+  for (const [status, said] of [['failed', 'marked failed'], ['held', 'on hold']]) {
+    const w = world(), was = w.entries().findLast(x => x.kind === 'plan')
+    w.record('ve_plan2', 'plan', { revision: 2, steps: was.body.steps.map(s => ({ ...s, status })) }, { supersedes: was.id }); await w.poll()
+    await w.press('accept', 'Good')
+    assert.match(w.thread[0], new RegExp(`The step is still ${said}, so it doesn’t count as accepted yet\\. If it is finished, mark it done with voyage_step\\.\n\nMy words:\nGood$`))
+  }
+})
 test('First mate is told which result was accepted when it has changed since', async () => {
   const w = world()
   w.known = false; await w.press('accept', 'Accepted.')

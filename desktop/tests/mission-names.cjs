@@ -38,6 +38,12 @@ test('of two spellings the newest is the name for all, whichever Voyage has it a
   assert.deepEqual(titles(m.on(list)), ['Our work', 'Our work'])
 })
 
+test('of two names given in the same second the later is the name, in whatever order the Voyages are listed', () => {
+  const m = names(), list = [row('b'), row('a')], at = { recorded_at: day(1) }
+  m.read(list[1], [named(1, 'Studio Calendar', at)]); m.read(list[0], [named(2, 'STUDIO calendar', at)])
+  for (const l of [list, list.toReversed()]) assert.deepEqual(titles(m.on(l)), ['STUDIO calendar', 'STUDIO calendar'])
+})
+
 test('a finished Voyage still gives the name, and is read once for each change', () => {
   const m = names(60_000), open_ = row('a'), done = row('b', { status: 'done' }), list = [open_, done, row('c', { status: 'done', scope: 'ship' })]
   assert.equal(m.due(list, 'a'), done); assert.equal(m.due(list, 'b'), undefined, 'the one shown is read anyway')
