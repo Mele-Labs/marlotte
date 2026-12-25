@@ -177,8 +177,8 @@ function open(cfg, o) {
     if (!r.unwritten) return !r.unsaved
     r.unwritten = false
     try {
-      const { project, folder, tree, direct, session, asked, held, readying, renewed, owed, late, ran, began, gone, started, changing, commands, limit, anew, recall: retell } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
-      await records.saveJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, retell: !!retell, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
+      const { project, folder, tree, direct, session, asked, held, readying, renewed, stopped, owed, late, ran, began, gone, started, changing, commands, limit, anew, recall: retell } = r, { open, unanswered, when } = r.placed ? flight(r) : r.old
+      await records.saveJson(file(r.name), { version: 1, project, folder, tree, direct, session, mode: asked.mode, model: asked.model, effort: asked.effort, held, readying, renewed, stopped, owed, late, open, unanswered, ran, when, began, gone, started, limit, anew, retell: !!retell, messages: r.placed && r.book.kept ? r.book.count : r.counted, commands, changing: changing.map(({ tool, text, at, done }) => ({ tool, text, at, done })) })
       r.unsaved = false
     } catch {
       if (!r.unsaved) { r.unsaved = true; event(r, 'unsaved') }
@@ -198,7 +198,7 @@ function open(cfg, o) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
       Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), anew: kept.anew === true, recall: (kept.retell ?? kept.anew) === true, asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
-        readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
+        stopped: Number.isNaN(Date.parse(kept.stopped)) ? undefined : kept.stopped, readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => (o?.who === 'role' || (o?.who === 'run' && /^ms_\w[\w-]*$/.test(o.first))) && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
         ...(!Number.isNaN(Date.parse(kept.started?.from)) && Array.isArray(kept.started.ids) ? { started: { from: kept.started.from, ids: kept.started.ids.filter(id => /^ms_\w[\w-]*$/.test(id)) } } : {}),
         // Known before Claude Code starts again, so the window can say what goes without what he attached.
@@ -516,12 +516,8 @@ function open(cfg, o) {
       write(r, { type: 'control_request', request_id: id, request })
     })
   }
-  async function start(r, win) {
-    // One that began by itself can ask nothing, so a press waits for it and then asks. One the owner stopped is over first.
-    if (r.starting && (r.halt || win && !r.asks)) await r.starting.catch(() => {})
-    if (!r.starting) { r.halt = false; r.asks = !!win; r.starting = begin(r, win).finally(() => { r.starting = undefined }) }
-    return r.starting
-  }
+  const { askedBy, off, start, end } = require('./own-start.cjs')({ begin, leave, state, event, save, now })
+  const unsettled = error => console.error('Crew role not settled:', error.message)
   // `win` is where the owner pressed. Without it nothing can be asked, and no role is taken that isn't held.
   async function begin(r, win) {
     if (r.child) return true
@@ -547,9 +543,9 @@ function open(cfg, o) {
     try {
       how = await agent.launch({ env: mine, home, dir: cfg.dir, keep: [dirname(cfg.key), cfg.key], session: r.session, copy: tree ? r.tree : undefined, instructions: instructions(r.name, r.title), mode: r.asked.mode, model: r.asked.model, thinking: r.asked.effort })
     } catch (error) { console.error(error); return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
-    const seat = r.halt ? { refused: 'stopped' } : await o.roles.take(r.name, { off: () => r.halt, win, held: r.held, keep: held => { r.held = held; return save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; return save(r) } })
-    if (r.halt && !seat.refused) await seat.started(null).then(() => seat.end()).catch(error => console.error('Crew role not settled:', error.message))
-    if (r.halt || seat.refused) { how.forget(); return r.halt ? false : failed(seat.refused) } // nothing is awaited from here to the spawn
+    const seat = off(r) ? { refused: 'stopped' } : await o.roles.take(r.name, { off: () => off(r), win, held: r.held, keep: held => { r.held = held; return save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; return save(r) } })
+    if (off(r) && !seat.refused) await seat.started(null).catch(unsettled).then(() => seat.end()).catch(unsettled)
+    if (off(r) || seat.refused) { how.forget(); return off(r) ? false : failed(seat.refused) } // nothing is awaited from here to the spawn
     // A reply offered under the claim before this one may have said so meanwhile.
     r.lost = r.toolless = false
     r.trouble = undefined
@@ -567,7 +563,7 @@ function open(cfg, o) {
     r.ended = end.promise
     const over = async () => {
       how.forget()
-      await seat.end().catch(error => console.error('Crew role not settled:', error.message))
+      await seat.end().catch(unsettled)
       end.resolve(ended(r, child, said))
     }
     child.once('error', error => { said += error.message; if (!child.pid) void over() })
@@ -585,11 +581,11 @@ function open(cfg, o) {
       }
     })
     const role = await seat.started(child.pid ?? null).catch(() => 'role')
-    if (role !== 'held' || closed) {
-      r.leaving = role !== 'gone'
+    if (role !== 'held' || closed || off(r)) {
+      r.leaving = !!r.child && role !== 'gone'
       child.stdio[3].destroy()
       await r.ended
-      return role === 'gone' || closed ? false : failed(role)
+      return role === 'gone' || closed || off(r) ? false : failed(role)
     }
     hooks.starts(r); child.stdio[3].end('go\n')
     try {
@@ -615,7 +611,7 @@ function open(cfg, o) {
       return true
     } catch {
       await r.ended
-      if (resumed && /No conversation found/i.test(said) && !closed) {
+      if (resumed && /No conversation found/i.test(said) && !closed && !off(r)) {
         r.session = r.folder = undefined
         r.recall = true
         return begin(r, win)
@@ -631,6 +627,7 @@ function open(cfg, o) {
     for (const { reject } of r.calls.values()) reject(Error('Ended'))
     r.calls.clear()
     const was = r.state, meant = r.leaving || closed, cutting = r.cutting
+    if (cutting) r.stopped ??= now().toISOString()
     settle(r)
     // All it said has been read by now, and it says so before it begins on a message. So what it hadn't begun on
     // was never read, and goes with the next one.
@@ -944,9 +941,9 @@ function open(cfg, o) {
     event(r, 'signed-out', { ...(words.trim() ? { text: brief(words.trim()) } : {}), ...(begun ? { begun } : {}) })
   }
   const leaveStale = async r => { if ((r.lost || r.stale) && !working(r)) { if (r.stale) env = undefined; await leave(r) } }
-  async function resend(r, i, missed, win) {
+  async function resend(r, i, missed, by) {
     await Promise.all([leaveStale(r), notes.look(r)])
-    const ready = ((r.child && !r.starting) || await start(r, win).catch(() => false)) && r.child && !r.leaving
+    const ready = ((r.child && !r.starting) || await start(r, by).catch(() => false)) && r.child && !r.leaving
     if (ready) return hand(r, i, missed)
     for (const x of [...missed, i]) { delete x.sending; touch(r, x) }
   }
@@ -1085,7 +1082,7 @@ function open(cfg, o) {
   // The press. One write takes it out of the box, and from there it goes, or says that it didn't. `apart` is
   // words that were never in the box.
   // `from` is who wrote it, when that isn't the owner. `keys` are of what it carries. `later` is one the owner wants to wait until this turn is done.
-  async function send(r, { text = '', pictures = [], about, apart, repeats, from, keys = [], later, comment }, win) {
+  async function send(r, { text = '', pictures = [], about, apart, repeats, from, keys = [], later, comment }, by) {
     pictures = pictures.map(p => p?.src ? (block(p.src), { ...p, file: picture(p.src) || undefined }) : p)
     const words = written(text, pictures, about)
     // Something newer is said with no turn going on: nothing older follows it by itself.
@@ -1099,7 +1096,7 @@ function open(cfg, o) {
     // One that couldn't be kept is still here to send until the app closes.
     const images = pictures.map(p => p.src ?? shots.read(p.file)), here = images.filter(Boolean)
     push(r, { ...line(one), ...(one.later ? {} : { sending: true }), ...(here.length ? { images: here } : {}), ...(here.length < images.length ? { missing: pictures.filter((_, n) => !images[n]).map(p => p.name) } : {}) })
-    if (!one.later) void deliver(r, one, win)
+    if (!one.later) void deliver(r, one, by)
     else r.going.delete(one.id)
     // The turn it waits for may have ended while it was written down.
     if (one.later && !working(r)) next(r)
@@ -1114,7 +1111,7 @@ function open(cfg, o) {
   }
   // One that waited goes now: the owner said so, or the turn it waited for is done. It takes its place after
   // what was said meanwhile, and goes once the disk no longer has it waiting.
-  async function release(r, { id }, win) {
+  async function release(r, { id }, by = askedBy(r)) {
     const i = r.thread.find(i => i.id === id), place = more => { r.thread.splice(r.thread.indexOf(i), 1); push(r, Object.assign(i, more)) }
     r.going.add(id)
     delete i.later
@@ -1125,18 +1122,18 @@ function open(cfg, o) {
       hold(r)
       return { refused: 'unsaved' }
     }
-    void deliver(r, owing(r).find(p => p.id === id), win)
+    void deliver(r, owing(r).find(p => p.id === id), by)
     return { ok: true }
   }
   const later = (r, fn) => r.resends = (r.resends ?? Promise.resolve()).then(fn).catch(error => console.error('Message not sent:', error.message))
   // The same press, sent again.
-  function again(r, { id }, win) {
+  function again(r, { id }, by) {
     const one = owing(r).find(p => p.id === id), i = r.thread.find(i => i.id === id)
     // Only the owner can send one that may have been read, and it goes by itself.
     if (i?.unsure && !i.sending) {
       i.sending = true
       touch(r, i)
-      later(r, () => resend(r, i, [], win))
+      later(r, () => resend(r, i, [], by))
       return { ok: true }
     }
     if (i?.unsent && !i.sending) {
@@ -1150,27 +1147,27 @@ function open(cfg, o) {
         if (next && ![x, next].some(x => command(r, x))) { missed.push(x); continue }
         const before = missed
         missed = []
-        later(r, () => resend(r, x, before, win))
+        later(r, () => resend(r, x, before, by))
       }
       return { ok: true }
     }
     if (!one || !i || r.going.has(id)) return { refused: 'state' }
-    if (one.later) return release(r, one, win)
+    if (one.later) return release(r, one, by)
     delete i.stuck
     delete i.why
     i.sending = true
     touch(r, i)
-    void deliver(r, one, win)
+    void deliver(r, one, by)
     return { ok: true }
   }
   // A message whose turn ended without an answer, or that the owner stopped, as a new press.
-  async function repeat(r, { id }, win) {
+  async function repeat(r, { id }, by) {
     const i = r.thread.find(i => i.id === id)
     if (!['no', 'stopped'].includes(i?.unanswered) || r.repeating.has(id)) return { refused: 'state' }
     const pictures = sent(r).find(p => p.kept === id)?.pictures ?? (i.pictures ?? []).map(name => ({ name }))
     r.repeating.add(id)
     try {
-      const out = await send(r, { text: i.text, pictures, about: i.about, from: i.from, apart: true, repeats: id, keys: carriedBy(r, i) }, win)
+      const out = await send(r, { text: i.text, pictures, about: i.about, from: i.from, apart: true, repeats: id, keys: carriedBy(r, i) }, by)
       if (out.ok) over(r, {})
       return out
     } finally { r.repeating.delete(id) }
@@ -1219,10 +1216,10 @@ function open(cfg, o) {
       return { ok: true }
     } finally { r.repeating.delete(of) }
   })
-  async function deliver(r, press, win) {
+  async function deliver(r, press, by) {
     r.going.add(press.id)
     let why
-    try { why = await give(r, press, win) } catch (error) { console.error('Message not sent:', error.message); why = 'start' }
+    try { why = await give(r, press, by) } catch (error) { console.error('Message not sent:', error.message); why = 'start' }
     r.going.delete(press.id)
     // When the app is closing, the record says it when it opens again.
     const i = r.thread.find(i => i.id === press.id), left = owing(r).find(p => p.id === press.id)
@@ -1308,13 +1305,13 @@ function open(cfg, o) {
     if (r.state === 'idle') state(r, 'working')
   })
   // Undefined once it has gone, or why it hasn't.
-  async function give(r, press, win) {
+  async function give(r, press, by) {
     const { text } = press, { images = [], missing } = r.thread.find(i => i.id === press.id) ?? shotsOf(press)
     // Without the role it would answer as nobody.
     await Promise.all([leaveStale(r), notes.look(r)])
     // What the last one had begun is finished before another begins.
     await r.toolsEnd
-    if (!r.child || r.starting) { if (!(await start(r, win))) return 'start' }
+    if (!r.child || r.starting) { if (!(await start(r, by, carriedBy(r, press).some(k => k.startsWith('stop:'))))) return 'start' }
     if (!r.child || r.leaving) return 'state'
     // Something said before may be there though nobody saw the answer.
     if ((!r.whole || owing(r).some(p => p.asked)) && !(await gather(r))) return 'record'
@@ -1341,7 +1338,7 @@ function open(cfg, o) {
   // The first press ends the turn and keeps the session. Another, while that is still going on, ends
   // the program. The next message carries on from there.
   async function stop(r) {
-    if (r.state === 'starting' || r.cutting) { if (r.child) await leave(r); else { r.halt = true; state(r, 'off') } return { ok: true } }
+    if (r.state === 'starting' || r.cutting) { await end(r); return { ok: true } }
     if (!working(r)) return { refused: 'state' }
     r.cutting = true
     r.rev = ++revision
@@ -1382,7 +1379,7 @@ function open(cfg, o) {
     await settling
     changed()
     // There to talk to at once, when it has its role already.
-    if (r.held) void start(r).catch(() => {})
+    if (r.held) void start(r, askedBy(r, undefined, true)).catch(() => {})
     return { ok: true }
   }
   // In a copy of its own, or in the project itself. A session can't move, so another one starts.
@@ -1498,14 +1495,14 @@ function open(cfg, o) {
   // `pressed`: the owner pressed Send or Start for this one. Only that can give it a role it doesn't hold.
   async function act(request, win, pressed) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role) && !closed)
-    const r = role(request.role), by = pressed ? win : undefined
+    const r = role(request.role), by = askedBy(r, pressed ? win : undefined)
     if (moving.has(r) && ['open', 'retry', 'send', 'again', 'repeat', 'place', 'new', 'project'].includes(request.action)) return CHANGING
     switch (request.action) {
       // Looking at a conversation never asks for anything: only a press can put a question up.
       case 'open': {
         const read = await gather(r)
         if (r.starting) return { ok: await r.starting }
-        return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r) } : { ok: !!r.child }
+        return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r, askedBy(r, undefined, true)) } : { ok: !!r.child }
       }
       case 'retry': r.trouble = undefined; env = undefined
         if (!await start(r, by)) return { refused: 'start' }
@@ -1524,7 +1521,7 @@ function open(cfg, o) {
       case 'halt': case 'type': return runs.act(r, request)
       case 'answer': return pressed ? answer(r, request) : { refused: 'state' }
       case 'project': return pick(r, win)
-      case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r).catch(() => {}); return out }
+      case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r, askedBy(r, undefined, true)).catch(() => {}); return out }
       case 'place': return place(r, request.value)
       case 'mode': case 'model': case 'effort': return choose(r, request.action, request.value)
     }
@@ -1576,7 +1573,7 @@ function open(cfg, o) {
   // The window the owner pressed in, the only place starting a session can ask them anything. `true` is for a press on
   // record (handover.cjs), which may be from before the app was opened again: any window of the app.
   const from = sender => sender === true ? o.window?.() : sender && !sender.isDestroyed?.() ? require('electron').BrowserWindow.fromWebContents(sender) : undefined
-  const { conversations, crew } = require('./crew-line.cjs').lines({ role, carried, carriedBy, delivered, working, settling: () => settling, moving, from, send, again, withdraw, gather,
+  const { conversations, crew } = require('./crew-line.cjs').lines({ role, carried, carriedBy, delivered, working, settling: () => settling, moving, askedBy: (r, sender, looks) => askedBy(r, from(sender), looks), send, again, withdraw, gather,
     assign: (claim, step) => o.engine.assign(claim, step), project: () => project,
     // Where the owner's own programs are, as in a terminal.
     path: async () => (env ??= await terminalEnv({ ...process.env, HOME: home })).PATH })

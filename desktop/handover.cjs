@@ -87,8 +87,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   // When the owner pressed Stop in a crew member's conversation, if that is the last thing they said there. Then nothing new
   // goes to them until the owner writes to them, or lets a step of the Voyage go on.
   function halted(m, v) {
-    const thread = m.thread(), n = thread.findLastIndex(i => i.kind === 'event' && i.event === 'cut'), at = Date.parse(thread[n]?.at) || 0
-    return n >= 0 && !thread.slice(n + 1).some(i => i.kind === 'you' && !m.carries(i).some(k => k.startsWith('stop:'))) && !lets(v).some(g => Date.parse(g.at) > at)
+    const thread = m.thread(), n = thread.findLastIndex(i => i.kind === 'event' && i.event === 'cut'), ended = m.stopped(), at = Date.parse(ended ?? thread[n]?.at) || 0
+    return (ended || n >= 0 && !thread.slice(n + 1).some(i => i.kind === 'you' && !m.carries(i).some(k => k.startsWith('stop:')))) && !lets(v).some(g => Date.parse(g.at) > at)
   }
   // ---- Who has it now ----
   // The one place that says who has a step now, so none can stand still unsaid. `has` is one of:
