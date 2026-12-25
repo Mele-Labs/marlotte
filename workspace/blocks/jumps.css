@@ -3,7 +3,9 @@
 .development [data-own-below][hidden], .development [data-own][data-view=box] [data-own-below], .development [data-own-back][hidden] { display: none; }
 .development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]) { display: flex; align-items: center; justify-content: center; gap: var(--talk-space-6); min-width: var(--desk-target); min-height: var(--desk-target); background: var(--elevated); }
 .development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]) { border-color: transparent; background: none; color: var(--ink-2); }
-.development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]):hover { background: var(--selection); color: var(--ink); }
+/* Filled only while it is held down: the pointer, or the last touch, is still over it when they have gone on reading. */
+.development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]):enabled:hover { background: none; color: var(--ink); }
+.development :is([data-own-below] [data-quiet], [data-own] [data-own-back][data-own-back]):enabled:active { background: var(--selection); }
 @media (min-width: 48em) { .development :is([data-own-below] button, [data-own] [data-own-back][data-own-back]) { min-height: var(--desk-row); } }
 /* Always in view in the strip, so the keyboard coming to it scrolls nothing. */
 .development [data-own-head] button { scroll-margin-top: calc(-1 * (var(--crew-face-sheet) + 3 * var(--talk-space-16))); }

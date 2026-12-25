@@ -45,7 +45,11 @@ async function look(browser, width, theme) {
     return { top: b.top >= h.top && b.bottom <= h.bottom, foot: l.top >= s.bottom && l.bottom <= box.top, sizes: [b.width, b.height, l.width, l.height].map(Math.round), wide: document.documentElement.scrollWidth <= innerWidth } })
   check(`${at}: neither lies on the words or the message box`, over.top && over.foot && over.wide, over)
   if (width < 768) check(`${at}: each is a finger’s size`, over.sizes.every(x => x >= 44), over.sizes)
-  const seen = []
+  const fill = () => back.evaluate(x => getComputedStyle(x).backgroundColor), clear = await fill(), b = await back.boundingBox()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(200); const down = await fill()
+  await page.mouse.up(); await page.waitForTimeout(600); const after = await fill()
+  check(`${at}: it is filled only while it is held down`, down !== clear && after === clear, [clear, down, after])
+  await s.wheel(120, 5); const seen = []
   for (let i = 0; i < 9 && await back.isVisible(); i++) { await back.click(); await page.waitForTimeout(550); const l = await s.lands(); seen.push(l); if (i === 0) await s.shot(`${width}-${theme}-3-previous`) }
   check(`${at}: each press goes one message further back, to its start, until the first`, seen.length >= 4 && seen.at(-1).n === 0 && seen.every((x, i) => (!i || x.n === seen[i - 1].n - 1) && (x.n === 0 || Math.abs(x.by) <= 2)), seen)
   await below.click(); await page.waitForTimeout(600)
