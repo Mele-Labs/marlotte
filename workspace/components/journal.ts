@@ -7,10 +7,10 @@ import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, talkWords, type Subject, type Talk } from './discussion'
 import { folds, quoted } from './quoted'
 import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
-import { hashText, isBack, type ChangedLines, type Source, type Ref, type Holder, type Check, type SuiteResult, type ChangeFile, type ReplayInputs, type Replay, type Reported, type Assignment, type Accepted } from './journal-record'
+import { counts, redoText, hashText, isBack, type ChangedLines, type Source, type Ref, type Holder, type Check, type SuiteResult, type ChangeFile, type ReplayInputs, type Replay, type Reported, type Assignment, type Accepted } from './journal-record'
 import { meta } from './meta'; import { person, providers } from './person'
 import { approvalHTML, askedWords, needsHTML, planAsks, planGist, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
-import { planLinesHTML, type PlanLine, redoText, relinedHTML, rewordedHTML, SINCE } from './plan-lines'
+import { planLinesHTML, type PlanLine, relinedHTML, rewordedHTML, SINCE } from './plan-lines'
 import { attention, type Need as ListedNeed } from '../application/attention'
 import { homeNeeds, inListOrder, needNote, stale } from './needs'
 import { diamond } from './diamond'
@@ -667,7 +667,7 @@ function standsLine(a: Assignment, sitting?: Record<string, Sitting>, set = ''):
     : failed ? (failed.other ? 'Another assignment failed verification' : 'Verification failed') + ', ' + e(person(failed.ranBy)) + (failed.by && failed.by !== failed.ranBy ? ', reported by ' + e(person(failed.by)) : '') + '.'
     : check ? check.exit === 0 ? `Verified by ${who} at ${commit(check.candidate)}.` : `Verification failed, ${who}.`
     : a.handback?.returned ? '' : a.files?.suites ? 'The independent review is still to come.' : 'No separate check is recorded.'
-  return [set && set + '.', claim ? '' : (waiting || a.redo) && a.acceptedBefore ? redone(a) + '.' : '', claim ? '' : waiting && a.claimed ? claimed(a) + '.' : '', claim && !a.accepted ? '' : move, seen].filter(Boolean).join(' ')
+  return [set && set + '.', claim ? '' : (waiting || a.redo) && a.acceptedBefore && redone(a) ? redone(a) + '.' : '', claim ? '' : waiting && a.claimed ? claimed(a) + '.' : '', claim && !a.accepted ? '' : move, seen].filter(Boolean).join(' ')
 }
 
 // Where the owner stands on an assignment's handback: what they pressed, and whether
@@ -1873,7 +1873,7 @@ export function journalStatus(v: JournalView | null): string {
 type Handback = Exclude<Need, { decision: Decision }>
 const redone = (a: Assignment) => {
   const was = a.acceptedBefore
-  if (was) return a.handback?.returned ? '' : `Changed after ${was.own ? 'you accepted it' : 'it was accepted'}`
+  if (was) return a.handback?.returned || counts(a) ? '' : `Changed after ${was.own ? 'you accepted it' : 'it was accepted'}`
   const back = a.before?.at(-1)?.returned
   return back ? `Changed after ${mine(back) ? 'you sent it back' : 'it was sent back'}` : ''
 }

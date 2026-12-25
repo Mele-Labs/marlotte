@@ -37,7 +37,5 @@ export function rewordedHTML(was: Asked, now: Asked & Lined): string {
   return !other && !rows ? '' : `<section data-reworded aria-label="What changed">${other ? ([['When you accepted it', was], ['Now', now]] as const).map(([name, x]) => `<div><small>${name}</small><p><strong>${x.title ? worded(x.title) : 'Its words weren’t kept.'}</strong></p>${ends && x.outcome ? `<p>${worded(x.outcome)}</p>` : ''}</div>`).join('') : ''}${rows}</section>`
 }
 
-// A step whose words changed under a result, or that is to be done again (desktop/acceptance.cjs says which).
+// A step whose words changed under a result (desktop/acceptance.cjs says which).
 export const SINCE = 'This step changed after the work was assigned.'
-type Redone = { redo?: string; stays?: true; acceptedBefore?: { handback?: string }; handback?: { entry?: string } }
-export const redoText = (a: Redone) => a.redo === 'plan' ? `Once you approve the plan, this ${!a.stays ? 'will be done again' : a.acceptedBefore?.handback === a.handback?.entry ? 'result counts again' : 'result will wait for you again'}.` : a.redo === 'again' ? 'This is to be done again.' : 'This will be done again, as the step changed.'

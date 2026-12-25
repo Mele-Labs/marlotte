@@ -16,7 +16,8 @@ function read(ref) {
   const said = ref?.kind === 'url' && NAME.exec(ref.id)?.[1]
   if (said) try { return flat(decodeURIComponent(said)) || undefined } catch { /* not one of ours */ }
 }
-const newest = all => all.flatMap(e => e.kind === 'voyage' ? (e.refs ?? []).flatMap(r => read(r) ? { name: read(r), at: Date.parse(e.recorded_at) } : []) : []).at(-1)
+// By the Engine's own order. Its times are whole seconds, and two names can come in the same one.
+const newest = all => all.flatMap(e => e.kind === 'voyage' ? (e.refs ?? []).flatMap(r => read(r) ? { name: read(r), seq: e.seq } : []) : []).at(-1)
 
 // What the Voyages read so far say. `mark` is what a listed one is known by until it changes, and `recheck` how long one
 // that couldn't be read is left alone.
@@ -31,7 +32,7 @@ function open({ mark, recheck }) {
     on(list, shown, all) {
       if (all) known.set(shown, newest(all))
       const names = new Map()
-      for (const v of list ?? []) { const mine = known.get(v.slug), was = names.get(v.scope); if (mine && SCOPE.test(v.scope) && !(was?.at > mine.at)) names.set(v.scope, mine) }
+      for (const v of list ?? []) { const mine = known.get(v.slug), was = names.get(v.scope); if (mine && SCOPE.test(v.scope) && !(was?.seq > mine.seq)) names.set(v.scope, mine) }
       return list?.map(v => names.has(v.scope) ? { ...v, missionTitle: names.get(v.scope).name } : v)
     },
   }
