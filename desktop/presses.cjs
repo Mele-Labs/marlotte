@@ -14,7 +14,8 @@
 // An `in` line says the app may put accepted work into the project once (merge.cjs): the acceptance's key and when. It is
 // written with the press on Accept, and with each press to try again, and names the Voyage. An `out` line says the owner left it
 // out instead, and a `there` line that they said it is in the project, when Git can't tell, and when. The last of the three holds.
-// A `shut` line says they closed a Voyage or opened it again, for First mate to be told: the press's key, the Voyage and which.
+// A `shut` line says they pressed to close a Voyage or open it again, for First mate to be told: the press's key, the Voyage, which
+// and when. It is written before the Engine is asked, and an `unshut` line takes it back when that press surely did nothing.
 const { join } = require('node:path'), { createHash } = require('node:crypto')
 const files = require('./private-files.cjs')
 
@@ -37,7 +38,8 @@ function parse(text) {
     if (kind === 'in') { ins.set(key, target); outs.delete(key); there.delete(key); if (step) within.set(key, step); return }
     if (kind === 'out') { outs.add(key); return void there.delete(key) }
     if (kind === 'there') { there.set(key, target); return void outs.delete(key) }
-    if (kind === 'shut') return void shuts.set(target, { key, voyage: target, action: step })
+    if (kind === 'shut') return void shuts.set(key, { key, voyage: target, action: step, at: again })
+    if (kind === 'unshut') return void shuts.delete(key)
     if (kind === 'saw') return void shown.set(key, [...(shown.get(key) ?? []), { handback: target, step: step ?? undefined }])
     const said = JSON.stringify(line)
     lines.add(said)
@@ -46,7 +48,7 @@ function parse(text) {
   for (const line of text.split('\n')) if (line) try { add(JSON.parse(line)) } catch { /* cut off */ }
   return { lines, meant, add, telling: () => lines.has(JSON.stringify(TOLD)), told: entry => told.has(proof(entry)),
     pressed: entry => entry.caller === OWNER && lines.has(proof(entry)) && (!meant.has(entry.key) || meant.get(entry.key) === targetOf(entry)),
-    saw: entry => shown.get(entry.key) ?? [], goes: entry => goes.get(entry.key) ?? [], latest: at => at ? Math.max(0, ...[...goes.values()].flat().filter(g => !(Date.parse(g.at) > Date.parse(at))).map(g => g.n)) : latest, ins: entry => ins.get(entry.key), outs: entry => outs.has(entry.key), there: entry => there.get(entry.key), within: () => [...within], shuts: () => [...shuts.values()] }
+    saw: entry => shown.get(entry.key) ?? [], goes: entry => goes.get(entry.key) ?? [], latest: at => at ? Math.max(0, ...[...goes.values()].flat().filter(g => !(Date.parse(g.at) > Date.parse(at))).map(g => g.n)) : latest, ins: entry => ins.get(entry.key), outs: entry => outs.has(entry.key), there: entry => there.get(entry.key), within: () => [...within], shuts: () => [...new Map([...shuts.values()].map(x => [x.voyage, x])).values()] }
 }
 // Adds a line. One that failed may be there in part, which would spoil the next.
 function adds(file) {
@@ -58,7 +60,8 @@ function adds(file) {
 function lets(book, keep, first) {
   const now = () => new Date().toISOString()
   return { goes: book.goes, latest: book.latest, ins: book.ins, outs: book.outs, there: book.there, within: book.within, shuts: book.shuts,
-    shut: (key, voyage, action) => book.shuts().some(x => x.key === key) || keep(['shut', key, voyage, action]),
+    // Gives what takes it back, unless an earlier press with this key wrote it, which may have been heard.
+    shut(key, voyage, action) { if (book.shuts().some(x => x.key === key)) return () => {}; keep(['shut', key, voyage, action, now()]); return () => keep(['unshut', key]) },
     go: (key, step = null, again = false) => keep(['go', key, step, now(), ...(again ? [true] : [])]),
     letIn: (key, voyage) => keep(['in', key, now(), voyage]),
     keepOut: key => keep(['out', key, now()]),

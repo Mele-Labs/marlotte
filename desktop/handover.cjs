@@ -379,7 +379,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // One the plan gives to nobody is First mate's to do or to give out.
     for (const v of all) for (const s of v.steps) if (!s.role && s.ok && s.wanted && s.step.status !== 'running' && may(v, s) && ready(v, s))
       void tell(v, keyOf('open', v.slug, s.step.id, s.from.id), `“${name(s.step.title)}” is approved, and nobody has it`, 'The plan names nobody for this step. Do it now, or name who does it with voyage_plan.')
-    late(); if (crew.member(MATE)?.working()) for (const x of shutOrOpen(shuts(), row)) void tell(...x)
+    late(); if (crew.member(MATE)?.working()) for (const x of shutOrOpen(shuts(), row, crew.member(MATE).since())) void tell(...x)
     void landing.place()
   }
 

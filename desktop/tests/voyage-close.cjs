@@ -3,7 +3,7 @@
 // is, and what the page says. acceptance.cjs does the same over a real Engine.
 const { test, after } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path'), { execFileSync } = require('node:child_process')
-const { open, shown } = require('../voyage-close.cjs'), { Offline, Refusal } = require('../sitting.cjs')
+const { open, shown, shutOrOpen } = require('../voyage-close.cjs'), { Offline, Refusal } = require('../sitting.cjs')
 const out = fs.mkdtempSync(join(require('node:os').tmpdir(), 'voyage-close-'))
 after(() => fs.rmSync(out, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', out, 'workspace/components/closing.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
@@ -36,7 +36,7 @@ function voyage() {
       return put()
     } }
   const host = open({ read: async () => { if (w.gone) throw Error('gone'); return { all: [...all], partial: w.partial } }, book: { pressed: x => pressed.has(x.key), saw: () => [] },
-    prove: a => pressed.add(a.key), record: w.record, done: (...of) => w.told.push(of) })
+    prove: a => pressed.add(a.key), record: (input, key) => { assert.ok(w.told.some(x => x[0] === key), 'written down first'); return w.record(input, key) }, shut: (key, voyage, action) => { if (w.told.some(x => x[0] === key)) return () => {}; w.told.push([key, voyage, action]); return () => w.told.splice(w.told.findIndex(x => x[0] === key), 1) } })
   w.press = (action, question = String(all.at(-1).seq)) => host.act({ action, voyage: 'count', question })
   return w
 }
@@ -122,13 +122,25 @@ test('who closed it stays the one who did, whoever renames it after', async () =
   assert.deepEqual(shown(w.all, by), { asksOwner: true })
 })
 
-test('what is on record is said for First mate, by its own key, and what isn’t is not', async () => {
+test('a press is written down for First mate before it is sent, and taken back when it surely did nothing', async () => {
   const w = ready(); w.how = ['lost', 'offline']
-  assert.deepEqual([await w.press('close'), w.told], ['unknown', []])
+  assert.equal(await w.press('close'), 'unknown')
+  assert.deepEqual(w.told, [[w.all.at(-1).key, 'count', 'close']], 'nobody heard, and it stands')
   assert.equal(await w.press('close'), true)
-  assert.deepEqual(w.told, [[w.all.at(-1).key, 'count', 'close']])
+  assert.equal(w.told.length, 1)
+  const away = ready(); away.how = ['offline']
+  assert.deepEqual([await away.press('close'), away.told], ['offline', []])
+  assert.deepEqual([await away.press('close'), away.told.length], [true, 1])
+  // Unheard before, and not reached now: the first may still have been.
+  const slow = ready(); slow.how = ['unheard', 'unheard', 'offline']
+  assert.deepEqual([await slow.press('close'), await slow.press('close'), slow.told.length], ['unknown', 'offline', 1])
   const theirs = ready(); theirs.e('voyage', { title: 'Count the notes', status: 'done' }, { supersedes: theirs.about.id })
   assert.deepEqual([await theirs.press('close'), theirs.told], [true, []], 'First mate closed it')
+})
+test('it is told only while it holds, and to a First mate who was there', () => {
+  const at = '2026-12-25T10:00:00Z', told = (action, status, since = at) => shutOrOpen([{ key: 'k', voyage: 'count', action, at }], () => ({ title: 'Count', status }), since).length
+  assert.deepEqual(['open', 'held', 'done', 'archived'].map(s => [told('close', s), told('reopen', s)]), [[0, 1], [0, 0], [1, 0], [1, 0]])
+  assert.deepEqual(['2026-12-25T09:00:00Z', '2026-12-25T10:00:01Z', undefined].map(since => shutOrOpen([{ key: 'k', voyage: 'count', action: 'close', at }], () => ({ title: 'Count', status: 'done' }), since).length), [1, 0, 0])
 })
 
 const v = more => ({ voyage: { status: 'open', through: 9 }, steps: [{ title: 'Count', accepted: true }], ...more })
@@ -159,8 +171,10 @@ test('a press that did nothing says what is known', () => {
 })
 test('the line for First mate stays over a restart, one for each Voyage, and is no press', () => {
   const presses = require('../presses.cjs'), kept = [], keep = line => { book.add(line); kept.push(line) }, book = presses.parse(''), { shut } = presses.lets(book, keep)
-  shut('a', 'count', 'close'); shut('a', 'count', 'close'); shut('b', 'count', 'reopen')
-  assert.equal(kept.length, 2)
-  const again = presses.parse(kept.map(x => JSON.stringify(x)).join('\n'))
-  assert.deepEqual([again.shuts(), again.lines.size], [[{ key: 'b', voyage: 'count', action: 'reopen' }], 0])
+  shut('a', 'count', 'close'); shut('a', 'count', 'close')(); const undo = shut('b', 'count', 'reopen')
+  assert.equal(kept.length, 2, 'one for each press, and one written before is not taken back')
+  const again = () => presses.parse(kept.map(x => JSON.stringify(x)).join('\n')), said = () => again().shuts().map(({ at, ...x }) => { assert.ok(Date.parse(at)); return x })
+  assert.deepEqual([said(), again().lines.size], [[{ key: 'b', voyage: 'count', action: 'reopen' }], 0])
+  undo()
+  assert.deepEqual(said(), [{ key: 'a', voyage: 'count', action: 'close' }], 'and what was before it stands again')
 })

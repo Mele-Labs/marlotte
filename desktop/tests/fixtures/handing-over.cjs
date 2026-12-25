@@ -50,7 +50,7 @@ function world({ steps = [ONE], project } = {}) {
   // A conversation: `how` is where a message stands, by key, and it outlives a restart.
   const member = (name, title) => {
     const c = w.crew[name] = { title, name, how: {}, thread: [], state: 'idle', held: true, takes: 'sent', known: true, again: [], withdrawn: [], by: [] }
-    c.api = { title, role: name, thread: () => c.thread, trouble: () => c.trouble, stopped: () => c.stopped, carries: i => i.keys ?? [], waiting: () => c.state === 'waiting', working: () => ['working', 'waiting'].includes(c.state), holds: () => c.held, direct: () => !!c.direct,
+    c.api = { title, role: name, thread: () => c.thread, trouble: () => c.trouble, stopped: () => c.stopped, carries: i => i.keys ?? [], waiting: () => c.state === 'waiting', working: () => ['working', 'waiting'].includes(c.state), holds: () => c.held, direct: () => !!c.direct, since: () => c.since,
       delivered: () => c.known ? { ...c.how } : undefined, load() { c.loads = (c.loads ?? 0) + 1 }, told: key => c.thread.find(i => i.keys?.includes(key))?.text,
       current: () => ['working', 'waiting'].includes(c.state) ? c.thread.findLast(i => i.kind === 'you')?.keys ?? [] : [],
       again(key, sender) { assert.equal(sender, name === 'engineer' ? true : undefined); c.again.push(key); return true }, withdraw(key) { c.withdrawn.push(key); delete c.how[key]; return true },

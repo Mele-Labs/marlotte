@@ -4,7 +4,7 @@
 const { CREW: TITLES } = require('./goal.cjs')
 
 // `askedBy` gives what a start is asked with (own-start.cjs), and the rest is own-session.cjs's own.
-function lines({ role, carried, carriedBy, delivered, working, settling, moving, askedBy, spoke, send, again, withdraw, gather, assign, project, path }) {
+function lines({ role, carried, carriedBy, delivered, working, settling, moving, askedBy, spoke, send, again, withdraw, gather, assign, project, path, since }) {
   // One crew member's conversation, for what the app itself takes to it.
   const conversations = r => ({
     title: r.title,
@@ -39,6 +39,8 @@ function lines({ role, carried, carriedBy, delivered, working, settling, moving,
       const r = role(name), base = conversations(r)
       return { ...base, role: name,
         working: () => working(r),
+        // When whoever has the role now began: with this conversation, or with the record of what reached them.
+        since: () => since(r),
         // It can go on without a press.
         holds: () => !!r.held && !!r.project,
         // It works in the project itself, not in a copy.

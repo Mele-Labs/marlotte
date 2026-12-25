@@ -1580,7 +1580,7 @@ function open(cfg, o) {
   // record (handover.cjs), which may be from before the app was opened again: any window of the app.
   const from = sender => sender === true ? o.window?.() : sender && !sender.isDestroyed?.() ? require('electron').BrowserWindow.fromWebContents(sender) : undefined
   const { conversations, crew } = require('./crew-line.cjs').lines({ role, carried, carriedBy, delivered, working, settling: () => settling, moving, askedBy: (r, sender) => askedBy(r, from(sender), !!sender), spoke, send, again, withdraw, gather,
-    assign: (claim, step) => o.engine.assign(claim, step), project: () => project,
+    assign: (claim, step) => o.engine.assign(claim, step), project: () => project, since: r => [box(r).since, r.renewed?.at].filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1),
     // Where the owner's own programs are, as in a terminal.
     path: async () => (env ??= await terminalEnv({ ...process.env, HOME: home })).PATH })
   function joinQuiz(given, decided, steps) {
