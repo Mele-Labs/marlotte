@@ -886,13 +886,15 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
     const inBox = await me.evaluate(`document.querySelector('${box}').value`), [line, ...more] = (await page()).items.filter(i => i.text === words)
     assert.deepEqual([inBox === words, !!line, more.length], line ? [false, true, 0] : [true, false, 0], ms + ' ms: ' + inBox)
     assert.equal(await me.evaluate(`document.querySelectorAll('[data-own-picture-drop]').length`), pictured && !line ? 1 : 0)
-    if (pictured && line && (line.stuck || line.unsent)) assert.deepEqual([line.images?.length, line.missing], [1, undefined])
+    // Handed over and never confirmed, it says so and can be sent again. It is never passed off as sent.
+    const owes = line && (line.stuck || line.unsent || line.unsure)
+    if (pictured && owes) assert.deepEqual([line.images?.length, line.missing], [1, undefined])
     // Claude Code had it, and was killed before it answered.
-    if (line && !line.stuck && !line.unsent) assert.equal(line.unanswered === 'no', !(await page()).items.some(i => i.kind === 'role' && i.text.includes(words)), ms + ' ms: ' + line.unanswered)
-    found.push(`${once ? 'at once ' : ''}${ms}: ${line ? line.stuck ?? (line.unsent ? 'unsent' : 'sent') : 'box'}`)
+    if (line && !owes) assert.equal(line.unanswered === 'no', !(await page()).items.some(i => i.kind === 'role' && i.text.includes(words)), ms + ' ms: ' + JSON.stringify({ ...line, images: line.images?.length }))
+    found.push(`${once ? 'at once ' : ''}${ms}: ${line ? line.stuck ?? (line.unsent ? 'unsent' : line.unsure ? 'unsure' : 'sent') : 'box'}`)
     if (!line) { await me.evaluate(`document.querySelector('${box}').focus()`); await me.run('key', ['Return']); await emptied() }
-    if (line?.stuck || line?.unsent) await me.click('[data-own-act=again]')
-    if (line?.stuck || line?.unsent || !line) await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes(${JSON.stringify(words)}${pictured ? " + '** with '" : ''})))`, 'its answer')
+    if (owes) await me.click('[data-own-act=again]')
+    if (owes || !line) await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => p.items.some(i => i.kind === 'role' && i.text.includes(${JSON.stringify(words)}${pictured ? " + '** with '" : ''})))`, 'its answer')
     await idle()
   }
   console.log('killed after Return,', found.join(', '))
