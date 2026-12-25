@@ -592,9 +592,16 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 
 **Pull requests may be added to the stored data.** Owner, 24 December, asked "May I add both to Marlotte's stored data in one upgrade, in the version after this one?": "Yes I don't care".
 
-- "Both" is what First mate named beside that question: which GitHub repository this Ship uses, and First mate's pull request guides with the owner's quiz answers and what they have read. These are schemas 12 and 13, as one upgrade.
+- "Both" is what First mate named beside that question: which GitHub repository this Ship uses (corrected in the next ruling: a Ship can have several), and First mate's pull request guides with the owner's quiz answers and what they have read. These are schemas 12 and 13, as one upgrade.
 - A copy of the data is made first. An older Marlotte can't open the data after the upgrade.
 - It goes into the version after the one being finished, never into this one.
 - First mate's reading: this yes is for these two additions. Writing to GitHub, reading names and teams there, and other additions to the stored data keep their own yes.
+
+**A Ship can have several repositories, and chosen folders in one.** Owner, 24 December, correcting the ruling above: "A ship can belong to multiple repos and specific folders in a repo. We covered that during onboarding planning".
+
+- This was already accepted: [WE-F09](architecture/working-environment.md), its WE-T12 and [A-003](amendments/A-003-working-environment.md). The pull request work was built for one repository per Ship and missed it.
+- What gets stored: each of the Ship's repositories with an identity of its own, the folders chosen in it (none chosen means all of it), and guides that name their repository. The one-repository form is never put on the owner's data.
+- First mate's reading: the yes above, with this correction, covers storing that. It doesn't settle what a crew member may reach when only a folder is chosen (K10 in [the source map](SOURCES.md#open-conflicts)), which still needs an amendment.
+- The app on `main` gives a Ship one folder on this Mac, and the crew's working copies and accepted work use it. Changing that is its own piece of work, not part of pull requests.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
