@@ -13,7 +13,7 @@ import { after, groups, openMenu, type MenuItem } from './menu'
 import { asking, thingMenus } from './thing-menus'
 
 // Text that can be written in has the Mac's own menu.
-const outside = 'input,textarea,select,video,[contenteditable=true],[contenteditable=plaintext-only],[data-module-menu],dialog[data-panel],[data-deck],[data-note-pop]'
+const outside = 'input,textarea,select,video,[contenteditable=true],[contenteditable=plaintext-only],[data-module-menu],dialog:is([data-panel],[data-sheet]),[data-deck],[data-note-pop]'
 
 export type Command = { id: string; title: string; icon: Icon; keys?: string; also?: string; run(): void }
 
@@ -161,7 +161,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
     show(sceneAt(e.target, e.clientX, e.clientY), { x: e.clientX, y: e.clientY })
   })
   root.addEventListener('keydown', e => {
-    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Element) || e.target.closest('[data-module-menu],dialog[data-panel],[data-deck]')) return
+    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Element) || e.target.closest('[data-module-menu],dialog:is([data-panel],[data-sheet]),[data-deck]')) return
     if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
       e.preventDefault()
       e.stopPropagation()

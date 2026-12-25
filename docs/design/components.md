@@ -72,6 +72,7 @@ Small controls and plumbing the components above share. Use these rather than dr
 |---|---|---|
 | Build strip | Built for the desktop app, awaiting UX review | `workspace/browser/updates.ts`, `strip`: the row at the foot of the sidebar. `workspace/tools/update-press.cjs` presses it |
 | Update popover | Built for the desktop app with Build history, awaiting UX review | `workspace/browser/updates.ts`, over the updater's own states |
+| Card, and the sheet it opens in | Built for the desktop app, awaiting UX review | `workspace/components/card.ts`, `cardHTML`: a face and who, a title, a line or two, full-width choices that each say what follows, and plain-word actions. It stands in a page as it is. `workspace/browser/sheet.ts`, `openSheet`, puts one beside its row on the Mac and at the bottom of a phone, with focus, Escape, a press outside and a drag down. Styles in `workspace/blocks/card.css` |
 | Shared dropdown (the channel select) | In progress | Shared Updater Components Job (paused) |
 | Preview lifecycle | In progress | Shared Updater Components Job (paused) |
 | Feedback composer | In progress | Shared Updater Components Job (paused) |
