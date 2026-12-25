@@ -73,7 +73,8 @@ async function session(name, picks = project, tools) {
     async until(what, test) { for (let i = 0; i < 400; i++) { const p = me.page(); const out = test(p); if (out) return out; await wait(25) } assert.fail('waited for ' + what + ', with ' + JSON.stringify(me.page().trouble) + ': ' + JSON.stringify(me.page()).slice(-1500)) },
     // Ended, with all it had to write down and tell the Engine.
     async idle() { await me.until('its turn to end', p => p.state === 'idle' && !p.items.some(i => i.queued || i.sending)); await me.settled(); return me.page() },
-    async settled() { for (let still = 0, n = 0; still < 3 && n < 400; n++) { await wait(5); still = going ? 0 : still + 1 } },
+    // `held`: how many the test itself holds.
+    async settled(held = 0) { for (let still = 0, n = 0; still < 3 && n < 400; n++) { await wait(5); still = going > held ? 0 : still + 1 } },
     read: () => me.until('what was said', p => !p.reading && p),
     order: () => { const p = me.page(); return p.order.map(id => p.items.find(i => i.id === id)) },
     asks: () => me.until('a question', p => p.items.find(i => i.ask?.state === 'waiting')),

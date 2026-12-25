@@ -413,11 +413,13 @@ for (const typed of [true, false]) test(`a picture pasted again as the last mess
       await me.act('project')
       // The write that takes the first message, now answered, out of the record waits for the second paste.
       let free, waiting
+      me.dies(Infinity)
       const held = new Promise(go => { free = go }), reached = new Promise(go => { waiting = go })
       hooks.beforeSaved = async (file, value) => { if (file === drafts && fs.existsSync(drafts) && saved(drafts)['first-mate'].sent?.some(p => p.kept) && !value['first-mate'].sent.length) { waiting(); await held } }
       await me.s.typed.keep('first-mate', { text: 'First', pictures: [{ name: 'a.png', file: me.s.typed.picture(png) }] })
       await me.act('send', { text: 'First', pictures: [{ name: 'a.png', file: me.s.typed.picture(png) }] })
-      await reached
+      // The first one's other writes are over, so the held one is always the first that is counted.
+      await reached; await me.settled(1)
       const again = { name: 'again.png', file: me.s.typed.picture(png) }
       if (n) me.dies(n)
       free()
@@ -447,6 +449,8 @@ for (const typed of [true, false]) test(`a picture pasted again as the last mess
     } finally { hooks.beforeSaved = hooks.onSaved = undefined; await me.close() }
   }
   for (const how of [...(typed ? ['box'] : []), 'not-sent', 'unsent', 'sent']) assert.ok(ended.includes(how), `killed with it ${how}: ${ended}`)
+  // Killed at the first write, the second isn’t on disk yet. After that it is never lost.
+  assert.deepEqual(ended.flatMap((how, n) => how === 'none' ? [n] : []), [1], `${ended}`)
   // Once both are answered, no picture is kept.
   assert.deepEqual(fs.readdirSync(path.join(base, `host-pasted-again-${typed ? 'typed' : 'sent'}-${n - 1}`, 'own-pictures-v1')), [])
 })
