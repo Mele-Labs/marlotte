@@ -73,6 +73,16 @@ const disposable = file => LEFT.some(name => name.test(file)) || ENGINES.test(fi
 return { WRITING, strange, disposable }
 }
 
+/** Tells the Engine to stop, and is done once it has. After `most` milliseconds, if that is given, it is ended: what it said it
+ *  saved is on disk by then, macOS frees its lock, and the next one takes the place of its socket. */
+async function ended(engine, most, say) {
+  if (engine.exitCode !== null || engine.signalCode !== null || !engine.pid) return
+  const stopped = new Promise(go => engine.once('exit', go))
+  const late = most && setTimeout(() => { say(`The Engine, process ${engine.pid}, didn’t stop within ${most / 1000} seconds, so it was ended.`); engine.kill('SIGKILL') }, most)
+  engine.kill('SIGTERM'); await stopped
+  clearTimeout(late)
+}
+
 // `all`: whether a copy also has the files that nothing here knows. A trial's hasn't, and a new build of it stops for them.
 function keeper({ base, home: HOME, profile, ship, copies, all: everything = true, warn = message => console.error(message) }) {
 const home = path.join(base, HOME), store = path.join(home, 'fleet.sqlite'), { WRITING, strange, disposable } = kinds(HOME, profile, ship)
@@ -315,8 +325,9 @@ function writing() {
 //     gone()          the folder it saves in is not there any more, for the window to say
 //     by              what knows the files in WRITING, for the log
 //     started(pid)    told of each Engine as it starts. quits() is whether to stop starting it, once it changes no store
+//     within          milliseconds it has to end once it is told to for good (`ended`)
 //     patience        milliseconds an Engine that runs and says nothing is waited for. A busy Mac takes time
-async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, slow, started = () => {}, quits = () => false, patience = 180_000 }) {
+async function supervise({ engine: file, env, every = 60_000, say, tell, gone, by, slow, started = () => {}, quits = () => false, patience = 180_000, within = 10_000 }) {
   let engine, answered = false, ends = 0, ending = false, told = false, lost = false, closed = false, lacks = '', taken, often, watch
   const begin = () => {
     // Beside its store, where an installed Engine keeps it, so a report can show its last lines.
@@ -340,18 +351,14 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
         if (writing()) { since = Date.now(); continue }
       }
       const stopped = ends >= 3
-      await halt()
+      await halt(within)
       throw Object.assign(Error(`Marlotte’s Engine ${stopped ? 'stopped as it started' : 'is running but doesn’t answer, so it was stopped'}. What you wrote is still there. Its log, ${path.join(home, 'fleet.log')}, says:\n`
         + (text(path.join(home, 'fleet.log')).trim().split('\n').slice(-10).join('\n') || 'nothing')), { slow: !stopped })
     } } finally { clearTimeout(waits) }
     answered = true
   }
   // Stops the Engine, and is done once it has ended.
-  async function halt() {
-    ending = true
-    const stopped = engine.exitCode === null && engine.signalCode === null && engine.pid ? new Promise(go => engine.once('exit', go)) : undefined
-    engine.kill('SIGTERM'); await stopped
-  }
+  async function halt(most) { ending = true; await ended(engine, most, say) }
   await up()
   await vacate().catch(error => say('Who held a role before was not settled: ' + error.message))
   // Without the store it opened, the Engine would go on answering that it saved.
@@ -394,13 +401,13 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
       watch = setInterval(() => { if (same() !== opened) lose(`The folder it saves in was moved or deleted. It was ${base}.`) }, 250)
     },
     // The Engine alone, stopped and started again, while the window stays.
-    halt,
+    halt: () => halt(),
     async resume() { if (!lost) await up() },
     // Once the app has closed. False when something may be in no copy.
     async stop() {
       clearInterval(often); clearInterval(watch)
       ending = closed = true
-      await halt()
+      await halt(within)
       told = false
       copy()
       return !lost && !told

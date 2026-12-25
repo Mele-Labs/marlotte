@@ -362,7 +362,7 @@ test('an alert comes back until it was closed, and one that can’t be read does
   assert.deepEqual(await opened(at, { closes: false }), [first])
   // A day later its time is said as it is by then.
   const value = JSON.parse(read(file)), long = new Date(2025, 0, 2, 9, 30)
-  fs.writeFileSync(file, JSON.stringify({ one: { ...value.one, at: long } }))
+  fs.writeFileSync(file, JSON.stringify({ one: { ...value.one, facts: { ...value.one.facts, at: long } } }))
   assert.match((await opened(at, { closes: false }))[0].message, /^The copy is from January 2, 2025 at 9:30\sAM\. /)
   for (const bad of ['', '{"one":', '{}', 'null']) {
     const log = []
@@ -375,7 +375,57 @@ test('an alert comes back until it was closed, and one that can’t be read does
   assert.deepEqual([await opened(at), fs.readdirSync(path.join(base, 'To tell'))], [[], []])
   // Nothing at all can be read or kept there.
   fs.rmdirSync(path.join(base, 'To tell')); put('To tell', 'a file'); put('fixture/fleet.sqlite', 'no store')
-  assert.deepEqual((await opened(at)).map(one => one.title), ['Something happened to Marlotte’s data', 'Marlotte put your data back from its last copy'])
+  assert.deepEqual((await opened(at)).map(one => one.title), ['Marlotte put your data back from its last copy'])
+  const log = []
+  assert.deepEqual(await opened(at, { says: line => log.push(line) }), [], 'nothing went wrong this time')
+  assert.match(log.join('\n'), /What the owner has to hear can’t be read in .*To tell: ENOTDIR/)
+})
+
+// A store and one copy of it, with a note from an earlier start, as it was when that start ended.
+function noted(t, note, { inPlace = true, setAside = [] } = {}) {
+  const at = place(t), { base } = at, store = path.join(base, 'fixture/fleet.sqlite'), aside = path.join(base, 'Set aside/2026-12-01T10-00-00-000Z')
+  const copy = keeper({ base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies') }).copyNow([])
+  at.put(`To tell/back-${path.basename(aside)}-${copy}.json`, typeof note === 'string' ? note : JSON.stringify(note))
+  for (const end of setAside) at.put(`Set aside/${path.basename(aside)}/fleet.sqlite${end}`, 'what was there')
+  const { ino } = fs.statSync(store)
+  if (!inPlace) fs.rmSync(store)
+  return { at, base, store, aside, copy, same: () => fs.statSync(store).ino === ino }
+}
+
+test('a note that was left behind never has whole data replaced, whatever it says', async t => {
+  for (const note of [{ going: 'is damaged' }, { going: 'is gone' }, { going: 'a word of another version' }]) {
+    const { at, base, same } = noted(t, note)
+    assert.deepEqual([await opened(at), same(), fs.existsSync(path.join(base, 'Set aside')), fs.readdirSync(path.join(base, 'To tell'))], [[], true, false, []], JSON.stringify(note))
+  }
+  // One that can't be read may be of data that was put back, so it is told, and nothing is done.
+  const { at, base, same } = noted(t, '{')
+  assert.deepEqual([(await opened(at)).map(one => one.title), same(), fs.existsSync(path.join(base, 'Set aside'))], [['Marlotte put your data back from a copy'], true, false])
+  // Something else is wrong by now, and that is what they hear.
+  const other = noted(t, { going: 'is damaged' }, { inPlace: false }), [told, ...more] = await opened(other.at)
+  assert.deepEqual([more, told.message.split('\n\n').slice(2)], [[], ['Marlotte couldn’t find its data.']])
+})
+
+test('putting back that had begun to move the store goes on, and says why as far as that is known', async t => {
+  const damaged = 'The data Marlotte had was damaged. It’s kept, not deleted.', unsure = 'Marlotte couldn’t use the data it had. It’s kept, not deleted.'
+  for (const [note, how, why] of [[{ going: 'is damaged' }, { setAside: ['-wal'] }, damaged], [{ going: 'is damaged' }, { setAside: ['-wal', ''], inPlace: false }, damaged],
+    [{ going: 'a word of another version' }, { setAside: [''], inPlace: false }, unsure], ['{', { setAside: [''], inPlace: false }, unsure]]) {
+    const { at, base, store, aside, same } = noted(t, note, how), [told, ...more] = await opened(at), what = JSON.stringify([note, how])
+    assert.deepEqual([more, told.message.split('\n\n').slice(1)], [[], ['You can go on working.', why, 'Set aside in: ' + aside]], what)
+    assert.deepEqual([fs.readdirSync(path.join(base, 'Set aside')), fs.existsSync(path.join(aside, 'fleet.sqlite')), fs.existsSync(store) && !same()], [[path.basename(aside)], true, true], what)
+    assert.deepEqual(await opened(at), [], what)
+  }
+})
+
+test('an alert that comes back says only what is still so', async t => {
+  const at = place(t), { base, put } = at, keep = keeper({ base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies') })
+  put(name('one.txt'), 'one')
+  const copy = keep.copyNow([])
+  fs.writeFileSync(path.join(base, 'Copies', copy, 'others/files', name('one.txt')), 'other'); fs.rmSync(path.join(base, name('one.txt'))); put('fixture/fleet.sqlite', 'no store')
+  const [first] = await opened(at, { closes: false })
+  assert.match(first.message, /It’s kept, not deleted\.[^]*Damaged, also in the copy: one\.txt[^]*Set aside in: [^]*The copy: /)
+  for (const folder of ['Set aside', 'Copies']) fs.rmSync(path.join(base, folder), { recursive: true })
+  const [told] = await opened(at)
+  assert.deepEqual([told.message.split('\n\n').slice(1), told.folder], [['You can go on working, but 1 file isn’t back. Ask First mate to look at this.', 'The data Marlotte had was damaged.', 'No longer kept: one.txt'], undefined])
 })
 
 test('a file that the app itself reads and that can’t go back to its place: First mate looks first', async t => {
@@ -400,7 +450,7 @@ test('a copy that can’t be marked, or an alert that can’t be kept, stops not
   assert.match(back.told.at(-1).message, loose)
   assert.match(back.log, /couldn’t be marked, so later ones may take its place: EACCES/)
   assert.match(back.log, /What the owner has to hear wasn’t kept: /)
-  assert.deepEqual((await start()).told.map(one => one.title), ['Something happened to Marlotte’s data'])
+  assert.deepEqual((await start()).told, [])
   // The same as a move goes on.
   fs.rmSync(path.join(base, 'To tell'))
   bringer(spec, keep).bring({ from: other.base, ...from, theirs: other.keep }); put(name('one.txt'), 'one'); bringer(spec, keep).back(from)

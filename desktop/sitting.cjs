@@ -250,7 +250,7 @@ function open(binding, { read, changed }) {
     const at = new Date().toISOString(), next = new Map(changes.map(([a, change]) => [a, { ...a, ...change, at }]))
     save(actions.map(a => next.get(a) ?? a))
     for (const [a, n] of next) Object.assign(a, n)
-    for (const a of next.keys()) changed(a.state)
+    for (const a of next.keys()) changed(a.state, a.input.voyage)
   }
   const update = (action, change) => write([[action, change]])
   // How a try ended without its answer recorded. If that can't be written down either, it is
@@ -259,7 +259,7 @@ function open(binding, { read, changed }) {
     try { write(changes) } catch {
       unsaved = true
       for (const [a, change] of changes) Object.assign(a, change, { at: new Date().toISOString() })
-      for (const [a] of changes) changed(a.state)
+      for (const [a] of changes) changed(a.state, a.input.voyage)
     }
   }
 
@@ -349,7 +349,7 @@ function open(binding, { read, changed }) {
         if (due) checked.set(a, { how, through: view.voyage.through })
         if (gone && a.state === 'refused') end([a, { state: 'stale', reason: undefined }])
         // The view stops saying it is being checked.
-        else if (due && a.tried && last?.how !== how) changed()
+        else if (due && a.tried && last?.how !== how) changed(a.state, a.input.voyage)
       } catch {}
     }
   }
@@ -461,7 +461,7 @@ function open(binding, { read, changed }) {
       actions = [...next, action]
       prove(action)
       if (input.kind === 'acceptance') lets.letIn(action.key, input.voyage) // never for one an older build kept
-      changed()
+      changed(action.state, input.voyage)
       void serial(() => deliver(action))
       return action.key
     },

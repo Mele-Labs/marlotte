@@ -35,6 +35,15 @@ export type CardHost = {
 }
 type Card = { el: HTMLElement; i: OwnTool; parts: readonly CardPart[]; page?: string; html: string; quiz: ReturnType<typeof attachQuiz>; said?: boolean }
 
+// What is asked while everything is drawn is asked once for all of it. The browser works the page out again for each ask
+// after a change, and nothing that is drawn in here changes the answer.
+export function onceEach<T>(ask: () => T) {
+  let depth = 0, known: { is: T } | undefined
+  return {
+    now: () => depth ? (known ??= { is: ask() }).is : ask(),
+    during(draw: () => void) { depth++; try { draw() } finally { if (!--depth) known = undefined } },
+  }
+}
 export function ownCards(host: () => CardHost | undefined, talk: { read(): Promise<void>; write(text?: string): void; shown(): boolean; steady(draw: () => void): void; near(el: Element): void; toPlan(slug: string): boolean; onward(): void; unsaid(slug: string): { what: Unsent; go(): unknown } | undefined }) {
   const cards = new Map<string, Card>(), plans: NonNullable<Parameters<typeof attachQuiz>[2]['plans']> = new Map()
   // `pressed` is by a press in it, which may have changed what is written there.

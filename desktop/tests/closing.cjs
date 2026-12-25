@@ -429,3 +429,29 @@ test('a page that is gone or hangs can’t hold a quit: it asks outside the wind
     assert.deepEqual(log.slice(1), ['lost? engineer', 'crew.quit', 'destroy a', 'chat.close', 'exit 0'])
   }
 })
+
+test('a press that is never recorded holds a quit for ten seconds and no more, and an update stays open for it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const turn = () => new Promise(setImmediate), notes = [], { c, log, made } = app({ notes, voyage: log => ({ idle: () => new Promise(() => {}), close: async rested => { log.push('voyage.close ' + rested) } }) })
+  const over = async (doing, ms) => { let done = false; void doing.then(() => { done = true }); await turn(); t.mock.timers.tick(ms); await turn(); return done }
+  const update = c.close([...made], true, 'update')
+  assert.equal(await over(update, 9_999), false)
+  assert.equal(await over(update, 1), true)
+  assert.deepEqual([await update, log, notes], [false, ['prepare a'], ['Stayed open for the update: a press was still being recorded after 10 seconds']])
+  const quit = c.close([...made], true)
+  await over(quit, 10_000)
+  assert.equal(await quit, true)
+  assert.deepEqual(log.slice(1), ['prepare a', 'voyage.close false', 'crew.close', 'destroy a', 'chat.close', 'exit 0'])
+  assert.match(notes.at(-1), /^Closes, and looks it up at the next start: a press was still/)
+})
+
+test('a page they were asked about isn’t waited for a second time', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { c, log, made } = app({ busy: ['engineer'], lost: () => true })
+  let asked = 0
+  made[0].executeJavaScript = () => { asked++; return new Promise(() => {}) }
+  const quit = c.close([...made], true)
+  await new Promise(setImmediate); t.mock.timers.tick(5000)
+  assert.equal(await quit, true)
+  assert.deepEqual([asked, log], [1, ['lost? engineer', 'crew.quit', 'destroy a', 'chat.close', 'exit 0']])
+})

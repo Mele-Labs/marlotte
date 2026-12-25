@@ -260,6 +260,17 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 | Revision and environment | `f5ecb652`, macOS 27.0, Git 2.54.0 |
 | Recheck when | The test marked to do in `desktop/tests/landing-since.cjs` passes |
 
+### One quiz answer lays the page out several times
+
+| Field | Record |
+|---|---|
+| Applies to | `steady` in `workspace/browser/own-session.ts`, `settles.ts`, `beneathPlan` and `render` in `workspace/browser/development.ts`, and the tabs and side panel |
+| Observed | Timed in the built app, in a hidden window with a stand-in First mate, 30 Voyages, 356 lines and about 770 entries, at load 3.1. Next is ready after 1.0 s, against 0.62 s at 10 Voyages, of which 0.6 s is the pause every question has. The window is busy for about 0.85 s of it, though the page is given one line. A profile shows most of that where the page is measured, in turn by the conversation, the Voyage beside it, the tabs and the buttons that settle |
+| Interpretation | Each measures after another has changed something, so the browser lays the long page out again each time. Before the page was given only what changed, the same press took 10.5 s |
+| Condition | Left for a change of its own: measure everything first, then change |
+| Revision and environment | `3e2c91a3b`, timed with a script kept on the branch named quiz-speed, macOS 27.0 |
+| Recheck when | A Ship has more than about 20 Voyages in one conversation |
+
 ## Findings documented elsewhere
 
 | Finding | Home |

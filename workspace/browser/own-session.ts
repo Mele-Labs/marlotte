@@ -9,7 +9,7 @@ import { sends } from '../application/preferences'
 import { quietHints } from './hints'
 import { longQuotes } from './long-quotes'
 import { MOMENT, carry, renew, settled, wrote } from './settles'
-import { ownCards, type CardHost } from './own-cards'
+import { onceEach, ownCards, type CardHost } from './own-cards'
 import { answeredIn, belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { foldedWork } from './folded-work'
 export { showWork } from './folded-work'
@@ -52,8 +52,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const shown = () => el.isConnected && !el.closest('[hidden]')
   // The lines that are cards, and what the Pages in them are called.
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
-  const cards = ownCards(host, { read: () => refresh(), write, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
-    steady, near, toPlan, onward: () => { onto(); follow() }, unsaid: slug => unsaid(slug) })
+  const sight = onceEach(() => shown() && thread.checkVisibility() && document.visibilityState === 'visible')
+  const cards = ownCards(host, { read: () => refresh(), write, shown: sight.now, steady, near, toPlan, onward: () => { onto(); follow() }, unsaid: slug => unsaid(slug) })
   // A request of First mate's stands where the box does, and their words need the box.
   function write(text?: string) { if (asked) writes(true); opening(text); field.focus() }
   function opening(text?: string) { if (text) { field.value = boxWith(text, field.value); edited(0) } }
@@ -133,7 +133,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     return true
   }
   // Drawn again, what they are looking at stays where it is.
-  function steady(draw: () => void) {
+  function steady(all: () => void) {
+    const draw = () => sight.during(all)
     moved()
     if (pinned || !shown()) { draw(); noted(); return }
     const { top } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')

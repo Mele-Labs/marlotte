@@ -130,7 +130,7 @@ export function waitingFor(held: UpdateView['held'], title: (name: string) => st
   const finish = !crew.length && runs + (held?.merging ? 1 : 0) === 1 ? 'it finishes' : 'they finish'
   if (counting) return [`${going.join(' ') || 'Your crew is still working.'} When ${finish}, you’ll see what would be set aside.`]
   if (going.length && held?.words) return [...going, words, `Marlotte restarts when ${going.length > 1 ? 'all of that is' : 'both are'} done.`]
-  return going.length ? [`${going.join(' ')} Marlotte restarts when ${finish}.`] : held?.words ? [words + ' Marlotte restarts when they are.'] : held?.silent ? ['This window isn’t answering. Marlotte restarts when it does.'] : []
+  return going.length ? [`${going.join(' ')} Marlotte restarts when ${finish}.`] : held?.words ? [words + ' Marlotte restarts when they are.'] : held?.silent ? ['Marlotte’s window isn’t answering. Marlotte restarts when it does.'] : []
 }
 
 // Beside a command that runs, “Cancel” would read as ending that.

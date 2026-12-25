@@ -8,7 +8,7 @@ const { order, EVENTS } = require('./fixtures/orders.cjs')
 const at = [...Array(14).keys()]
 // The page refuses the first quit, so a yes waits, and the Engine takes its time to stop. That is where most can go wrong.
 const WORST = { press: 'bringBack', refuses: 1, slow: 3 }
-const HOW = [WORST, { press: 'back' }, { press: 'back', refuses: 1, slow: 3 }, { press: 'bringBack', yes: true, words: true }, { press: 'update', yes: true, refuses: 2 }, { press: 'bringBack', stuck: 1 }, { press: 'back', stuck: 2 }, { press: 'bringBack' }, { press: 'bringBack', fails: true }, { press: 'update' }, { press: 'update', refuses: 1, slow: 3 }]
+const HOW = [WORST, { press: 'back' }, { press: 'back', refuses: 1, slow: 3 }, { press: 'bringBack', yes: true, words: true }, { press: 'update', yes: true, refuses: 2 }, { press: 'bringBack', stuck: 1 }, { press: 'back', stuck: 2 }, { press: 'bringBack' }, { press: 'bringBack', fails: true }, { press: 'update' }, { press: 'update', refuses: 1, slow: 3 }, { press: 'update', rests: false }, { press: 'back', rests: false, yes: true }]
 // The rest of them end an updater or hold a quit as one of these does.
 const FEW = EVENTS.filter(name => !['reason', 'words'].includes(name))
 

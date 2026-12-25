@@ -308,6 +308,61 @@ exports.writingOn = async (tools, browser) => {
     await between(about); await during(about); await last(about); await failed(about); await away(about)
   })
   await both(tools, browser)
+  await reads(tools, browser)
+  await together(tools, browser)
+}
+// Next waits until the page has this answer, and for nothing the conversation goes on to read after that.
+async function reads({ part, start, check, title, quiz, HERE }, browser) {
+  await part('write on, reading on', async () => {
+    const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), next = box.locator('[data-quiz-answer]')
+    try {
+      s.j.ask(HERE); s.did('quiz_ask', { voyage: HERE, questions: quiz }, { voyage: HERE, asked: [] }); await s.talk(); await s.show(); await title(page, quiz[0].question)
+      // As the read that has the answer comes in, something else has changed, and the read of that takes long.
+      await page.evaluate(() => {
+        const read = window.__page, first = new Promise(go => { window.__go = go }); let had = false
+        window.__held = 0
+        window.__page = async (...a) => {
+          if (had) { window.__held++; await first; return read(...a) }
+          const out = await read(...a)
+          if (had = out.items.some(i => i.card?.quiz?.answers?.[0]?.state)) window.__own()
+          return out
+        }
+      })
+      await box.locator('[data-quiz-choice]').first().click(); await page.waitForTimeout(700); await next.click(); await title(page, quiz[1].question); await page.waitForTimeout(1500)
+      const seen = [await page.evaluate(() => window.__held), await next.getAttribute('aria-disabled')]
+      check('write on, reading on: with the page still reading, Next is ready once it has this answer', seen[0] > 0 && seen[1] !== 'true', seen)
+      await box.locator('[data-quiz-choice]').first().click(); await page.waitForTimeout(700); await next.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300)
+      const now = [await box.locator('[id$=quiz-title]').innerText(), await page.evaluate(() => window.__held)]
+      check('write on, reading on: and takes a press', now[0] === quiz[2].question, now)
+      await page.evaluate(() => window.__go()); await page.waitForTimeout(600)
+      check('write on, reading on: no errors', !s.errors.length, s.errors)
+    } finally { await s.close() }
+  })
+}
+// Asked for each, the browser works the page out again after every card, and a long conversation takes seconds.
+async function together({ part, start, check, steps, HERE, NEW }, browser) {
+  await part('plans drawn together', async () => {
+    const s = await start(browser), { page } = s, waits = page.locator('[data-own-plan] [data-approve-yes]')
+    try {
+      s.j.plan(HERE, steps)
+      s.j.put([...s.j.entries(), ...s.j.entries().map(x => ({ ...x, id: x.id + '_there', seq: x.seq + 50, key: x.key + '-there', voyage: NEW, ...(x.refs ? { refs: x.refs.map(r => ({ ...r, id: r.id + '_there' })) } : {}) }))])
+      for (const voyage of [HERE, NEW]) s.did('voyage_plan', { voyage, steps }, { voyage, revision: 1 })
+      await s.talk(); await s.show()
+      check('plans drawn together: both wait for Approve', await waits.count() === 2, await waits.count())
+      await page.evaluate(() => {
+        window.asked = []; let task
+        const ask = Element.prototype.checkVisibility
+        Element.prototype.checkVisibility = function (...x) {
+          if (this.matches('[data-own-thread]')) { if (!task) { asked.push(task = { times: 0 }); queueMicrotask(() => { task = undefined }) } task.times++ }
+          return ask.apply(this, x)
+        }
+      })
+      await s.show()
+      const asked = await page.evaluate(() => window.asked.map(x => x.times))
+      check('plans drawn together: whether they are in view is asked once for all of them', asked.length > 0 && asked.every(n => n === 1), asked)
+      check('plans drawn together: no errors', !s.errors.length, s.errors)
+    } finally { await s.close() }
+  })
 }
 // The same quiz on the Voyage's page and in the conversation beside it: one answer is on its way, whichever it was given in.
 async function both({ part, start, check, text, quiz, HERE }, browser) {

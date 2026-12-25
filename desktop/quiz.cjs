@@ -26,6 +26,10 @@ const voyageOf = i => {
   const slug = i.name === MADE ? !i.error && /"voyage":"([a-z0-9-]{1,64})"/.exec(i.output)?.[1] : i.input?.voyage
   return typeof slug === 'string' ? slug : undefined
 }
+// The keys that two maps don't have the same under.
+const differ = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter(k => a.get(k) !== b.get(k))
+// A Voyage that isn't listed may be gone now, which its cards say.
+const unlisted = (thread, now) => [...new Set(thread.map(voyageOf))].filter(v => v && !now(v))
 const WORDS = 2000
 const OWNER = 'person:owner'
 const { people: peopleOf } = require('./acceptance.cjs')
@@ -76,7 +80,7 @@ const readBy = (thread, voyage, at, by = ['voyage_read']) => thread.some(i => i.
 const after = (label, said) => label + (/\n>/.test(said) ? '\n' : ' ') + said
 // `now` gives one Voyage, or with no name the one on screen: its `view` as the page has it, and `all`, its
 // journal, once that has been read. `voyages` names every open one. `gone` says whether one isn't listed any more, by
-// a list read after `since`. `changed` is told when what is shown changed.
+// a list read after `since`. `changed` is told when what is shown changed. Inside, `only` names the Voyages a change is about, and with none it may be any.
 // Approve, pressed here, is the go-ahead for whoever the plan names. If the app stops before that is written, the step waits for Start.
 const answerPlan = (sitting, approves, ...answer) => { const key = sitting.act(...answer); if (approves) sitting.lets.go(key) }
 
@@ -84,10 +88,10 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
   // First mate's conversation, once there is one: thread(), write(text, about, keys, sender), delivered(), again(key, sender),
   // withdraw(key), lost(), load(), asks(), waiting() and changed().
   let talk
-  const changed = () => { tell(); talk?.changed() }
+  const changed = only => { tell(); talk?.changed(only) }
   // Skipped since the app opened, by the question's entry. Tried by itself since then, by the answers' keys.
   const skipped = new Set(), tried = new Set(), sending = new Set()
-  let seen
+  let seen = new Map()
 
   // Whose an answer on record is: nothing when the owner pressed it here, and otherwise who it is by.
   const people = peopleOf(sitting.pressed), whose = x => people.own(x) ? {} : { by: people.outside(x) ? 'someone' : named(x.caller) }
@@ -249,13 +253,13 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
       : `${first ? 'My answers' : how === 'late' ? one ? 'I answered a question I had skipped' : 'I answered questions I had skipped' : one ? 'I changed an answer' : 'I changed some answers'} for “${decision.line(z.title)}”:\n\n` +
       rows.map(r => `Question: ${plain(r.shown.question)}\n` + (r.was ? `${after('Before:', r.was.answer.skipped ? 'skipped' : words({ answer: r.was.answer }))}\n${after('Now:', words(r))}` : r.answer.by ? words(r) : after('My answer:', words(r)))).join('\n\n') + affects(rows)
     sending.add(name(z))
-    changed()
-    try { return await talk.write(text, { kind: 'Voyage', id: z.voyage, name: z.title }, rows.map(r => r.key), sender) === true } catch { return false } finally { sending.delete(name(z)); changed() }
+    changed([z.voyage])
+    try { return await talk.write(text, { kind: 'Voyage', id: z.voyage, name: z.title }, rows.map(r => r.key), sender) === true } catch { return false } finally { sending.delete(name(z)); changed([z.voyage]) }
   }
   // Answers go by themselves once they are all recorded, wherever the last was given and however often the app
   // closed before that, and so does each one changed or given late.
   // Called after each read of a Voyage and whenever the conversation moves.
-  const follow = () => { for (const voyage of voyages()) for (const z of owed(voyage)) one(z) }
+  const follow = (only = voyages()) => { for (const voyage of only) for (const z of owed(voyage)) one(z) }
   function one(z) {
     if (!talk || !z || !recorded(z)) return
     // An answer changed before the message with the first one went: that message goes no more.
@@ -298,11 +302,11 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
   }
   // The conversation moved, so what is said of it here may have too.
   function look() {
-    const next = JSON.stringify([talk?.waiting(), ...voyages().map(v => working(v, current(v)?.rows)), ...voyages().flatMap(v => owed(v).map(standing))])
-    if (next === seen) return
+    const waits = !!talk?.waiting(), next = new Map(voyages().map(v => [v, JSON.stringify([waits, working(v, current(v)?.rows), owed(v).map(standing)])])), moved = differ(seen, next)
+    if (!moved.length) return
     seen = next
-    changed()
-    follow()
+    changed(moved)
+    follow(moved)
   }
 
   // A quiz as the page has it, or only these of its questions.
@@ -386,7 +390,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
         if (Buffer.byteLength(said) > WORDS) throw new TooLong()
         answerPlan(sitting, r.action === 'approve', { action: 'answer', target: a.now.id, plan: seen.id, answer: decision.answer(a.options, r.action === 'approve' ? APPROVE : CHANGES, said) }, { ...view, decisions: [
           { entry: a.now.id, question: QUESTION.question, options: a.options, waiting: 'owner' }] })
-        return void changed()
+        return void changed([voyage])
       }
       const z = current(voyage), row = z?.rows.find(x => x.now.id === r.question)
       // Answered, taken back or asked again since it was drawn.
@@ -409,8 +413,8 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
           view.decisions.find(d => d.entry === row.now.id) ?? { entry: row.now.id, question: body.question, options: body.options, waiting: 'owner' }] })
         skipped.delete(row.now.id)
       }
-      changed()
-      follow()
+      changed([voyage])
+      follow([voyage])
     },
     // `sender` is the page the owner pressed in, where First mate can be started from.
     async send(voyage, sender) {
@@ -473,9 +477,9 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
     changing: voyage => { const a = now(voyage)?.view.voyage.status === 'open' && plans(voyage)?.answer; return !!a && a.choice === CHANGES && a.state === 'recorded' && plans(voyage).told === 'sent' },
     // Whether the owner can answer in it: one that is open and has been read.
     answers: voyage => now(voyage)?.view.voyage.status === 'open' && !!now(voyage).all,
-    moved: () => talk?.changed(),
+    moved: only => talk?.changed(only && [...only, ...unlisted(talk.thread(), now)]),
     // First mate's session said which tools it has, so the page may have a quiz to offer or not.
-    equipped: changed,
+    equipped: () => changed(),
     // What the page shows on this Voyage. A new quiz is offered only when First mate has the tool to ask one.
     view(voyage) {
       const unsaid = unanswerable(voyage)
@@ -489,4 +493,4 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
   }
 }
 
-module.exports = { open, quizOf, inForce, readBy, voyageOf, TOOL }
+module.exports = { open, differ, quizOf, inForce, readBy, voyageOf, TOOL }

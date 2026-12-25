@@ -4,7 +4,7 @@
 // the rest can't be read: `back` for data that was put back or `move` for work that was moved, when, and from which copy.
 const fs = require('node:fs')
 const path = require('node:path')
-const { when, unread } = require('./keeper-words.cjs')
+const { UNSURE, known, unread, afresh } = require('./keeper-words.cjs')
 
 const NAME = /^(back|move)-(?:(\d{4}-\d\d-\d\dT[\d-]+Z)-)?(copy-\d{6}-[\dTZ-]+)\.json$/
 
@@ -43,23 +43,32 @@ function alerts({ base, copies, write, sync, say }) {
     if (!NAME.test(id)) return
     try { fs.rmSync(path.join(dir, id), { recursive: true, force: true }); sync(dir) } catch (error) { say(`${id} is still there, so it will be shown again: ${error.message}`) }
   }
-  /** Data that was being put back when that was cut off. One that can't be read may be that too. */
-  function begun() {
+  // What of the store was set aside there.
+  const away = aside => { try { return fs.readdirSync(aside).filter(name => name.startsWith('fleet.sqlite')) } catch { return [] } }
+  /** Data that was being put back when that was cut off, given whether the store is in its `place`. `cut` is whether that goes
+   *  on, for the reason it was begun for. If not, `again` is whether nothing was done yet, so what is wrong is to be looked at
+   *  anew. The word of a note alone never has whole data replaced. `lost` is one that can't be read: it may be that too. */
+  function begun(place) {
     for (const id of (ids() ?? []).reverse()) {
-      const at = parts(id), value = at.kind === 'back' && at.aside ? read(id) ?? { going: 'is gone', lost: true } : undefined
-      if (value?.going) return { ...at, id, ...value }
+      const at = parts(id), value = at.kind === 'back' && at.aside ? read(id) ?? { going: UNSURE, lost: true } : undefined
+      if (!value?.going) continue
+      const moved = away(at.aside), going = known(value.going) ? value.going : UNSURE
+      // The store goes last, after its -wal and -shm. With it there and another in place, putting back came to its end.
+      const cut = moved.length > 0 && (!place || !moved.includes('fleet.sqlite') && going !== 'is gone')
+      return { ...at, id, ...value, going, cut, again: !moved.length && !(place && value.one) }
     }
   }
   /** All of it, each with the `id` that `closed` takes. */
   function all() {
-    const found = ids(), there = file => file && fs.existsSync(file) ? file : undefined
-    const kept = (found ?? []).map(id => {
-      const value = read(id), { kind, aside, copy } = parts(id), one = value?.one
-      // A time that was today's may be yesterday's by now.
-      if (one) return { ...one, id, message: one.time ? one.message.replace(one.time, () => when(new Date(one.at))) : one.message }
-      return { id, ...unread({ kind: value ? undefined : kind, aside: there(aside), copy: there(path.join(copies, copy)) }) }
+    const there = file => file && fs.existsSync(file) ? file : undefined
+    const kept = (ids() ?? []).filter(id => !memory.has(id)).flatMap(id => {
+      const value = read(id), { kind, aside, copy } = parts(id)
+      // It was only begun, and nothing was done.
+      if (value && !value.one && !away(aside).length) { closed(id); return [] }
+      try { if (value?.one) return { ...afresh(value.one, there), id } } catch (error) { say(`What the owner has to hear can’t be used in ${path.join(dir, id)}: ${error.message}`) }
+      return { id, ...unread({ kind, aside: there(aside), copy: there(path.join(copies, copy)) }) }
     })
-    return [...found ? [] : [{ id: '', ...unread({}) }], ...kept, ...[...memory].map(([id, one]) => ({ ...one, id }))]
+    return [...kept, ...[...memory].map(([id, one]) => ({ ...one, id }))]
   }
   return { put, closed, begun, all }
 }
