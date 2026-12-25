@@ -107,7 +107,7 @@ async function accepted() {
   const choose = async slug => { await port.refresh(); return handlers['journal-choose'](null, slug) }
   // As First mate's conversation joins, with nothing given yet.
   const talk = () => port.rulings.connect({ asking: () => [], delivered: () => undefined, since: () => undefined, load() {} })
-  const w = { home, cli, talk, choose, port: () => port, act: action => handlers['sitting-act'](null, action), record, report, plan, state, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
+  const w = { home, cli, talk, choose, quiz: r => handlers['quiz-act'](null, r), port: () => port, act: action => handlers['sitting-act'](null, action), record, report, plan, state, first, work, see, press, start, call, voyage, entries: () => call('app:observer', 'voyage.entries', { voyage }).entries }
   assert.equal(await press('accept', { judgment: 'Accepted.', handback: first }), true)
   assert.equal(said(await see()), true)
   return w
@@ -124,6 +124,23 @@ function said(v) {
 // The Voyage's own tabs that tell of its steps, beside a step's page.
 const tabs = v => words([screens.journalHTML(v), screens.planHTML(v), screens.resultsHTML(v)].join(' | '))
 const lookAt = async w => { const v = await w.see(), html = screens.stepHTML(v, 's'); return { v, html, step: words(html), page: tabs(v), home: words(screens.homeHTML(v)) } }
+
+real('they close it and open it again, over a restart, and the Engine has all of it as it was', async () => {
+  const w = await accepted(), press = async action => { const { voyage } = await w.see(); return w.quiz({ action, voyage: w.voyage, question: String(voyage.through) }) }
+  const before = w.entries().length
+  assert.equal(await press('close'), true)
+  await w.start()
+  const closed = await w.see()
+  assert.deepEqual([closed.voyage.status, closed.voyage.title, closed.voyage.goal, closed.closed.by, closed.closed.outside], ['done', 'Count the notes', 'A number', 'owner', undefined])
+  assert.equal(await press('close'), true, 'closed already')
+  assert.equal(await press('reopen'), true)
+  const again = await w.see()
+  assert.deepEqual([again.voyage.status, again.closed, said(again)], ['open', undefined, true])
+  assert.deepEqual(w.entries().slice(before).map(x => [x.kind, x.caller, x.body.status]), [['voyage', 'person:owner', 'done'], ['voyage', 'person:owner', 'open']])
+  assert.deepEqual(require('../presses.cjs').book(w.state).shuts().map(({ at, ...x }) => x), [{ key: w.entries().at(-1).key, voyage: w.voyage, action: 'reopen' }], 'kept for First mate')
+  w.report('There are 5.')
+  assert.equal(await press('close'), 'changed', 'a newer result waits for them')
+})
 
 for (const [name, change] of [['newer', w => w.report('There are 4.')], ['edited', w => w.report('There are 4.', w.first)]])
   real(`a ${name} result is shown in full as changed since they accepted, and waits again, over a restart`, async () => {

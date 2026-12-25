@@ -6,8 +6,7 @@
 // also allows two fixed reads on an explicit request, never on every poll. The Engine grants every
 // socket caller all permissions, so this allowlist, not the Engine, is what
 // keeps these reads read only. The Sitting's three kinds of record are written by
-// sitting.cjs alone, and only when the packager enrolled a place for its pending
-// actions.
+// sitting.cjs alone, and its closing by voyage-close.cjs, only when enrolled with a place for pending actions.
 const fs = require('node:fs')
 const { isDeepStrictEqual } = require('node:util')
 const os = require('node:os')
@@ -21,7 +20,7 @@ const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
 const { resultsOf, shared, workOf } = require('./work.cjs'), { withQuestions } = require('./attention.cjs')
 const acceptance = require('./acceptance.cjs')
-const hold = require('./plan-hold.cjs')
+const hold = require('./plan-hold.cjs'), voyageClose = require('./voyage-close.cjs')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries', 'fleet.status'])
 const CALLER = 'app:observer'
@@ -350,7 +349,7 @@ function fold(voyage, brief, journal, check) {
   const o = brief.omitted
   need(o && ['steps', 'assignments', 'decisions', 'handbacks'].every(k => Number.isSafeInteger(o[k])))
   const page = planPage(planEntry)
-  return { voyage, revision: plan?.revision, ...(page ? { page } : {}), steps, earlier, decisions, decided, handoff,
+  return { voyage, ...(journal.partial ? {} : voyageClose.shown(journal.all, source)), revision: plan?.revision, ...(page ? { page } : {}), steps, earlier, decisions, decided, handoff,
     omitted: o.steps + o.assignments + o.decisions + o.handbacks, partial: journal.partial }
 }
 
@@ -1082,8 +1081,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   const projected = () => sitting && view?.state === 'ready' ? { ...view, voyages: missions.on(rulings.listed(view.voyages), view.voyage.slug, journals.get(view.steps))?.map(going).map(v => v.started === false && handover.begun(v.slug) ? { ...v, started: true } : v).map(quizzed), ...rulings.beside(sitting.view(view)), steps: handover.steps(view.voyage.slug, view.steps), dropped: handover.dropped(view.voyage.slug), quiz: quiz.view(view.voyage.slug) } : view
   let handed // the Voyage the page was last given
   handle('operator-read', sender => {
-    handed = view?.voyage?.slug
-    revalidate()
+    handed = view?.voyage?.slug; revalidate()
     if (!view) return view
     let journal = projected()
     if (journal.state === 'ready') {
@@ -1112,8 +1110,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   // Show another listed Voyage, in place. To stay keeps the one the page was last given, and takes no name from it.
   const show = async slug => {
     suites?.invalidate(); choosing?.controller.abort()
-    wanted = slug
-    revalidate(); await refresh(true)
+    wanted = slug; revalidate(); await refresh(true)
     return view?.state === 'ready' && view.voyage.slug === slug
   }
   handle('journal-choose', async (_, slug) => { need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug)); return show(slug) })
@@ -1167,9 +1164,11 @@ async function open(pkg, handle, broadcast, options = {}) {
     need(view?.state === 'ready')
     return answered(() => sitting.act(request, view))
   })
+  const closes = sitting && voyageClose.open({ read: voyage => entries(cfg, voyage), book: sitting, prove: sitting.prove, record: voyageClose.recorder(cfg), shut: sitting.lets.shut })
   if (quiz) handle('quiz-act', async (sender, request) => {
     // The conversation shows quizzes and plans of other Voyages than the one on screen. The press names which.
     need(view?.state === 'ready' && request && typeof request.voyage === 'string')
+    if (closes.takes(request.action)) { need(request.voyage === view.voyage.slug); const out = await closes.act(request); await readBack(); return out }
     // Accepted work still goes in, is left out or is said to be there once its Voyage is closed.
     need(['bring', 'leave', 'there'].includes(request.action) || quiz.answers(request.voyage))
     if (handover.takes(request.action)) return handover.act(request.action, request.question)

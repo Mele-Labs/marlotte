@@ -37,3 +37,17 @@ test('a step Marlotte hands over is no message of the owner’s, starts its crew
   h.look(); await wait(300)
   assert.deepEqual([given().length, given()[0].id === before || given()[0].from, me.crew.assigned.length], [1, true, 1])
 })
+test('who has First mate’s role began with their conversation, or with the record of what reached them', { timeout: 60_000 }, async () => {
+  const { connect } = require('./fixtures/one-step.cjs')()
+  let crew
+  const join = me => connect({ crew: me.crew, s: { join: (quiz, rulings, h) => me.s.join(quiz, rulings, { ...h, connect(c) { crew = c; h.connect(c) } }) } })
+  let me = await session('since'); join(me); await me.act('project'); await me.say('Hello'); await me.idle()
+  const mate = () => crew.member('first-mate').since(), first = mate()
+  assert.ok(Date.parse(first))
+  await me.close(); me = await session('since'); join(me); await me.read()
+  assert.equal(mate(), first, 'the same over a restart')
+  assert.deepEqual(await me.act('new'), { ok: true })
+  assert.ok(Date.parse(mate()) > Date.parse(first))
+  const second = mate(); await me.close(); me = await session('since'); join(me); await me.read()
+  assert.equal(mate(), second)
+})

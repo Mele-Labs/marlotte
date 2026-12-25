@@ -94,6 +94,7 @@ function journalFiles() {
   emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
+  emit('voyage-close.cjs', read(desktop + '/voyage-close.cjs'))
   emit('marks.cjs', read(desktop + '/marks.cjs'))
   emit('quiz.cjs', read(desktop + '/quiz.cjs'))
   emit('moved.cjs', read(desktop + '/moved.cjs'))

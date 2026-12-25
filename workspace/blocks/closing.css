@@ -1,0 +1,6 @@
+/* What stays open when a Voyage is closed, and who closed it, above the button in the foot of its card. */
+.development [data-journal] :is([data-closing-stays], [data-closing-by]) { margin: 0 0 var(--talk-space-8); color: var(--ink-2); overflow-wrap: anywhere; }
+.development [data-journal] [data-closing-stays] > p { margin: 0; }
+.development [data-journal] [data-closing-stays] > ul { margin: var(--talk-space-4) 0 0; padding-inline-start: var(--talk-space-16); }
+.development [data-journal] [data-closing-stays] li + li { margin-top: var(--talk-space-4); }
+.development [data-journal] [data-closing-stays] strong { color: var(--ink); font-weight: 600; }
