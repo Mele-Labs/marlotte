@@ -373,9 +373,9 @@ const tools = [
       catch (error) { throw changed(error) }
       return { voyage, recorded: true }
     } },
-  { name: 'quiz_ask', input: O({ voyage: VOYAGE, questions: { ...L(O({ question: S('One short question.'), why: S('Why it matters: what the answer changes.'),
-    choices: { ...L(O({ choice: S('A few plain words.'), about: S('What choosing it means for them.') }, ['choice'])), minItems: 2, maxItems: 6 },
-    recommended: S('The choice you would make, in its own words.'), reason: S('Why you would make it.') }, ['question', 'choices'])), minItems: 1, maxItems: 5 } }, ['voyage', 'questions']),
+  { name: 'quiz_ask', input: O({ voyage: VOYAGE, questions: { ...L(O({ question: S('One short question, for one decision. A limit such as “only” or “nothing else” is a question of its own, or left out.'), why: S('Why it matters: what the answer changes.'),
+    choices: { ...L(O({ choice: S('A few plain words.'), about: S('What choosing it means for them, and what it rules out. Tell each choice the same way, at about the same length.') }, ['choice'])), minItems: 2, maxItems: 6 },
+    recommended: S('The choice you would make, in its own words. Leave it out when you ask what they expect to happen.'), reason: S('Why you would make it.') }, ['question', 'choices'])), minItems: 1, maxItems: 5 } }, ['voyage', 'questions']),
     description: 'Put a few questions to the owner on a Voyage, before you plan. Ask only what would change the plan and isn’t already decided there. If nothing would, don’t ask. They pick one choice, or answer in their own words. Then tell them in a sentence and end your turn: their answers come to you as a message.',
     async call({ voyage, questions }) {
       const asks = questions.map(q => {
@@ -386,7 +386,7 @@ const tools = [
         if (long >= 0) no(`The choice “${choices[long].choice.slice(0, 80)}” of “${question}” is ${Buffer.byteLength(body.options[long])} bytes with what it means, and the owner is shown at most 1024. Shorten it.`)
         if (recommended && !choices.some(c => c.recommended)) no(`What you recommend for “${question}” isn’t one of its choices.`)
         if (q.reason && !recommended) no(`“${question}” has a reason but no recommended choice.`)
-        return { question, body }
+        const odd = decision.unclear({ question, choices }); if (odd) no(odd); return { question, body }
       })
       const v = await read(voyage)
       if (v.about.body.status !== 'open') throw new Said('This Voyage isn’t open. Nothing was asked.')
