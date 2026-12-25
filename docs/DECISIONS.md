@@ -660,4 +660,10 @@ First mate's reading: it comes after the version the owner will install and does
 - First mate's reading: each item on the list becomes a Voyage with its steps, grouped in Missions, and a repository file is no longer where the order of work lives. This starts in the installed app as soon as the owner agrees to install it.
 - Graphs is a Voyage. The work left is to join it to the current version, check it, and accept it. Approving its plan is the owner's yes.
 
+**One Marlotte, one Engine.** Owner, 25 December, after First mate answered with yet another separate copy: "Are you fucking kidding me? Do you know what dogfooding means????" and "Stop setting up separate marlottes. The marlotte engine you use should be the same marlotte engine used when you give me the app to use."
+
+- First mate and the crew do Marlotte's work in the owner's own Marlotte, on the Engine that app runs. The work list, decisions, plans, results and follow-ups live there and nowhere else.
+- No new separate Marlotte is set up for the crew's work or for the owner to try. An update goes into the one app and keeps its data.
+- First mate's reading: automated tests still use their own throwaway data, so that a test can't touch the owner's work. First mate's own tries of a new build happen in the one app, as real work.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
