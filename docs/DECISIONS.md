@@ -654,4 +654,10 @@ First mate's reading: it comes after the version the owner will install and does
 - The three yeses in the phone design (`docs/design/phone` on `design/phone`) for opening anything beyond this Mac still stand, one at a time. Its security work isn't skipped.
 - How to judge a piece of work from here: would the owner still need this conversation for it?
 
+**Marlotte's own work belongs in its Engine as Missions and Voyages.** Owner, 25 December: "Would graphs be a voyage? How does the list you gave me align with missions and voyages and steps? I assume you're using the engine to track all of this already?"
+
+- It wasn't. First mate kept the order of work in this file, in Git branches and in a private note. In the crew's Engine the First mate role isn't allowed to read or write Voyages, and First mate worked around the gap instead of raising it.
+- First mate's reading: each item on the list becomes a Voyage with its steps, grouped in Missions, and a repository file is no longer where the order of work lives. This starts in the installed app as soon as the owner agrees to install it.
+- Graphs is a Voyage. The work left is to join it to the current version, check it, and accept it. Approving its plan is the owner's yes.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
