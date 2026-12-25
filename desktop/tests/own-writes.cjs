@@ -23,7 +23,7 @@ const KNOWN = {
   "presses.cjs files.append(file, '')": 'other',
   'presses.cjs files.append(file, line)': 'other',
   'sitting.cjs records.writeJson(file, { version: 1, actions })': 'other',
-  'work.cjs fs.copyFileSync(await git(folder': 'other',
+  'work.cjs fs.copyFileSync(from, to)': 'other',
   // The project's own files as accepted work goes in, and what says how far that is. No conversation waits on them.
   "merge.cjs fs.writeFileSync(message, words + '": 'other',
   "merge.cjs records.writeJson(join(fresh, 'by.json')": 'other',

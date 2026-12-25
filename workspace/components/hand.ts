@@ -10,7 +10,7 @@ import { escape as e, unmarked, worded } from '../design/ui'
 // changes their copy lacks, and `waits` that its changes keep accepted work out.
 export type Hand = { role: string; start?: string; state: 'ready' | 'giving' | 'queued' | 'working' | 'back' | 'accepted' | 'coming' | 'under' | 'left' | 'taken' | 'there' | 'bare' | Stands; after?: string; in?: string; at?: string; stuck?: true; said?: string; why?: string; cut?: true; signedOut?: true; behind?: true; changed?: true; placed?: boolean; branch?: string; skipped?: string; also?: string[]; bare?: true } & Apart
 export type { Ask }
-type Step = { title: string; hand?: Hand; lacks?: { of: string[]; told: boolean } }
+type Step = { title: string; hand?: Hand; lacks?: { of?: string[]; lost?: true; told: boolean } }
 const firstLine = (s: string) => s.split('\n', 1)[0].trim()
 // What the row says of whoever does the step, beside its state.
 export const stillOwners = (s: Pick<Step, 'hand'>) => ['ready', 'halted', 'stopped', 'not-sent', 'no-start', 'unsure', 'cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(s.hand?.state ?? '')
@@ -98,7 +98,7 @@ export function moveHTML(s: Pick<Step, 'title' | 'hand'>, last: boolean, on?: st
   return h?.stuck && h.at ? moves(`<button type="button" data-voyage-row data-slug="${e(h.at)}" aria-label="Open ${e(h.in ?? '')}">Open</button>`) : ''
 }
 // What a result was made without, for the owner to read before they accept it.
-export const lacksWords = (s: Pick<Step, 'lacks'>) => !s.lacks ? '' : `This was made without ${s.lacks.of.length ? `your accepted work on ${new Intl.ListFormat('en').format(s.lacks.of.map(t => `“${t}”`))}` : 'the newest work in the project'}.${s.lacks.told ? ' First mate has been told.' : ''}`
+export const lacksWords = (s: Pick<Step, 'lacks'>) => !s.lacks ? '' : `${s.lacks.of ? `This was made without ${s.lacks.of.length ? `your accepted work on ${new Intl.ListFormat('en').format(s.lacks.of.map(t => `“${t}”`))}` : 'the newest work in the project'}.` : ''}${s.lacks.lost ? `${s.lacks.of ? ' ' : ''}Some of its own changes were lost when the project was merged in.` : ''}${s.lacks.told ? ' First mate has been told.' : ''}`
 // What they say they checked themselves, which nobody else has. It is their word alone, so it is never drawn as a check that passed.
 export const ownWord = (a: { checks: unknown[]; handback?: { claims: string[] } }, who: string) => {
   const n = a.checks.length ? 0 : a.handback?.claims.length ?? 0
