@@ -68,7 +68,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
   if (naming) await context.exposeFunction('namingHost', naming)
   if (feedback) await context.exposeFunction('feedbackHost', feedback)
   // What is in First mate's box, kept where every window can read it.
-  if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
+  await context.exposeFunction('actedHost', all => all.map(require('./acted.cjs'))); if (unsent) await context.exposeFunction('unsentHost', (what, now) => what === 'read' ? { pictures: [], ...unsent.now } : (unsent.now = now, true))
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
   await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue, statusOnly, records, pages, layouts, feedback, sections, blocks, side, away, kept, own, unread, late, ship, listed }) => {
     // The real preload stands between the page and the fake host, so a press here
@@ -136,7 +136,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       p.own = []
       const now = new Date().toISOString(), items = (Array.isArray(own) ? own : [{ kind: 'role', text: 'Ready when you are.' }]).map((x, n) => ({ id: 'i' + (n + 1), at: now, rev: 1, ...x }))
       window.offlineVoyage.crew.own = { draft: { read: async () => window.unsentHost?.('read') ?? { text: '', pictures: [] }, keep: async (_, draft) => { p.drafted = draft; return window.unsentHost?.('keep', draft) ?? true }, picture: async () => false }, changed: sub('own'), files: async () => [], act: async r => { if (r.action !== 'open') p.own.push(r); await p.wait; return { ok: true } },
-        page: async () => ({ ...structuredClone(p.mate), ...(p.commands ? { commands: p.commands } : {}) }) }
+        page: async () => { const now = structuredClone(p.mate); return { ...now, ...(p.commands ? { commands: p.commands } : {}), items: await window.actedHost(now.items) } } }
       p.mate = { rev: 1, name: 'first-mate', title: 'First mate', state: 'idle', since: now, stopping: false, sample: false, project: own.project === null ? null : '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor', works: '/example/harbor',
           copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: items.map(x => x.id), items }
       p.guard(window.offlineVoyage.crew.own)
@@ -2574,7 +2574,10 @@ if (require.main === module) (async () => {
         tool('Read', { file_path: '/example/harbor/README.md' }, 'Harbor'), tool('Bash', { command: 'npm test' }, 'ok 12'), tool('Grep', { pattern: '8:30' }, 'README.md'), tool('Glob', { pattern: '*.md' }, 'README.md'), { kind: 'role', text: rows.join('\n') }] })
       if (width < 1024) await page.locator('[data-rail-toggle]').click()
       await page.locator('nav').getByText('First mate', { exact: true }).last().click()
-      const steps = page.locator('[data-own-item=tool] summary >> visible=true'); await steps.first().waitFor()
+      // More than two are one line until it is opened.
+      const all = page.locator('[data-did-done] [data-work-count] >> visible=true'); await all.waitFor()
+      check(`four steps are one line above the answer ${at}`, /^4\sactions$/.test((await all.innerText()).trim()) && !await page.locator('[data-own-item=tool]').count(), await all.innerText())
+      await all.click(); const steps = page.locator('[data-own-item=tool] summary >> visible=true'); await steps.first().waitFor()
       const boxes = await steps.evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [r.top, r.height] })), least = width < 768 ? 44 : 24
       check(`four steps are all shown, close together, each a full target ${at}`, boxes.length === 4 && boxes.every(([, h]) => h >= least) && boxes.slice(1).every(([top], i) => top - boxes[i][0] >= boxes[i][1] && top - boxes[i][0] <= least + 4), boxes)
       await steps.nth(1).click()

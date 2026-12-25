@@ -672,3 +672,35 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261224-slice-unsent-7 | Minor | "Can't tell" doesn't say that sending again is safe | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
 | UXR-20261224-slice-unsent-8 | Minor | Removing a "can't tell" message sounds surer than Marlotte is | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
 | UXR-20261224-slice-unsent-9 | Suggestion | Two messages both say "First mate reads this next" | open | desktop/slice-unsent | [Second implementation](2026-12-24-slice-unsent-second-implementation.md) |
+| UXR-20261224-toolcalls-1 | Blocking | The page moves up 245 px under what is being read when the turn ends | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-2 | Major | Stopping doesn't say which command was cut off, or that crew were stopped | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-3 | Major | In Fieldnotes the lit marks almost disappear | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-4 | Major | Group names are squeezed out, and enlarged text is clipped | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-5 | Major | The question takes away the words being typed and the keyboard's place | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-6 | Minor | A web page that refused leads the finished turn in red | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-7 | Minor | Some lines say something was done when it wasn't | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-8 | Minor | The lantern still burns after the work is over | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-9 | Minor | The trail rescales in jumps as it fills | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-10 | Minor | Waiting on you is said twice in the card, and the command is shown twice | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-11 | Minor | What it is doing now is cut with dots on a narrow card | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-12 | Minor | The lines that are happening can't be pressed | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-13 | Minor | The third action makes the page jump 250 px | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-14 | Suggestion | Crew portraits are cut to a circle | resolved | `design/tool-calls` 4709f929 | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-15 | Major | On a wide window the page itself scrolls, and Allow once can be off the screen | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-16 | Minor | At 390 wide with 150% text the heading loses its last words, and half a line shows | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-toolcalls-17 | Minor | At the bottom of an open list, the arriving answer still moves what is read | resolved | design/tool-calls | [Proposal](2026-12-24-tool-calls-proposal.md) |
+| UXR-20261224-ship-card-app-1 | Blocking | Return on “Waiting on you” lands on Stop | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-2 | Blocking | The clock ticks inside a live region | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-3 | Major | Helpers can’t be told apart when one is in trouble, and nine crowd the row | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-4 | Major | The keyboard loses its place when a focused part of the card goes | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-5 | Major | A helper’s question doesn’t reach the top of the card | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-6 | Minor | Helper cells are clipped at 360 and 480 | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-7 | Minor | No lantern with only helpers at work | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-8 | Minor | Buttons on the card are 21 points tall and touch | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-9 | Minor | At 390 with a failure standing, the card changes height as actions pass | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-10 | Minor | The helper row is laid out twice when the conversation opens | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-11 | Suggestion | Bad line breaks at 390 | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-12 | Minor | After five minutes quiet, the card and the line over the message box both say it | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-13 | Minor | A command waiting for permission reads as if it had begun | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-14 | Suggestion | The count stands apart from the two lines above it | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |
+| UXR-20261224-ship-card-app-15 | Major | A quiz with an unsent change folds as if it were finished | resolved | desktop/tool-calls | [Implementation](2026-12-24-ship-card-in-the-app.md) |

@@ -10,7 +10,12 @@
 //   launch(options)    how it is started, with what bills apart left out and named
 //   sweep(dir)         takes away what a start left in Marlotte's folder when the app was killed
 //   connect(options)   one conversation over the program's input and output
+// The first also has, for the conversations that aren't read through `connect` yet (own-session.cjs):
+//   seen(line)         what one line says was done, as an action any agent can have done
+//   turnsIn()          where each turn ends in its own record
 // shape.cjs says what launch and connect take, give and tell, and tests/agents.cjs holds every agent here to it.
 const agents = { claude: require('./claude/index.cjs'), codex: require('./codex/index.cjs') }
+// Who a crew member works on.
+const [first] = Object.values(agents)
 
-module.exports = { agents }
+module.exports = { agents, first }

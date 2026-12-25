@@ -162,9 +162,11 @@ async function late({ me, page, at }) {
 async function withdrawn({ me, say, idle, page, box, act }) {
   // A request goes away while he says what to do instead. His words stay his, whole, in the message box, and are sent
   // only when he sends them: not by the Return he was about to press.
+  // The press and what is typed reach the page each on its own way, so the box has the keyboard first.
+  const at = async () => { await me.click(words); await me.until(`document.activeElement.matches('${words}')`, 'the keyboard on his words') }
   const words = '[data-own-ask] [data-own-words]', sent = async () => (await page()).items.filter(i => i.kind === 'you').length
   await say('change notes')
-  await me.click(words)
+  await at()
   await me.run('type', 'Because ')
   const before = await sent()
   await act({ action: 'stop' })
@@ -179,7 +181,7 @@ async function withdrawn({ me, say, idle, page, box, act }) {
   // Said before it went, they answer the request, and the file isn't changed. One that has only just appeared takes no
   // Return either.
   await say('change notes')
-  await me.click(words)
+  await at()
   await me.run('type', 'Because')
   await wait(700)
   await me.run('key', ['Return'])

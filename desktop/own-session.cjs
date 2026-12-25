@@ -36,13 +36,13 @@ const { said, heard, passage } = require('./own-engine.cjs')
 const { commands } = require('./command-run.cjs')
 const { commentsOf } = require('./comments.cjs')
 const { commandsOf, afterMessages, runIds, recordOf, terminalEnv, played } = require('./own-runs.cjs')
-const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs')
+const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs'), { turnOver } = require('./own-turns.cjs')
 const messages = require('./own-messages.cjs')
 const { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
 const { TOOL, voyageOf } = require('./quiz.cjs')
 const kept = require('./work.cjs')
-const { agents } = require('./agents/index.cjs'), agent = agents.claude
+const { agents, first: agent } = require('./agents/index.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Said to a message or a start for someone still in the old folder. His words stay in the box.
@@ -385,7 +385,7 @@ function open(cfg, o) {
   function weave(r, items, { rows, helper }) {
     const yours = new Map(items.flatMap(i => i.kind === 'you' ? r.book.own(i.id).map(uuid => [uuid, i]) : [])), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.filter(o => o.who === 'role').map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...owing(r).filter(p => !r.going.has(p.id)).map(p => ({ ...stuck(p), ...shotsOf(p) }))], tools = new Map()
     // Rows can share a time. Their order in the record decides then.
-    const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1) }
+    const turn = new Map(), turns = agent.turnsIn(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1); return turns.told(i) }
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
     const next = (list, test) => { const n = list.findIndex(test); return n < 0 ? undefined : list.splice(0, n + 1).at(-1) }
     const whole = new Set(rows.flatMap(x => x.type === 'assistant' ? x.message.content.map(b => b.text?.trim()) : []))
@@ -406,7 +406,7 @@ function open(cfg, o) {
       if (row.type === 'assistant' && !(row.isApiErrorMessage && row.error === 'authentication_failed') && !parent) fresh = false
       if (row.type === 'system' && row.subtype === 'local_command') {
         const text = printed(words), i = text && next(theirs, i => i.text === text)
-        if (i) stand(row, i)
+        if (i) stand(row, i).ends = true // a turn of its own
         else if (text) add(row, { kind: 'note', text: cut(text) })
       } else if (row.type === 'assistant') {
         for (const b of blocks) {
@@ -423,7 +423,7 @@ function open(cfg, o) {
           }
         }
       } else if (row.type === 'user' && blocks.some(b => b.type === 'tool_result')) {
-        for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult)
+        for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult, row.timestamp)
         const by = row.toolUseResult?.agentId
         if (by) for (const x of helper(by)) each(x, blocks[0].tool_use_id)
       } else if ((row.origin ?? row.attachment?.origin)?.kind === 'task-notification') {
@@ -443,7 +443,7 @@ function open(cfg, o) {
         if (mine) stand(row, i)
       }
     }
-    for (const row of rows) each(row)
+    for (const row of rows) turns.over(row) || each(row)
     // A change that was finished after its session ended has no result in the record. The next message said so.
     for (const { type, message } of rows) if (type === 'user') for (const text of typeof message?.content === 'string' ? [message.content] : (message?.content ?? []).map(b => b.text ?? '')) for (const [, tool, title] of outside(text).matchAll(ENDED)) {
       const i = unheard([...tools.values()], { tool, text: title && JSON.parse(title) })
@@ -863,9 +863,9 @@ function open(cfg, o) {
   }
   // As 2.1.351 says that a call was not made, and as Marlotte does.
   const REFUSED = /^(<tool_use_error>|PreToolUse:\S+ hook error|Permission to use \S+ .*has been denied|The owner said no to this\.$)/s
-  function outcome(r, i, b, more) {
+  function outcome(r, i, b, more, at = now().toISOString()) {
     delete i.running
-    i.ended = now().toISOString()
+    i.ended = at
     called.delete(i)
     if (b.is_error) i.error = true
     i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))
@@ -929,9 +929,8 @@ function open(cfg, o) {
     r.begun.clear()
     over(r, { ...is(taken, cutting ? 'stopped' : signIn && !undone.length ? 'ended' : failed ? 'unanswered' : 'answered'), ...is(undone, 'refused') }, cutting ? 'cut' : failed ? 'failed' : 'done')
     if (cutting) event(r, 'cut')
-    else if (failed) {
-      if (!signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
-    }
+    else if (failed && !signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
+    for (const i of turnOver(r.thread)) touch(r, i)
     state(r, 'idle')
     void gather(r)
     r.passed = !cutting && !failed
@@ -1488,7 +1487,7 @@ function open(cfg, o) {
     const r = role(name)
     const lines = i => {
       const { last, seq, keys, read, stands, ended, lost, ...rest } = i, card = quiz?.card(i), given = quiz?.given(i)
-      return { ...rest, ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...given, ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
+      return { ...rest, ...(i.kind === 'tool' ? { action: i.action ?? agent.seen(i) } : {}), ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...given, ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
     }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting,
       ...(working(r) ? { began: r.turnBegan, heard: r.heard, on: on(r), ...(r.making ? { making: r.making } : {}) } : {}), ...(r.lastTurn ? { ended: r.lastTurn } : {}), sample, project: r.project, works: runs.where(r), read: notes.read(r), name_of_project: r.project && basename(r.project), folder: r.folder,

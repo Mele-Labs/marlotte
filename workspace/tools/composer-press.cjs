@@ -7,7 +7,7 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path')
 const { open, crew, pw, EXE } = require('./mission-press.cjs')
-const { buttons, low, waits } = require('./composer-measures.cjs')
+const { buttons, low, refused, waits } = require('./composer-measures.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
 const pieces = require('./pieces.cjs')
@@ -47,7 +47,7 @@ const standIn = ({ models }) => {
   }
   p.tell('own')
 }
-;pieces(4, 808, process.env.COMPOSER_ONLY, async takes => {
+;pieces(4, 812, process.env.COMPOSER_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
@@ -202,10 +202,7 @@ const standIn = ({ models }) => {
       await s.page.evaluate(() => { Object.assign(window.__press.mate, { trouble: { why: 'ended' } }); window.__press.now('off') }); await s.rest()
       check(`and that it isn't running is shown, ${s.at}`, /Not running/.test((await middle())[2]), await middle())
       await s.page.evaluate(() => { delete window.__press.mate.trouble; window.__press.now('idle') })
-      const never = [['Bash', { command: 'rm -rf build' }], ['Edit', { file_path: '/example/harbor/src/a.ts', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '/example/harbor/src/b.ts', content: 'b' }], ['WebFetch', { url: 'https://example.invalid/tides' }], ['mcp__marlotte__page_make', { title: 'Tides' }], ['Read', { file_path: '/example/harbor/c.txt' }]]
-      for (const state of ['denied', 'withdrawn']) for (const [name, input] of never) await s.add({ kind: 'tool', use: state + name, name, input, error: state === 'denied', ask: { state } })
-      await s.rest(); const told = await s.page.locator('[data-own-item=tool]').allInnerTexts()
-      check(`a request he refused, or that went away, never reads as done, ${s.at}`, told.length === 12 && told.every(t => /Wanted to (run|edit|write|open|make|read)/.test(t) && !/Ran|Edited|Wrote|Opened|Made|[+−]\d/.test(t)), told); await s.shot('refused')
+      await refused(s, check)
       await s.half('Half a thought')
       const gone = await s.add(question); await s.state('waiting'); await s.rest(); await s.box.locator('[data-own-words]').click(); await s.page.keyboard.type('Use ')
       await s.withdraw(gone); await s.state('working'); await s.page.keyboard.type('UTC'); await s.page.keyboard.press('Enter'); await s.rest()
@@ -337,8 +334,8 @@ const standIn = ({ models }) => {
       s = await start({ width, theme })
       for (const [ask, more] of [[{ state: 'hooked' }, { did: 'unsure', output: 'ok' }], [{ state: 'denied', said: 'use yarn instead, and say what you changed in the lock file' }, { did: 'no', error: true, output: 'no' }]]) await s.add({ kind: 'tool', use: 'h' + ask.state, name: 'Bash', input: { command: 'git push origin main --force-with-lease' }, ask, ...more })
       await s.rest()
-      const rows = await s.page.evaluate(() => [...document.querySelectorAll('[data-own-item=tool] summary')].slice(-2).map(x => { const [words, note] = [x.querySelector(':scope > span'), x.querySelector(':scope > small')]; return [words.innerText, words.offsetWidth, note.innerText, x.scrollWidth - x.clientWidth] }))
-      check(`its row says what may have run, and doesn't run past the column, ${s.at}`, /^May have run git push/.test(rows[0][0]) && rows[0][2] === 'A hook allowed it' && rows.every(r => r[1] > 110 && r[3] <= 0), rows)
+      const rows = await s.page.evaluate(() => [...document.querySelectorAll('[data-own-item=tool] summary')].slice(-2).map(x => { const [words, note] = [x.querySelector('[data-did-words]'), x.querySelector(':scope > small')]; return [words.textContent, words.offsetWidth, note.innerText, x.scrollWidth - x.clientWidth] }))
+      check(`its row says what may have run, and doesn't run past the column, ${s.at}`, /^May have run: git push/.test(rows[0][0]) && rows[0][2] === 'A hook allowed it' && rows.every(r => r[1] > 110 && r[3] <= 0), rows)
       await s.page.locator('[data-own-item=tool] summary').nth(-2).click(); await s.rest()
       check(`and the whole of it is inside, ${s.at}`, /A hook of yours allowed this, and may have changed it\./.test(await s.page.locator('[data-own-item=tool] details[open]').innerText()))
       await s.shot('hooked'); await s.close()
