@@ -33,8 +33,11 @@ export function inListOrder<R extends Row>(voyage: string, here: R[]): (R | Row 
 // `slug` is the Voyage on screen.
 export function homeNeeds(slug?: string): string {
   const all = attention.needs(), n = attention.count(), on = attention.current()
-  return !n ? '' : `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span>${on ? `<span data-count>${n}</span>` : ''}</h2><ul>${all.map((x, i) =>
-    `<li${x.ask ? ` data-need="${e(x.ask.entry!)}"` : ''}>${diamond}<div><p id="home-need-${e(x.id)}">${e(x.title)}</p>${x.ask?.apart ? (x.ask.apart.why ? `<p data-home-note>${e(apartWords(x.ask.apart))}</p>` : '') + restHTML(x.ask.apart) : ''}<p data-home-note>${needNote(x)}</p>${x.before ? `<p data-home-note>This Mac has no record of what First mate was sent before ${e(when(x.before))}</p>` : ''}</div>${x.before && slug
+  return !n ? '' : `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span>${on ? `<span data-count>${n}</span>` : ''}</h2><ul>${all.map((x, i) => {
+    const own = x.before && slug
       ? `<button type="button" id="seen-gone" data-quiz-press="records-seen" data-quiz-on="${e(slug)}" data-records-seen aria-describedby="home-need-${e(x.id)}">Dismiss</button>`
-      : `<button type="button" id="home-open-${e(x.id)}" ${x.ask && askHere(x.ask) ? askPress(x.ask) : needOpens(x)}${i || x.ask?.apart?.discuss ? '' : ' class="primary"'} aria-describedby="home-need-${e(x.id)}">${x.ask ? e(askWord(x.ask)) : 'Open'}</button>`}</li>`).join('')}</ul>${all.length > 2 ? `<button type="button" data-needs-all="${all.length}">Show all${on ? ' ' + n : ''}</button>` : ''}</section>`
+      : `<button type="button" id="home-open-${e(x.id)}" ${x.ask && askHere(x.ask) ? askPress(x.ask) : needOpens(x)}${i || x.ask?.apart?.discuss ? '' : ' class="primary"'} aria-describedby="home-need-${e(x.id)}">${x.ask ? e(askWord(x.ask)) : 'Open'}</button>`
+    const within = !!x.ask?.apart?.discuss
+    return `<li${x.ask ? ` data-need="${e(x.ask.entry!)}"` : ''}>${diamond}<div><p id="home-need-${e(x.id)}">${e(x.title)}</p>${x.ask?.apart ? (x.ask.apart.why ? `<p data-home-note>${e(apartWords(x.ask.apart))}</p>` : '') + restHTML(x.ask.apart, within ? own : '') : ''}<p data-home-note>${needNote(x)}</p>${x.before ? `<p data-home-note>This Mac has no record of what First mate was sent before ${e(when(x.before))}</p>` : ''}</div>${within ? '' : own}</li>`
+  }).join('')}</ul>${all.length > 2 ? `<button type="button" data-needs-all="${all.length}">Show all${on ? ' ' + n : ''}</button>` : ''}</section>`
 }

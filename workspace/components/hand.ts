@@ -52,7 +52,8 @@ const leaveHTML = (a: Apart, title = '') => a.leave ? `<button type="button" dat
 const commandHTML = (a: Apart, title = '') => a.command ? `<p data-merge-command><code>${e(a.command)}</code>${!title && copies(a) ? '' : `<button type="button" data-copy-command="${e(a.command)}"${title ? ` aria-label="Copy the command for ${e(title)}"` : ''}>Copy</button>`}</p>` : ''
 // Opens their message to First mate with this in it. Nothing is sent until they send it.
 const discussHTML = (a: Apart, title = '') => a.discuss ? `<button type="button" data-ask-mate data-discuss-step="${e(a.discuss)}"${title ? ` aria-label="Discuss with First mate: ${e(title)}"` : ''}>Discuss with First mate</button>` : ''
-export const restHTML = (a: Apart) => commandHTML(a) + (a.leave ? `<p data-leave-out>${discussHTML(a)}${a.there && a.bring ? `<button type="button" data-quiz-press="bring" data-quiz-on="${e(a.bring)}">${bringWord(a)}</button>` : ''}${leaveHTML(a)}</p>` : '')
+// `first` is the row's own button, where it stands with these and not at the row's end.
+export const restHTML = (a: Apart, first = '') => commandHTML(a) + (a.leave ? `<p data-leave-out>${first}${discussHTML(a)}${a.there && a.bring ? `<button type="button" data-quiz-press="bring" data-quiz-on="${e(a.bring)}">${bringWord(a)}</button>` : ''}${leaveHTML(a)}</p>` : '')
 const bringWord = (a?: Apart) => a?.why === 'lost' && a.on ? `Put it in ${a.on}` : a?.why && !['dropped', 'unsure', 'rewritten'].includes(a.why) ? 'Try again' : 'Put it in'
 function handWords(h: Hand): string {
   const who = person(h.role), why = TROUBLE[h.why ?? '']

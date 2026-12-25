@@ -3,6 +3,7 @@
 .development [data-merge-command] code { min-width: 0; padding: var(--talk-space-4) var(--talk-space-8); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-sm); background: var(--canvas); color: var(--ink); overflow-wrap: anywhere; user-select: text; }
 .development [data-leave-out] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); margin-top: var(--talk-space-6); }
 .development [data-home-needs] li :is([data-merge-command], [data-leave-out]) { margin-block: var(--talk-space-8); }
+.development [data-home-needs] li:has([data-leave-out]) > [data-diamond] { align-self: start; padding-top: calc((1lh - var(--desk-glyph)) / 2); }
 .development [data-journal] [data-needs] li :is([data-merge-command], [data-leave-out]) { margin-top: var(--talk-space-8); }
 /* What moves a step on, on its own row in the plan, where a title is a button that reads as text. */
 .development [data-journal] [data-moves] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); margin-block: var(--talk-space-8); }
