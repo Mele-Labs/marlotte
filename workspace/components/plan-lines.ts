@@ -16,14 +16,16 @@ export const planLinesHTML = (steps: readonly Lined[]) => lists(steps, (title, l
 export const cardLinesHTML = (steps: readonly Lined[]) => lists(steps, (title, lines) =>
   `<div data-own-lines><p><strong>${title}</strong></p><ul>${lines.map(l => `<li><span>${worded(l.what)}</span><small>${worded(l.then)}</small></li>`).join('')}</ul></div>`)
 
-// What is new, changed or gone in each list, as a row for each. A line that only went to another step reads the same.
+// What is new, changed or gone in each list, as a row for each. A line that only went to another step reads the same. One is
+// the line it was while it says the same thing happens, whatever it says comes of it. The surest match is made first for all
+// of them, so none is given another's "Was". One that matches nothing is new.
 export const lineChanges = (from: readonly Lined[], to: readonly Lined[]) => LISTS.flatMap(([list, title]) => {
-  const was = inList(from, list), left: typeof was = [], out: string[] = []
-  const row = (what: string, l: PlanLine, old?: PlanLine) => `<li><strong>${what} in “${title}”</strong> <span>${worded(l.what)}</span><small>${worded(l.then)}</small>${old ? `<small>Was: ${[old.what !== l.what && old.what, old.then !== l.then && old.then].filter(x => x !== false).map(worded).join(' ')}</small>` : ''}</li>`
-  const take = (hit: (l: typeof was[number]) => boolean) => { const n = was.findIndex(hit); return n < 0 ? undefined : was.splice(n, 1)[0] }
-  for (const l of inList(to, list)) if (!take(x => x.what === l.what && x.then === l.then)) left.push(l)
-  for (const l of left) { const old = take(x => x.what === l.what) ?? take(x => x.step === l.step); out.push(old ? row('Changed', l, old) : row('New', l)) }
-  return [...out, ...was.map(l => row('Dropped', l))]
+  type Row = PlanLine & { step: string }
+  const was = inList(from, list), now = inList(to, list), old = new Map<Row, Row>()
+  const row = (what: string, l: PlanLine, old?: PlanLine) => `<li><strong>${what} in “${title}”</strong> <span>${worded(l.what)}</span><small>${worded(l.then)}</small>${old ? `<small>Was: ${worded(old.then)}</small>` : ''}</li>`
+  for (const same of [(a: Row, b: Row) => a.then === b.then && a.step === b.step, (a: Row, b: Row) => a.then === b.then, (a: Row, b: Row) => a.step === b.step, () => true])
+    for (const l of now) { const n = old.has(l) ? -1 : was.findIndex(x => x.what === l.what && same(x, l)); if (n >= 0) old.set(l, was.splice(n, 1)[0]) }
+  return [...now.flatMap(l => { const x = old.get(l); return !x ? [row('New', l)] : x.then === l.then ? [] : [row('Changed', l, x)] }), ...was.map(l => row('Dropped', l))]
 })
 
 // What a step the owner accepted says otherwise now, `was` being what they accepted. Its two titles stand side by
