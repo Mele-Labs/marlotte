@@ -262,6 +262,16 @@ real('a result whose step changed is shown with no Accept while the change waits
   w.plan(); assert.equal(said(await w.see()), true)
 })
 
+real('above Accept, a step with other words than its result was made for says so once, and one done again or that will count again says that', async () => {
+  const SINCE = 'This step changed after the work was assigned.'
+  for (const change of [{ title: 'Count twice' }, { outcome: 'A list' }]) {
+    const w = await accepted(); w.plan(change); const v = await w.see()
+    for (const html of [screens.stepHTML(v, 's'), screens.resultsHTML(v)]) { assert.equal(words(html).split(SINCE).length, 2, words(html)); assert.ok(html.indexOf(SINCE) < html.indexOf('data-sitting-action="accept"')) }
+  }
+  const w = await accepted(); w.plan({ status: 'waiting' }); const v = await w.see(), as = more => words(screens.resultsHTML({ ...v, steps: [{ ...v.steps[0], assignment: { ...v.steps[0].assignment, ...more } }] }))
+  assert.equal(v.steps[0].assignment.redo, 'again'); assert.match(as({}), /This is to be done again\./); assert.match(as({ redo: 'plan', stays: true }), /Once you approve the plan, this result counts again\./)
+})
+
 for (const [name, change] of [
   ['the step failed', w => w.plan({ status: 'failed' })], ['the step is held', w => w.plan({ status: 'held' })], ['the step waits', w => w.plan({ status: 'waiting' })],
   ['a later check failed', w => w.record('verification', { assignment: w.work, run_by: 'reviewer', candidate: 'abc1234', command: 'npm test', exit_code: 1, independent: true }, { by: 'agent:reviewer', refs: LOG })],
