@@ -385,7 +385,7 @@ Nothing starts these by itself, and CI runs none of them. Whoever lands runs tho
 
 | Check | Run it |
 |---|---|
-| `scripts/check-reports-native` | At every landing, beside the presses. It takes the heavy turn only if `crates/` changed since its last build in that worktree |
+| `scripts/check-reports-native` | At every landing, beside the presses. It takes the heavy turn only if the Rust or its settings changed since its last build in that worktree |
 | `scripts/check-older-engine` | When `crates/` changed, with a worktree of `main`. Before a release also with one at schema 10 |
 | `scripts/check-pages-native` | When the Engine, the bridge or `desktop/pages-main.cjs` changed |
 | `scripts/check-opener-native` | When the addon, the enrollment or `desktop/crew-startup.cjs` changed, and before a release |

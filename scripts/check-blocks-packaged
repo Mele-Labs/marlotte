@@ -36,7 +36,7 @@ cd "$out"
 # Its enrollment is made once: not found before that, and refused after it, as is one with words added.
 enrollment="$out/desktop-enrollment"
 refused() { ! "$enrollment" "$@" >/dev/null 2>&1 || { echo "desktop-enrollment $* should have been refused" >&2; exit 1; }; }
-refused --verify
+refused --verify; refused --enroll elsewhere
 scripts/assemble-desktop lay "$base" "$enrollment"
 refused --check; refused --enroll; refused --enroll elsewhere
 "$enrollment" --verify >/dev/null
