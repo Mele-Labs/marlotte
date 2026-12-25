@@ -612,4 +612,14 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - First mate's reading: the yes above, with this correction, covers storing that. It doesn't settle what a crew member may reach when only a folder is chosen (K10 in [the source map](SOURCES.md#open-conflicts)), which still needs an amendment.
 - The app on `main` gives a Ship one folder on this Mac, and the crew's working copies and accepted work use it. Changing that is its own piece of work, not part of pull requests.
 
+**First use of the practice copy.** Owner, 25 December: "so far it feels really good. So minor UX stuff like alignment, empty states and duplicate information showing on home or when reviewing the plan for a voyage." And: "The default split state when planning the voyage feels odd now that I used it."
+
+- This reopens how First mate stands beside a Voyage while it is being planned. It doesn't reopen tabs, or First mate beside the work once a plan is under way. What replaces the default isn't settled.
+- First mate's reading: these go into the first update after the version being finished, which doesn't grow.
+
+**Plans cover more than the happy path.** Owner, 25 December: "When planning a voyage we must think of everything not just happy path." They pointed to a planning skill, deep plan, to learn from: "The purpose is to understand how we can better plan voyages in Marlotte, not rebuild what they have done."
+
+- What to learn, and a proposal: [Planning for more than the happy path](design/planning-depth/README.md).
+- One approval for each plan, and a quiz only when it matters, both stay.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
