@@ -124,10 +124,11 @@ test('plan lines against the Engine', { timeout: 300_000 }, async t => {
     assert.deepEqual([stopped.stopped, plan(v).body.steps[1].status, kept(v)], [['Send it'], 'waiting', [as('wont', NO)]])
   })
   await t.test('the steps voyage_read gives can be handed back, with one line or one title changed', () => handedBack({ fm, me, voyage, write }))
-  await t.test('a line goes with its step, and First mate is told', async () => {
+  await t.test('a line goes with its step or its list, and First mate is told', async () => {
     const v = await voyage(); await write(v, { wrong: [LATE], wont: [NO] })
     const said = await write(v, { steps: [STEPS[0]] })
     assert.deepEqual([said.lines_dropped.map(l => l.what), kept(v)], [[LATE.what], [as('wont', NO)]])
+    const other = await fm.use('voyage_plan', { voyage: v, wont: [{ ...NO, what: 'Texts' }] }); assert.deepEqual(other.lines_dropped, [{ list: 'wont', ...NO }])
   })
   await t.test('a plan as long as voyage_plan takes can still be put on hold with the longest reason', async () => {
     const v = await voyage()

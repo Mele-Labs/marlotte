@@ -26,11 +26,13 @@ const bare = (lines = []) => lines.map(l => JSON.stringify([l.list, l.what, l.th
 // Whether a step that was in the plan has other lines now.
 const moved = (was, now) => !!was && bare(was.lines).join() !== bare(now.lines).join()
 const strays = plan => all(plan).filter(l => !plan.body.steps.some(s => s.id === l.step))
-// What First mate is told of lines whose step is gone: from a plan as it stands, and when the next one leaves them behind.
+// What First mate is told of lines whose step is gone, from a plan as it stands, and of every line the next one is without.
+// One that says something else then, or names another step, is still there.
 const hidden = plan => strays(plan).length ? { lines_without_a_step: strays(plan), hidden: 'The owner isn’t shown these, as the plan no longer has their step.' } : {}
-function left(old, next, given = {}) {
-  const gone = old ? strays({ refs: old.refs, body: next.body }).filter(l => !given[l.list]) : []
-  return gone.length ? { lines_dropped: gone, dropped: 'The plan no longer has the steps these lines named, so they went too. Give one again with another step if it still holds.' } : {}
+function left(old, next) {
+  const now = all(next), take = hit => { const n = now.findIndex(hit); return n >= 0 && now.splice(n, 1) }, same = (a, b) => a.list === b.list && a.what === b.what
+  const gone = all(old).filter(l => !take(x => same(x, l) && x.step === l.step)).filter(l => !take(x => same(x, l)))
+  return gone.length ? { lines_dropped: gone, dropped: 'The plan no longer has these lines. A list you give is the whole list, for every step, and a line goes when its step does. If one still holds, give it again with the rest of its list.' } : {}
 }
 
 // A next plan's refs: `given` has a whole list where it is written anew, and a list left out stays. First mate, who is
@@ -61,7 +63,7 @@ const rows = (description, properties, required, more) => ({ type: 'array', desc
 const line = (what, then) => ({ step: STEP, what: text(what), then: text(then) })
 const input = {
   situations: rows('What can happen beside it working, and where each one ended. Leave it out for a small change.', { what: text('In a few words.'), ended: place, step: STEP }, ['what', 'ended']),
-  wrong: rows('“If something goes wrong”, under the steps. Leave it out to keep the lines there are, or give [] for none.', line('What happens.', 'What they keep, or can do next.'), ['step', 'what', 'then'], { maxItems: MOST }),
+  wrong: rows('“If something goes wrong”, under the steps. This is the whole list, for every step, and takes the place of the one there is. Leave it out to keep that, or give [] for none.', line('What happens.', 'What they keep, or can do next.'), ['step', 'what', 'then'], { maxItems: MOST }),
   wont: rows('“What this won’t do”, the same way.', line('What it won’t do.', 'Why, or what to do instead.'), ['step', 'what', 'then'], { maxItems: MOST }),
 }
 // A step of voyage_plan, which takes one as voyage_read gives it.

@@ -34,6 +34,11 @@ test('a list left out stays, one given takes its place, and a line whose step is
   const next = { refs: lines.carry(older.refs, [steps[0]]), body: older.body }
   assert.deepEqual([next.refs.length, lines.left(older, next).lines_dropped], [2, [{ list: 'wrong', ...LATE }]])
   assert.equal(lines.carry(older.refs, false).length, 3)
+  // A list that is given is the whole list. What it leaves out is named, and what it says anew or of another step isn't.
+  const slow = { ...LATE, what: 'It is slow' }, gone = given => (lines.left(p, plan(steps, given, p.refs)).lines_dropped ?? []).map(l => [l.list, l.step, l.what])
+  assert.deepEqual(gone({ wrong: [slow] }), [['wrong', 's2', LATE.what]]); assert.deepEqual(gone({ wrong: [slow, { ...LATE, then: 'Other.' }] }), [])
+  assert.deepEqual(gone({ wrong: [{ ...LATE, step: 's1' }] }), []); assert.deepEqual(gone({ own: { s2: { wrong: [slow] } } }), [['wrong', 's2', LATE.what]])
+  assert.deepEqual(lines.left(undefined, p), {}); assert.match(lines.input.wrong.description, /the whole list, for every step/)
 })
 
 test('what can’t be recorded is refused, with what to do', () => {

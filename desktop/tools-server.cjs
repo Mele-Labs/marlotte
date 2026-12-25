@@ -137,7 +137,7 @@ async function plan(v, steps, { page, reasons, given } = {}) {
     catch { asked_ = 'The plan is recorded, but the owner couldn’t be asked to approve it, so nothing new in it can start. Record it again with voyage_plan to ask them.' }
   } else if (steps.some(s => !ok(s))) asked_ = 'What the owner hasn’t approved can’t start. Tell First mate, who asks them.'
   const asked = old && v.of('decision').filter(d => !approval.asks(d) && d.body.status === 'requested' && d.refs?.some(r => r.id === old.id)).map(d => questionOf(d.body))
-  return { voyage: v.voyage, revision: (old?.body.revision ?? 0) + 1, steps, ...(asked_ ? { approval: asked_ } : {}), ...(v.me === 'first-mate' ? lines.left(old, next, given) : {}),
+  return { voyage: v.voyage, revision: (old?.body.revision ?? 0) + 1, steps, ...(asked_ ? { approval: asked_ } : {}), ...(v.me === 'first-mate' ? lines.left(old, next) : {}),
     ...(asked?.length ? { ask_again: asked, note: 'These open questions were about the plan this replaced, so their answers no longer apply. Ask again if they still matter.' } : {}) }
 }
 // The question alone, without why it matters.
