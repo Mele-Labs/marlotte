@@ -48,7 +48,7 @@ import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
 import { ownListHTML, UNNAMED, type OwnAbout, type OwnOpen, type OwnPort } from '../components/own-session'
-import { ownConversation, sentFrom } from './own-session'
+import { ownConversation, sentFrom, showWork } from './own-session'
 import type { CardHost } from './own-cards'
 import { attachBeside, besideBounds } from './beside'
 import { footRoom } from './foot-room'
@@ -5114,7 +5114,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
   const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
-  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), write, work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), write, showWork: () => showWork(talk(firstMate), side), work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

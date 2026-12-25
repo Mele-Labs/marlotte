@@ -36,7 +36,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
   let slow = 0, refused = false, broken = false, turns = false, chosen = here
-  const calls = []
+  const calls = [], run = {}
   await context.exposeFunction('__host', async (channel, r) => {
     if (channel !== 'operator-read') calls.push([channel, r])
     if (channel === 'operator-read') return { journal: { ...app.view(), read: at, omitted: 0, partial: false, ...(lost ? { lost: 'unreachable' } : {}), voyages: listed.map(v => { const { has, waiting, ...quiz } = v === chosen ? {} : host.brief(v.slug) ?? {}; return { status: 'open', started: false, ...v, ...(waiting === undefined ? {} : { waiting: 1, quiz }) } }) } }
@@ -52,8 +52,8 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     if (refused) { await (slow.then ? slow : new Promise(go => setTimeout(go, slow))); return false }
     try { host.act(r, r.voyage); await app.idle(); rev++; if (slow) await (slow.then ? slow : new Promise(go => setTimeout(go, slow))); return true } catch (error) { return error instanceof Moved ? 'changed' : false }
   })
-  await context.exposeFunction('__page', () => (lines.forEach(x => { if (broken) throw Error('broken'); x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
-    copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
+  await context.exposeFunction('__page', () => (lines.forEach(x => { if (broken) throw Error('broken'); x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, on: t.on, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
+    copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], ...run, order: lines.map(x => x.id),
     items: lines.map(i => { const card = host.card(i), given = host.given(i); return { ...i, rev, ...given, ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   await context.addInitScript(({ preload }) => {
     const on = {}, sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
@@ -66,11 +66,11 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
       ipcRenderer: { invoke: (channel, ...args) => window.__host(channel, ...args), send() {}, on: (name, fn) => { (on[name] ??= []).push(fn) }, removeListener() {} },
     }), { argv: ['--operator-view', '--journal-view', '--journal-only'] })
     const crew = { state: 'ready', login: 'shared', roles: [{ name: 'first-mate', title: 'First mate', since: '', status: 'idle', busy: false, running: true, holding: '', thread: [], own: true }] }
-    let own
+    const own = []
     window.offlineVoyage.crew = { read: async () => crew, act: async () => ({ ok: true }), hold: async () => false, release() {}, quit: async () => {}, cancelCheck: async () => {}, changed: () => () => {},
-      own: { page: () => window.__page(), files: async () => [], act: async (...r) => { (window.__acts ??= []).push(r); return { ok: true } }, changed: fn => { own = fn; return () => {} }, draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false } } }
+      own: { page: () => window.__page(), files: async () => [], act: async (...r) => { (window.__acts ??= []).push(r); return { ok: true } }, changed: fn => { own.push(fn); return () => {} }, draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false } } }
     window.__changed = () => on['voyage-changed']?.forEach(f => f())
-    window.__own = () => own?.()
+    window.__own = () => own.forEach(f => f())
   }, { preload: fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8') })
   page = await context.newPage()
   require('./patient.cjs')(page)
@@ -80,7 +80,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
   const add = x => { const i = { id: 'i' + ++n, at: new Date().toISOString(), ...x }; lines.push(i); rev++; return i }
-  return { kept: () => kept, slow: ms => { slow = ms }, refuse: on => { refused = on }, hold: () => { let go; slow = new Promise(done => { go = () => { slow = 0; done() } }); return go }, turns: () => { turns = true }, breaks: on => { broken = on }, page, app, j, t, errors, calls, lines, add, here, there,
+  return { run, kept: () => kept, slow: ms => { slow = ms }, refuse: on => { refused = on }, hold: () => { let go; slow = new Promise(done => { go = () => { slow = 0; done() } }); return go }, turns: () => { turns = true }, breaks: on => { broken = on }, page, app, j, t, errors, calls, lines, add, here, there,
     did: (name, input, output, more) => add({ kind: 'tool', use: 'u' + (n + 1), name: name.startsWith('=') ? name.slice(1) : 'mcp__marlotte__' + name, input, output: typeof output === 'string' ? output : JSON.stringify(output), ...more }),
     show: async () => { await app.idle(); rev++; told(); await page.waitForTimeout(250) },
     away: async on => { lost = on; j.mode(on ? 'down' : ''); rev++; told(); await page.waitForTimeout(250) },
@@ -106,12 +106,22 @@ async function finishes(s, name, file) {
 const tab = (page, name) => page.locator(`[data-voyage-views] [data-view=${name}] >> visible=true`).click()
 const text = l => l.evaluate(x => x.innerText.replace(/\s+/g, ' ').trim())
 const title = (page, words) => page.waitForFunction(w => [...document.querySelectorAll('[data-own-quiz] [id$=quiz-title]')].at(-1)?.textContent === w, words)
+// Opens each that is closed. Opened, one can bring more, so they are looked for again each time.
+const unfold = async all => {
+  for (let n; (n = await all.evaluateAll(l => l.findIndex(x => !x.parentElement.open))) >= 0;) await all.nth(n).click()
+}
 const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[data-own-thread] *')].filter(x => !x.closest('svg, [data-life], .sr-only') && x.checkVisibility()).every(x => x.getBoundingClientRect().right <= innerWidth + 1))
 // Marlotte's own fields and JSON never reach the conversation.
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
+async function fades(s, name, file) {
+  // Under First mate's name, lines fade and aren't cut.
+  await s.page.evaluate(() => { let x = document.querySelector('[data-own-thread]'); while (x && !(x.scrollHeight > x.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(x).overflowY))) x = x.parentElement; (x ?? document.scrollingElement).scrollTop = 220 })
+  check(`${name}: lines fade under First mate’s name`, await s.page.locator('[data-own-head] >> visible=true').first().evaluate(x => { const a = getComputedStyle(x, '::after'); return /gradient/.test(a.backgroundImage) && parseFloat(a.height) >= 12 }))
+  await s.shot(file + '-7-scrolled')
+}
 
-;pieces(6, 1012, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 1213, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
@@ -206,12 +216,12 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         await s.shot(file + '-6-approved')
         // Each thing has one card.
         s.did('voyage_brief', { voyage: NEW, brief: 'More.' }, { voyage: NEW, title: COOL }); await s.show()
+        // Folded with the rest of the work, it is in there.
+        for (const b of await thread.locator('[data-work-count][aria-expanded=false]').all()) await b.click()
+        await unfold(thread.locator('[data-did-group] > details > summary'))
         check(`${name}: a Voyage changed later has its card there, and a line where it started`, await card.count() === 1 && /Started the Voyage Build something really cool/.test(await text(thread)), await text(thread))
         await finishes(s, name, file)
-        // Under First mate's name, lines fade and aren't cut.
-        await page.evaluate(() => { let x = document.querySelector('[data-own-thread]'); while (x && !(x.scrollHeight > x.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(x).overflowY))) x = x.parentElement; (x ?? document.scrollingElement).scrollTop = 220 })
-        check(`${name}: lines fade under First mate’s name`, await page.locator('[data-own-head] >> visible=true').first().evaluate(x => { const a = getComputedStyle(x, '::after'); return /gradient/.test(a.backgroundImage) && parseFloat(a.height) >= 12 }))
-        await s.shot(file + '-7-scrolled')
+        await fades(s, name, file)
         await into(card)
         await card.locator('button').click(); await page.waitForTimeout(200)
         check(`${name}: one press opens the Voyage`, s.calls.some(([c, x]) => c === 'journal-choose' && x === NEW), s.calls.map(c => c[0]))
@@ -276,25 +286,25 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
 
     // A Voyage with no plan says what is happening about one, from what First mate is really doing.
     for (const width of [1440, 390]) await part(`no plan ${width}`, async () => {
-      const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-now]')
+      const s = await start(browser, { width }), { page } = s, plan = page.locator('.journey [data-now]')
       try {
         await s.show()
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click()
-        await page.waitForSelector('[data-now]')
+        await page.waitForSelector('.journey [data-now]')
         check(`no plan ${width}: it offers to plan with First mate`, /There’s no plan yet\. Plan it with First mate/.test(await text(plan)) && await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
         await s.shot(`no-plan-${width}-1-none`)
         const said = s.add({ kind: 'you', text: 'Please propose a plan for this Voyage.', about: { kind: 'Voyage', id: HERE, name: 'Remind students before class' } })
-        s.t.working = true; s.app.host.look?.(); await s.show()
-        check(`no plan ${width}: at work on it, it says so and offers nothing twice`, /First mate is working on this Voyage now/.test(await text(plan)) && !await plan.locator('button').count(), await text(plan))
+        s.t.working = true; s.t.on = [said.id]; s.app.host.look?.(); await s.show()
+        check(`no plan ${width}: at work on it, it says so and offers nothing twice`, /First mate/.test(await text(plan)) && await plan.locator('[data-work=on]').count() === 1 && !await plan.locator('[data-ask-plan]:visible').count(), await text(plan))
         const call = s.did('voyage_plan', { voyage: HERE, steps }, '', { running: true }); await s.show()
-        check(`no plan ${width}: writing it, it says that`, /First mate is writing the plan now\./.test(await text(plan)), await text(plan))
+        check(`no plan ${width}: writing it, it says that`, /The plan is being written/.test(await text(plan)), await text(plan))
         await s.shot(`no-plan-${width}-2-writing`)
         await s.away(true)
         check(`no plan ${width}: with the Engine away it claims nothing is going on`, !/now\./.test(await text(plan)), await text(plan))
         await s.away(false)
         // It stopped without one.
-        call.running = false; call.error = true; s.t.working = false; await s.show()
-        check(`no plan ${width}: stopped with none, it is offered again`, await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
+        call.running = false; call.error = true; s.t.working = false; s.t.on = undefined; await s.show()
+        check(`no plan ${width}: stopped with none, it is offered again`, await plan.locator('button:visible', { hasText: 'Plan it with First mate' }).count() === 1, await text(plan))
         s.j.plan(HERE, steps); await s.show()
         check(`no plan ${width}: the plan opens in its own tab`, await page.locator('[data-voyage-views] [data-view=plan][aria-current=page]').count() === 1 && await page.locator('[data-approve-yes]').first().isVisible())
         await tab(page, 'overview')
@@ -785,7 +795,8 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         s.did('voyage_plan', { voyage: HERE, steps }, 'This Voyage isn’t open. Nothing was recorded.', { error: true })
         s.did('=mcp__tracker__create_issue', { team_name: 'Studio', labels: ['one', 'two'], draft: false }, { issue: { id: 'S-1', web_url: 'https://example.com/1' }, ok: true })
         await s.show()
-        for (const x of await thread.locator('summary').all()) await x.click()
+        for (const b of await thread.locator('[data-work-count][aria-expanded=false]').all()) await b.click()
+        for (const what of ['[data-did-group] > details > summary', '[data-work-list] summary']) await unfold(thread.locator(what))
         const said = await text(thread)
         check('a failure says why in a sentence', /This Voyage isn’t open/.test(said) && !/Draw three versions/.test(said), said)
         check('another tool’s own words are set as a list, never JSON', /Team name Studio Labels one two Draft No/.test(said) && /Web url https:\/\/example\.com\/1 Ok Yes/.test(said) && !/[{}]/.test(said), said)
@@ -793,6 +804,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check('true states: no errors', !s.errors.length, s.errors)
       } finally { await s.close() }
     })
+    await require('./cards-long-press.cjs').long({ part, start, check, text, fits, HERE }, browser)
   } finally { await browser.close() }
   return results
 })

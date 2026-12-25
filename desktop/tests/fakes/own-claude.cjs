@@ -4,7 +4,7 @@
 // shapes the real program (2.1.351) was seen to send; tests/own-session.cjs runs the same assertions
 // against that program with OWN_REAL=1. Its tools really change the folder it works in.
 const fs = require('node:fs'), { join, dirname, resolve } = require('node:path')
-const { randomUUID } = require('node:crypto'), { execFileSync } = require('node:child_process')
+const { randomUUID } = require('node:crypto'), { execFileSync } = require('node:child_process'), parts = require('./own-parts.cjs')
 const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
 const say = row => process.stdout.write(JSON.stringify(row) + '\n')
 const sleep = ms => new Promise(go => setTimeout(go, ms))
@@ -29,13 +29,13 @@ const heard = arg('--resume') ? JSON.parse(fs.readFileSync(memory(session), 'utf
 const rules = new Set(), asked = new Map()
 // A goal, typed in his own words or sent from the page a Voyage is started on (`starting` in own-session.cjs).
 const NEW = /^(?:New Voyage(?: in [^:\n]*)?: |\[From Marlotte: the owner is starting a new Voyage here[^\n]*\]\n\n)(.+)$/m
-let stopped = false, helper = null
+let stopped = false, helper = null, agent = 'h1'
 const signedOut = fs.existsSync(join(process.env.HOME, 'signed-out'))
 const row = x => ({ ...x, session_id: session, uuid: randomUUID() })
 // Its record of the session, in the rows the real one keeps (tests/own-session.cjs, OWN_REAL=1).
 const kept = join(process.env.HOME, '.claude/projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'))
 function keep(x, helper) {
-  const file = helper ? join(kept, session, 'subagents/agent-h1.jsonl') : join(kept, session + '.jsonl')
+  const file = helper ? join(kept, session, `subagents/agent-${agent}.jsonl`) : join(kept, session + '.jsonl')
   fs.mkdirSync(dirname(file), { recursive: true })
   fs.appendFileSync(file, JSON.stringify({ uuid: randomUUID(), timestamp: new Date().toISOString(), isSidechain: !!helper, ...x }) + '\n')
 }
@@ -442,8 +442,8 @@ async function turn(content) {
   }
   else if (/^crash/.test(t)) { process.stderr.write('Something broke inside.\n'); process.exit(3) }
   else if (/(^|now says:\]\n)what have I said/.test(t)) await words(heard.map(x => '- ' + x).join('\n'))
-  else await words(Object.entries(SHOWS).find(([say]) => t.startsWith(say))?.[1] ?? `You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)
-  if (stopped) keep({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
+  else await words(await parts(t, { tool, words, stopped: () => stopped, as: (id, name) => { helper = id; agent = name } }) ?? Object.entries(SHOWS).find(([say]) => t.startsWith(say))?.[1] ?? `You said **${t}**${pictures ? ` with ${pictures} picture` : ''}`)
+  keep(stopped ? { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } } : { type: 'system', subtype: 'turn_duration', durationMs: 1000 })
   say(row(stopped ? { type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} } : { type: 'result', subtype: 'success', is_error: false, result: '', usage: {} }))
 }
 const queue = []

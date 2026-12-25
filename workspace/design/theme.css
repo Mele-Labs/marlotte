@@ -4368,7 +4368,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own] :is(summary, [data-own-line]) { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; color: var(--ink-2); }
 .development [data-own] summary { width: fit-content; max-width: 100%; min-height: var(--desk-target); list-style: none; cursor: pointer; border-radius: var(--r-sm); }
 /* Steps stand together, a press apart. Below 768 pt each is a finger's height. */
-@media (min-width: 48em) { .development [data-own-item=tool] :is(p[data-own-line], details > summary) { min-height: var(--talk-space-24); padding-block: var(--talk-space-2); } }
+@media (min-width: 48em) { .development :is([data-own-item=tool], [data-own-item=work]) :is(p[data-own-line], details > summary) { min-height: var(--talk-space-24); padding-block: var(--talk-space-2); } }
 .development [data-own] summary::-webkit-details-marker { display: none; }
 .development [data-own] summary:hover { color: var(--ink); }
 .development [data-own] :is(summary, [data-own-line]) svg { flex: none; }
@@ -4582,8 +4582,6 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development :is([data-work-at], [data-own-work]) > [data-work] p { margin: var(--talk-space-4) 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .development :is([data-work-at], [data-own-work]) > [data-work] p:empty { display: none; }
 .development :is([data-work-at], [data-own-work]) > [data-work] :is(ul, ol) { display: grid; gap: var(--talk-space-4); margin: var(--talk-space-10) 0 0; padding: 0; list-style-position: inside; }
-.development [data-work-did] { list-style: none; color: var(--ink-2); }
-.development [data-work-did] li { display: flex; align-items: center; gap: var(--talk-space-8); overflow-wrap: anywhere; }
 .development :is([data-work-at], [data-own-work]) > [data-work=over] { grid-template-columns: auto minmax(0, 1fr) auto; border-color: var(--attention); background: var(--elevated); }
 .development :is([data-work-at], [data-own-work]) > [data-work=over] > [data-work-face] { grid-row: 1; }
 .development :is([data-work-at], [data-own-work]) > [data-work=over] > div { grid-column: 2; align-self: center; }

@@ -7,7 +7,7 @@
 .development [data-kind=conversation] [data-board-body][style*=max-height] [data-own-scroll] { flex: 0 1 auto; }
 .development [data-kind=conversation] [data-own-thread]:empty { padding-bottom: 0; }
 /* The board keeps his place while it grows, by what he is on. The browser would go by what is highest in the window. */
-.development main:has([data-kind=conversation] [data-own]) { overflow-anchor: none; }
+.development main[data-keeps-place] { overflow-anchor: none; }
 /* While it asks something it is as tall as that needs. */
 .development [data-kind=conversation] [data-own-scroll] > [data-own-head]::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--own-gap, 0); background: inherit; }
 .development [data-kind=conversation] [data-board-body][style*=asks-for] { max-height: var(--asks-for) !important; }
