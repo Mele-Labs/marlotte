@@ -48,7 +48,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   function told(n: number) {
     replies.hidden = !n
     const word = n === 1 ? ' reply' : ' replies'
-    replies.replaceChildren(String(n), node('span', word))
+    replies.innerHTML = `${icon('note')}${n}<span>${word}</span>`
     replies.setAttribute('aria-label', n + word)
   }
   if (notes) {

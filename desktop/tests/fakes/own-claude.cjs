@@ -210,8 +210,7 @@ async function turn(content) {
   const joined = /^join me, then sign out$/.test(t)
   if (joined) {
     await tool('Bash', { command: 'echo begun', description: 'Begin' }, { free: () => true, run: () => ['begun', { stdout: 'begun' }] })
-    while (!queue.length) await sleep(5)
-    take(queue.shift())
+    while (!queue.length) await sleep(5); take(queue.shift())
   }
   // Asks, and never hears the answer.
   if (/^freeze as it asks/.test(t) && !again) {
@@ -368,9 +367,10 @@ async function turn(content) {
     await use('quiz_ask', { voyage, questions: JSON.parse(fs.readFileSync(join(process.env.HOME, 'quiz.json'), 'utf8')) })
     await words(`I started [Remind students before class](marlotte:voyage/${voyage}). Three things would change the plan.`)
   } else if (/My answers for|I approve the plan|I’d like changes to the plan|^start step/.test(t) && fs.existsSync(join(process.env.HOME, 'plan.json'))) {
-    // The plan is the test's own too: `first`, then `next` once changes are asked for.
+    // The plan is the test's own too: `first`, then `next` once changes are asked for. It waits while the test keeps `plan.hold`.
     const use = async (name, input) => { const out = await tool('mcp__marlotte__' + name, input, { free: () => true, run: async () => [await marlotte(name, input)] }); return out && JSON.parse(out) }
     const plans = JSON.parse(fs.readFileSync(join(process.env.HOME, 'plan.json'), 'utf8')), voyage = /Voyage "/.test(t) ? voyageIn(t) : 'remind-students-before-class'
+    while (fs.existsSync(join(process.env.HOME, 'plan.hold'))) await sleep(20)
     if (/My answers for/.test(t)) {
       const { page } = await use('page_make', { title: 'Why this plan', paragraphs: ['Reminders go to the lock screen because it is free.'], place: { kind: 'voyage', id: voyage } })
       await use('voyage_plan', { voyage, steps: plans.first, page })

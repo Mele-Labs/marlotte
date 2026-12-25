@@ -1387,7 +1387,7 @@ function voyagePage(v: Ready, view: Tab | 'step' | 'sitting', body: string, attr
   return `<section class="journey" data-journal="ready"${view === 'overview' ? '' : ` data-view="${view}"`}${attributes} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
     <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' ? '' : ` title="${e(v.voyage.title)}"`}>${e(v.voyage.title)}</h1>
-      ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting aria-haspopup="menu">${diamond}<span>${needing(v, n)}</span>${icon('chevd')}</button>` : ''}</div>
+      ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting${stale() ? '="then"' : ''} aria-haspopup="menu">${diamond}<span>${needing(v, n)}</span>${icon('chevd')}</button>` : ''}</div>
     ${lostLine(v)}
     ${body}
   </section>`

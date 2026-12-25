@@ -38,7 +38,7 @@ const left = (z: Listed, going?: Going, but?: string): QuizPlace => { const at =
 // this one wasn't saved.
 const says = (z: Asked | undefined, i: number, place: QuizPlace, going?: Going): Pick<QuizPlace, 'problem' | 'more'> & { said: string } => {
   const entry = z?.questions[i]?.entry, failed = failure(z, i), stands = failed?.change ? stillStands(z!, i) : undefined
-  if (going && !going.saved && (going.still || going.slow)) return { said: `${going.still ? 'Still saving' : 'Saving'} your ${going.entry === entry ? '' : 'last '}answer${going.still ? '.' : '…'}` }
+  if (going && (going.still || going.slow)) return { said: `${going.still ? 'Still saving' : 'Saving'} your ${going.entry === entry ? '' : 'last '}answer${going.still ? '.' : '…'}` }
   if (place.said) return { said: place.said, problem: place.problem }
   if (!failed) return { said: '' }
   return { said: failed.why === 'too-long' ? 'Not saved. It’s too long, so shorten it.' : failed.why === 'changed' ? CHANGED : stands ? 'Your change wasn’t saved. ' + stands.said : 'Not saved. Your answer is still here. Try again.', problem: true, ...(failed.why === 'not-saved' && stands ? { more: stands.more } : {}) }
@@ -176,9 +176,9 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       // Drawn the same as before, it still has the line that was put there meanwhile.
       return say(place.said, place.problem)
     }
-    // Where they went meanwhile, they stay.
-    if (on || place !== was || !fresh || !pane.querySelector('[data-quiz]')) return say(place.said, place.problem)
-    if (late) return say('Saved.')
+    // Where they went meanwhile, they stay. Drawn again, Next takes a press.
+    const stay = on || place !== was || !fresh || !pane.querySelector('[data-quiz]')
+    if (stay || late) { host.draw(); return stay ? say(place.said, place.problem) : say('Saved.') }
     // So do they where they wrote on: it is a change to this answer now, and not sent.
     if (action === 'answer' && field() && (wroteOn(field()!.dataset.draft!, field()!.value, words) || boxes().find(b => b.checked)?.value !== pick)) {
       place = { at: was.at, from: was.from ?? -1, said: SINCE }
@@ -360,7 +360,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       // Kept on the question on show, so an answer arriving doesn't move the page by itself.
       if (z && place.at === undefined && firstLeft(z, going) >= 0) place = { ...place, ...left(z, going) }
       const here = z?.questions[place.at!]?.entry
-      return { ...place, ...line(z, place.at!), saving: going?.entry, unsaved: z?.questions.flatMap((x, at) => {
+      return { ...place, ...line(z, place.at!), saving: going?.entry, busy: saving, unsaved: z?.questions.flatMap((x, at) => {
         const not = x.entry === here ? undefined : failure(z, at)
         return not ? [{ at, ...not }] : []
       }) }

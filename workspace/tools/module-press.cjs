@@ -479,6 +479,15 @@ async function run(browser,width,theme){
 }
 // The Plan put on the overview, where notes are left on it.
 const planned=async what=>what==='list' ? {state:'ok',layouts:[{number:1,layout:{v:1,blocks:[{id:'plan',kind:'plan',shows:{},column:0,order:0,width:12,height:0}]}}]} : {state:'unavailable'}
+// On a phone a Voyage's title bar has no room for Leave notes. The other ways to it.
+async function leaving(page,item){
+  await page.locator('[data-beside-switch]:visible').waitFor(); assert.equal(await page.locator('header [data-note-start]:visible').count(),0)
+  const bar=page.locator('[data-note-bar]'), over=async()=>{ await bar.waitFor(); await page.keyboard.press('Escape'); await bar.waitFor({state:'detached'}) }
+  await page.evaluate(()=>window.__press.menu('search')); await page.locator('#palette-field').fill('Leave notes'); const row=page.locator('#palette-list [role=option]').first(); assert.match(await row.innerText(),/^Leave notes/); await row.click(); await over()
+  await page.locator('main h1:visible').first().click({button:'right'}); await item(/^Leave several notes/).click(); await over()
+  await page.evaluate(()=>window.__press.menu('do:note')); await over()
+}
+
 // What a menu does where something covers the window: Search closes first, and so does the sidebar at 390.
 async function menus(browser,width,theme){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-menus-'))), crew=reportsEngine(), engine=pagesEngine()
@@ -526,7 +535,7 @@ async function menus(browser,width,theme){
       await find('Chart the harbor'); await item(/^Report an issue/).click(); await page.locator('dialog[data-panel]').waitFor()
       assert.equal(await searching(),1)
     })
-    if (width<768) {
+    if (width<768) { await part('In a Voyage Leave notes is off the title bar, and search, a right click and its keys still start it',async()=>{ await voyage(); await leaving(page,item) })
       for (const [name,row,where] of [['Open','[data-slug=later]','main'],['Discuss with First mate','[data-slug=later]','message'],['Open','[data-rail-page]','main'],['Discuss with First mate','[data-rail-page][data-page]','message'],['Rename','[data-rail-page]','main']])
         await part(`From the sidebar, ${name} on ${row} closes the sidebar first`,async()=>{
           await page.locator('[data-rail-toggle]').click(); await page.locator('nav '+row).first().click({button:'right'}); await item(name).click(); await settle()

@@ -121,7 +121,7 @@ async function fades(s, name, file) {
   await s.shot(file + '-7-scrolled')
 }
 
-;pieces(6, 1213, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 1249, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.

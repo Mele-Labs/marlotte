@@ -381,7 +381,7 @@ test('what he says while others go in counts, up to the moment each does', async
     w.accept('s1'); const later = w.accept('s2'); await w.until(() => fs.existsSync(at))
     if (how === 'reworded') w.plan([{ ...ONE, status: 'done' }, { ...TWO, outcome: 'It snoozes twice.' }]); else if (how === 'left out') w.outs.add(later.key)
     fs.writeFileSync(at + '-said', '')
-    await w.until(() => put('b.txt')); await w.rest(4000)
-    assert.equal(put('c.txt'), how === 'nothing', how)
+    await w.until(() => put(how === 'nothing' ? 'c.txt' : 'b.txt'))
+    if (how !== 'nothing') { await w.rest(4000); assert.equal(put('c.txt'), false, how) }
   }
 })

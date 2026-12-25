@@ -68,17 +68,20 @@ async function open() {
 async function narrow(me, panel) {
   // At a phone's width every button in the header stays on it, with the one for replies to notes there too.
   await me.run('size', [390, 800])
-  await me.evaluate(`{ const b = document.querySelector('header [data-note-replies]'); b.hidden = false; b.textContent = '2 replies' }`)
-  const fits = async (where, more = []) => {
+  await me.evaluate(`{ const b = document.querySelector('header [data-note-replies]'); b.hidden = false; const word = document.createElement('span'); word.textContent = ' replies'; b.innerHTML = document.querySelector('header [data-note-start]').innerHTML; b.append('2', word); b.ariaLabel = '2 replies' }`)
+  const fits = async (where, own = ['noteStart', 'deckStart']) => {
     await wait(200); await me.shot('7-header-' + where); await wait(300); await me.shot('7-header-' + where)
     const all = await me.evaluate(`[...document.querySelectorAll('header > button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
       return { name: b.className || Object.keys(b.dataset)[0], on: !!at && b.contains(at) && r.left >= 0 && r.right <= innerWidth, left: Math.round(r.left), right: Math.round(r.right) } })`)
-    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', 'noteStart', 'deckStart', ...more, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
+    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', ...own, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
   }
   await fits('conversation')
   await me.evaluate(`document.querySelector('[data-notices]').click()`); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
   await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, narrow')
-  await fits('voyage', ['besideToggle'])
+  // The two sides of it stand there now, in the place of Leave notes and Below Deck (theme.css).
+  await fits('voyage', [])
+  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('header [data-beside-switch] button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect()
+    return [b.dataset.side, r.left >= 0 && r.right <= innerWidth && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))] })`), [['page', true], ['talk', true]], 'the sides of a Voyage')
   // Its overview has the list too, whole at this width.
   await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
   await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the overview, narrow')
@@ -275,7 +278,10 @@ test('notices', { timeout: 300_000 }, async t => {
   assert.doesNotMatch(await me.text('[data-home-needs]'), /limit/)
   await me.shot('9-limit')
   await me.until(`document.querySelector('${panel}').innerText.includes('First mate can go on. Ask again.')`, 'the limit to end')
-  await me.until(number(2), 'it to count now')
+  // With it over, so does the Voyage First mate was at work on and left with no plan.
+  await me.until(number(3), 'both to count now')
+  const homes = all => me.until(`JSON.stringify([...document.querySelectorAll('[data-home-needs] li p[id^=home-need-]')].map(p => p.textContent).sort()) === ${JSON.stringify(JSON.stringify(all))}`, 'on Home: ' + all)
+  await homes(['First mate can go on. Ask again.', 'First mate finished without a plan', 'Which port should the tables start from?'])
   assert.match(await me.text('[data-home-mate]'), /Can go on/)
   // Its row in the sidebar has the lantern that says so, as Home does.
   assert.equal(await me.evaluate(`[...document.querySelectorAll('[data-crew-rail=first-mate] [data-lamp=wait] > *')].some(x => x.getClientRects().length)`), true)
@@ -285,8 +291,9 @@ test('notices', { timeout: 300_000 }, async t => {
   record('agent:first-mate', 'harbor-map', 'plan', { revision: 1, steps: [{ id: 's1', title: 'Sound the harbor', status: 'done' }] })
   const work = JSON.parse(record('agent:first-mate', 'harbor-map', 'assignment', { step: 's1', holder: { role: 'engineer' } })).result
   record('agent:engineer', 'harbor-map', 'handback', { assignment: work.id, outcome: 'Every depth is on it.' })
-  await me.until(number(3), 'the result to count')
   await me.until(`document.querySelector('[data-home-needs]').innerText.includes('Review step 1, Sound the harbor')`, 'the result, on Home')
+  // It stands where the missing plan did.
+  await homes(['First mate can go on. Ask again.', 'Review step 1, Sound the harbor', 'Which port should the tables start from?']); await me.until(number(3), 'the result to count')
   await me.shot('9-result'); await wait(300); await me.shot('9-result')
   for (const name of ['Harbor map', 'Tide tables', 'Harbor map']) {
     const row = `[...document.querySelectorAll('nav [role=treeitem]')].findLast(b => b.innerText.includes('${name}'))`
