@@ -38,7 +38,8 @@ export function onNow(steps: Array<Pick<PlanStep, 'title' | 'hand'>>): string {
 export const planWaits = (a?: Approval) => planAsks(a) || !!a?.unsent
 
 const work = (s: PlanStep) => JSON.stringify([s.title, s.outcome ?? '', s.role ?? '', [...s.needs ?? []].sort()])
-const lined = (s: PlanStep) => JSON.stringify((s.lines ?? []).map(l => [l.list, l.what, l.then]))
+// Their order within a step says nothing.
+const lined = (s: PlanStep) => (s.lines ?? []).map(l => JSON.stringify([l.list, l.what, l.then])).sort().join()
 export const samePlan = (a: PlanStep[], b: PlanStep[]) => a.length === b.length && a.every((s, i) => s.id === b[i].id && work(s) === work(b[i]) && lined(s) === lined(b[i]))
 // What a step waits for that isn't done, by number.
 export function needsHTML(s: PlanStep & { status?: string }, all: readonly (PlanStep & { status?: string })[]): string {

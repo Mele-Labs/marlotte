@@ -12,6 +12,7 @@ const home = join(base, 'lines'), host = join(base, 'lines-host'), env = { HOME:
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const lines = require('../plan-lines.cjs')
 const LATE = { step: 's2', what: 'It fails halfway', then: 'Those already sent stay sent.' }, NO = { step: 's1', what: 'Send “it” by post / fax', then: 'Email only for now: 100 % é 日本.' }
+const SLOW = { ...LATE, what: 'It is slow' }
 const STEPS = [{ id: 's1', title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }, { id: 's2', title: 'Send it', outcome: 'It arrives.', role: 'first-mate', needs: ['s1'] }]
 const run = (...args) => JSON.parse(execFileSync(cli, ['--json', ...args], { env, encoding: 'utf8', maxBuffer: 16e6 })).result
 const journal = voyage => run('call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage, limit: 500 })).entries
@@ -55,6 +56,9 @@ async function handedBack({ fm, me, voyage, write }) {
   await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' }); await fm.use('voyage_step', { voyage: v, step: 's2', state: 'held', why: 'It waits for a key.' })
   const refs = plan(v).refs, same = await fm.use('voyage_plan', { voyage: v, steps: await back() })
   assert.deepEqual([same.approval, same.stopped, plan(v).refs, plan(v).body.steps.map(s => s.status)], [undefined, undefined, refs, ['running', 'held']])
+  const turned = await fm.use('voyage_plan', { voyage: v, wrong: [SLOW, LATE] }); assert.match(turned.approval, /asked to approve/); await me.approve(v)
+  assert.equal((await fm.use('voyage_plan', { voyage: v, wrong: [LATE, SLOW] })).approval, undefined, 'another order asks nothing')
+  await fm.use('voyage_plan', { voyage: v, wrong: [LATE] }); await me.approve(v)
   const [one, two] = await back(), said = await fm.use('voyage_plan', { voyage: v, steps: [one, { ...two, wrong: [{ what: LATE.what, then: 'Nothing is kept.' }] }] })
   assert.match(said.approval, /asked to approve/); assert.deepEqual(kept(v), [as('wont', NO), as('wrong', { ...LATE, then: 'Nothing is kept.' })])
   const count = journal(v).length

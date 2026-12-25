@@ -21,8 +21,10 @@ const of = (plan, id) => { const mine = all(plan).filter(l => l.step === id).map
 const on = (plan, step) => { const { lines: _, ...s } = step, lines = of(plan, s.id); return lines ? { ...s, lines } : s }
 const stepsOf = plan => plan.body.steps.map(s => on(plan, s))
 const byId = plan => new Map(plan ? stepsOf(plan).map(s => [s.id, s]) : [])
+// The lines of one step as they are compared: their order there says nothing, and none is the same as no list.
+const bare = (lines = []) => lines.map(l => JSON.stringify([l.list, l.what, l.then])).sort()
 // Whether a step that was in the plan has other lines now.
-const moved = (was, now) => !!was && JSON.stringify(was.lines) !== JSON.stringify(now.lines)
+const moved = (was, now) => !!was && bare(was.lines).join() !== bare(now.lines).join()
 const strays = plan => all(plan).filter(l => !plan.body.steps.some(s => s.id === l.step))
 // What First mate is told of lines whose step is gone: from a plan as it stands, and when the next one leaves them behind.
 const hidden = plan => strays(plan).length ? { lines_without_a_step: strays(plan), hidden: 'The owner isn’t shown these, as the plan no longer has their step.' } : {}
@@ -42,7 +44,7 @@ const ownOf = ({ own = {} }, list) => Object.values(own).flatMap(o => o[list] ??
 // The lines given with a plan: its lists, and those written with its steps, as voyage_read gives them and First mate copies
 // them back. `made` are the same steps with their ids. What says what the plan already does is left as it is there.
 function given(plan, made, steps = [], { wrong, wont }) {
-  const lists = { wrong, wont }, own = {}, plain = list => JSON.stringify(list.map(l => [flat(l.what), flat(l.then)]))
+  const lists = { wrong, wont }, own = {}, plain = list => bare(list.map(l => ({ what: flat(l.what), then: flat(l.then) }))).join()
   let clash
   steps.forEach((s, i) => Object.keys(LISTS).forEach(list => {
     if (!s[list]) return
@@ -100,12 +102,12 @@ function crowded(voyage, plan, old) {
 
 // The first of these questions that a plan waiting for approval doesn't show, in the same words. `asked` are the quiz's.
 function unseen(questions, plan, asked) {
-  const bare = s => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-  const shown = [...asked, ...stepsOf(plan).flatMap(s => [s.title, s.outcome, ...(s.lines ?? []).flatMap(l => [l.what, l.then])])].map(s => ` ${bare(s)} `)
-  return questions.find(q => !shown.some(s => s.includes(` ${bare(q)} `)))
+  const words = s => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const shown = [...asked, ...stepsOf(plan).flatMap(s => [s.title, s.outcome, ...(s.lines ?? []).flatMap(l => [l.what, l.then])])].map(s => ` ${words(s)} `)
+  return questions.find(q => !shown.some(s => s.includes(` ${words(q)} `)))
 }
 // For the crew: the lines of a step under the names of their lists.
 const told = ({ lines = [], ...step }) => ({ ...step, ...Object.fromEntries(Object.keys(LISTS).flatMap(list => { const mine = lines.filter(l => l.list === list).map(({ what, then }) => ({ what, then })); return mine.length ? [[list, mine]] : [] })) })
 const said = lines => lines.map(({ list, what, then }) => `${LISTS[list]}: ${what.replace(/[.]$/, '')}. ${then}`)
 
-module.exports = { all, byId, carry, copied, crowded, given, hidden, input, left, moved, on, read, refuses, said, stale, stepsOf, told, unseen }
+module.exports = { all, bare, byId, carry, copied, crowded, given, hidden, input, left, moved, on, read, refuses, said, stale, stepsOf, told, unseen }

@@ -5,14 +5,14 @@
 //
 // First mate asks with one decision that names the plan's entry. The owner's press names the plan they had in front of
 // them too, so an answer is always about exactly that revision, whoever wrote it and whether or not it was asked about.
-const decision = require('./decision-text.cjs'), { on, stepsOf } = require('./plan-lines.cjs')
+const decision = require('./decision-text.cjs'), { bare, on, stepsOf } = require('./plan-lines.cjs')
 
 const OWNER = 'person:owner'
 const APPROVE = 'Approve', CHANGES = 'Ask for changes'
 const QUESTION = { question: 'Approve this plan?', choices: [{ choice: APPROVE }, { choice: CHANGES }] }
 const mate = caller => /^agent:first-mate(@|$)/.test(caller)
 // What the plan is, however its steps stand. The Engine gives a step's fields back in its own order.
-const work = plan => stepsOf(plan).map(s => JSON.stringify([s.id, s.title, s.outcome ?? '', s.role ?? '', s.needs ?? [], s.lines ?? []])).join('\n')
+const work = plan => stepsOf(plan).map(s => JSON.stringify([s.id, s.title, s.outcome ?? '', s.role ?? '', s.needs ?? [], bare(s.lines)])).join('\n')
 
 // The steps that some plan recorded after this one was without, by id. One of them that is there again was dropped and
 // came back. Saving a plan again, moving its steps or changing their words drops nothing.
@@ -50,7 +50,7 @@ function approvalOf(all, pressed) {
 }
 
 // With their lines where they were read with them, as stepsOf gives them.
-const same = (a, b) => a.id === b.id && a.title === b.title && (a.outcome ?? '') === (b.outcome ?? '') && JSON.stringify(a.lines ?? []) === JSON.stringify(b.lines ?? [])
+const same = (a, b) => a.id === b.id && a.title === b.title && (a.outcome ?? '') === (b.outcome ?? '') && bare(a.lines).join() === bare(b.lines).join()
 const named = role => String(role ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 // Whether the owner approved a step as it is worded now, for whoever does it now. One that no longer waits for a step it
 // needed would start before they expect it, so it is theirs to approve again. One that waits for more isn't. Its lines are

@@ -106,6 +106,11 @@ test('one changed line needs the owner’s approval again, for its own step only
   assert.deepEqual([ok(), w.quiz().approval.open], [[true, true], undefined])
   await write(w, titles, LINES, true)
   assert.deepEqual([ok(), w.quiz().approval.open], [[true, true], undefined], 'the same lines again are the same plan')
+  const SLOW = { ...LATE, what: 'It is slow' }
+  await write(w, titles, { ...LINES, wrong: [LATE, SLOW] }, true); await press(w, 'approve')
+  await write(w, titles, { ...LINES, wrong: [SLOW, LATE] }, true)
+  assert.deepEqual([ok(), w.quiz().approval.open], [[true, true], undefined], 'nor are they another in another order')
+  await write(w, titles, LINES, true); await press(w, 'approve')
   for (const given of [{ ...LINES, wrong: [{ ...LATE, then: 'Nothing is kept.' }] }, { wont: [NO] }, { ...LINES, wrong: [LATE, { ...LATE, what: 'It is slow' }] }]) {
     await write(w, titles, given, true)
     assert.deepEqual(ok(), [true, false]); assert.ok(w.quiz().approval.open)
@@ -138,6 +143,8 @@ test('what changed names each line and its list, and the order only where that c
     assert.deepEqual(next({ wrong: [LATE], wont: [NO, { step: 's2', what: 'Send texts', then: 'They cost money.' }] }), ['New in “What this won’t do” Send texts | They cost money.'])
     assert.deepEqual(next({ wrong: [LATE] }), ['Dropped in “What this won’t do” Send it by post | Email only for now.'])
     assert.deepEqual(next({ wrong: [{ ...LATE, step: 's1' }], wont: [NO] }), ['Which step a line belongs to'])
+    const two = of({ wrong: [LATE, { ...LATE, what: 'It is slow' }] }), turned = two.map(s => ({ ...s, ...(s.lines ? { lines: [...s.lines].reverse() } : {}) }))
+    assert.equal(samePlan(two, turned), true); assert.equal(lines.moved(two[1], turned[1]), false); assert.equal(lines.moved(two[1], base[1]), true)
     assert.deepEqual(rows(base, [...base].reverse()), ['The order of the steps'])
     assert.equal(rows(base, lines.stepsOf(plan([steps[0], { ...steps[1], outcome: 'Other.' }], { wrong: [LATE], wont: [NO] }))).length, 1, 'only the step')
     // Drawn as they are, in step order, with no step named. A plan without any gains nothing.
