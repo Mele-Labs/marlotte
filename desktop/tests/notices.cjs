@@ -69,16 +69,19 @@ async function narrow(me, panel) {
   // At a phone's width every button in the header stays on it, with the one for replies to notes there too.
   await me.run('size', [390, 800])
   await me.evaluate(`{ const b = document.querySelector('header [data-note-replies]'); b.hidden = false; b.textContent = '2 replies' }`)
-  const fits = async (where, more = []) => {
+  const fits = async (where, own = ['deckStart']) => {
     await wait(200); await me.shot('7-header-' + where); await wait(300); await me.shot('7-header-' + where)
     const all = await me.evaluate(`[...document.querySelectorAll('header > button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
       return { name: b.className || Object.keys(b.dataset)[0], on: !!at && b.contains(at) && r.left >= 0 && r.right <= innerWidth, left: Math.round(r.left), right: Math.round(r.right) } })`)
-    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', 'noteStart', 'deckStart', ...more, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
+    assert.deepEqual(all.map(b => b.name), ['railToggle', 'ship', 'noteReplies', 'noteStart', ...own, 'notices', 'do'], where); assert.deepEqual(all.filter(b => !b.on), [], where + ' ' + JSON.stringify(all))
   }
   await fits('conversation')
   await me.evaluate(`document.querySelector('[data-notices]').click()`); await me.click(`${panel} [data-notice][data-slug=tide-tables]`)
   await me.until(`document.querySelector('#quiz-title')?.getClientRects().length`, 'the quiz, narrow')
-  await fits('voyage', ['besideToggle'])
+  // The two sides of it stand there now, in the place of Below Deck's button (theme.css).
+  await fits('voyage', [])
+  assert.deepEqual(await me.evaluate(`[...document.querySelectorAll('header [data-beside-switch] button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect()
+    return [b.dataset.side, r.left >= 0 && r.right <= innerWidth && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))] })`), [['page', true], ['talk', true]], 'the sides of a Voyage')
   // Its overview has the list too, whole at this width.
   await me.evaluate(`document.querySelector('[data-voyage-views] [data-view=overview]').click()`)
   await me.until(`document.querySelector('[data-need=quiz] #open-quiz')?.getClientRects().length`, 'the overview, narrow')
