@@ -19,9 +19,18 @@ export const cardLinesHTML = (steps: readonly Lined[]) => lists(steps, (title, l
 // What is new, changed or gone in each list, as a row for each. A line that only went to another step reads the same.
 export const lineChanges = (from: readonly Lined[], to: readonly Lined[]) => LISTS.flatMap(([list, title]) => {
   const was = inList(from, list), left: typeof was = [], out: string[] = []
-  const row = (what: string, l: PlanLine, old?: PlanLine) => `<li><strong>${what} in “${title}”</strong> ${worded(l.what)}<small>${worded(l.then)}</small>${old ? `<small>Was: ${[old.what !== l.what && old.what, old.then !== l.then && old.then].filter(x => x !== false).map(worded).join(' ')}</small>` : ''}</li>`
+  const row = (what: string, l: PlanLine, old?: PlanLine) => `<li><strong>${what} in “${title}”</strong> <span>${worded(l.what)}</span><small>${worded(l.then)}</small>${old ? `<small>Was: ${[old.what !== l.what && old.what, old.then !== l.then && old.then].filter(x => x !== false).map(worded).join(' ')}</small>` : ''}</li>`
   const take = (hit: (l: typeof was[number]) => boolean) => { const n = was.findIndex(hit); return n < 0 ? undefined : was.splice(n, 1)[0] }
   for (const l of inList(to, list)) if (!take(x => x.what === l.what && x.then === l.then)) left.push(l)
   for (const l of left) { const old = take(x => x.what === l.what) ?? take(x => x.step === l.step); out.push(old ? row('Changed', l, old) : row('New', l)) }
   return [...out, ...was.map(l => row('Dropped', l))]
 })
+
+// What a step the owner accepted says otherwise now, `was` being what they accepted. Its two titles stand side by
+// side only where the title or the result changed, and the result, which the page has above, only where that did. A line is named with its list, as under Approve.
+type Asked = { title?: string; outcome?: string; lines?: PlanLine[] }
+export const relinedHTML = (was: Asked | undefined, now: Lined) => { const rows = was?.lines ? lineChanges([{ id: now.id, lines: was.lines }], [now]) : []; return rows.length ? `<ul data-approve-changes>${rows.join('')}</ul>` : '' }
+export function rewordedHTML(was: Asked, now: Asked & Lined): string {
+  const ends = (was.outcome ?? '') !== (now.outcome ?? ''), other = ends || was.title !== now.title, rows = relinedHTML(was, now)
+  return !other && !rows ? '' : `<section data-reworded aria-label="What changed">${other ? ([['When you accepted it', was], ['Now', now]] as const).map(([name, x]) => `<div><small>${name}</small><p><strong>${x.title ? worded(x.title) : 'Its words weren’t kept.'}</strong></p>${ends && x.outcome ? `<p>${worded(x.outcome)}</p>` : ''}</div>`).join('') : ''}${rows}</section>`
+}

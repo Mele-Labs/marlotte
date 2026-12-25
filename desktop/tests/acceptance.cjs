@@ -218,7 +218,7 @@ real('a finished result in a Voyage that isn’t open needs them, until it is se
   assert.equal(await w.choose(w.voyage), true)
   assert.equal(words(screens.homeHTML(await w.see())).match(/Review step 2, Tell the harbour/g).length, 1)
 })
-for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 'Count A number', 'Count the words A number'], ['outcome', { outcome: 'A list' }, 'Count A number', 'Count A list']])
+for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 'Count', 'Count the words'], ['outcome', { outcome: 'A list' }, 'Count A number', 'Count A list']])
   real(`with its ${name} changed, a step they accepted waits for them again, with the old words and the new`, async () => {
     const w = await accepted(), step = v => v.steps[0]
     w.plan(change)

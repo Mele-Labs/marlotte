@@ -5,7 +5,9 @@
 //   node workspace/tools/plan-lines-press.cjs <staged src> [folder for pictures]
 //
 // Stage as quiz-press.cjs says. Prints one line per check and exits 1 if any fails.
-const { pw, EXE, NEW, HERE, start } = require('./voyage-press.cjs')
+const fs = require('node:fs'), path = require('node:path')
+process.env.MARLOTTE_DIALOGUE_STAGE = process.argv[2]
+const { pw, EXE, NEW, HERE, start } = require('./voyage-press.cjs'), { open, v, crewRole, until } = require('./mission-press.cjs')
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const words = l => l.evaluate(x => x.innerText.replace(/\s+/g, ' ').trim())
 
@@ -99,11 +101,33 @@ async function card(scene, at, theme) {
   })
 }
 
+// A step whose result they accepted, and which then says something else: on its page, and on the card that asks them again.
+async function accepted(browser, width, theme) {
+  const at = '2026-12-25T07:20:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }, [, two] = DELETE.steps, w = `${width} ${theme}, accepted and changed: `, flat = async l => (await l.innerText()).replace(/\s+/g, ' ').trim()
+  const list = (list, of) => of.map(({ what, then }) => ({ list, what, then })), wont = list('wont', DELETE.lines.wont), was = [...list('wrong', DELETE.lines.wrong), ...wont], now = [{ ...was[0], then: 'The Page comes back whole, and you delete it again.' }, ...wont]
+  for (const [name, step] of [['line', {}], ['title', { title: 'Delete a Page for ever' }]]) {
+    const row = { ...by, id: 's1', role: 'engineer', status: 'done', title: two.title, outcome: two.outcome, ...step, lines: now, assignment: { entry: 'as1', seq: 11, step: 's1', holder: { role: 'engineer', agent: true }, ...by, checks: [],
+      handback: { entry: 'hb1', seq: 21, ...by, by: 'engineer', outcome: 'You can delete an archived Page for good, and see which copies stay.', refs: [], commits: [], claims: ['Deleted a Page and searched for its words'] },
+      acceptedBefore: { ...by, by: 'owner', agent: false, own: true, judgment: 'Accepted.', acceptedBy: 'owner', asked: { title: two.title, outcome: two.outcome, lines: was } } } }
+    const { page, context } = await open(browser, { width, height: 1100, theme, crew: { state: 'ready', roles: [{ ...crewRole('first-mate', 'First mate'), own: true, status: 'idle' }] }, own: [{ kind: 'you', text: 'Hello' }],
+      journal: { state: 'ready', read: at, voyages: [v('delete', DELETE.title, 'ship', { started: true })], voyage: { slug: 'delete', title: DELETE.title, status: 'open', recorded: at, goal: '' }, revision: 4, omitted: 0, partial: false, sitting: {}, steps: [row], decisions: [], decided: [] } })
+    const shot = async what => { if (process.argv[3]) { fs.mkdirSync(process.argv[3], { recursive: true }); await page.mouse.move(0, 0); await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.argv[3], `${what}-${width}-${theme}.png`) }) } }
+    const ROW = 'Changed in “If something goes wrong” Marlotte closes while a Page is being deleted The Page comes back whole, and you delete it again. Was: The Page stays hidden, and deleting finishes when you open Marlotte again.'
+    if (width < 1024) await page.locator('[data-rail-toggle]').click()
+    await page.locator('nav [data-journey-row]').click(); await until(page, 'journal-title'); await page.locator('[data-voyage-views] [data-view=results]').click()
+    const card = page.locator('[data-result]'); await card.waitFor({ timeout: 5000 }); const said = await flat(card)
+    check(w + `${name}: the card names the changed line, above Accept`, said.includes(ROW) && said.indexOf(ROW) < said.lastIndexOf('Accept') && said.split(ROW).length === 2, said); if (name === 'line') await shot('results-changed')
+    await card.locator('[data-proof]').click(); const box = page.locator('[data-reworded]'); await box.waitFor({ timeout: 5000 }); const both = await flat(box)
+    check(w + `${name}: its page has ${name === 'line' ? 'the changed line alone' : 'both titles, and the line below'}`, both === (name === 'line' ? ROW : `When you accepted it ${two.title} Now ${step.title} ${ROW}`), both)
+    check(w + `${name}: and it fits`, await fits(page, '[data-reworded]') && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(name === 'line' ? 'step-changed' : 'step-retitled'); await context.close()
+  }
+}
+
 if (require.main === module) (async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
   try {
     for (const width of [1200, 390]) for (const theme of ['midnight', 'fieldnotes']) {
-      const at = `${width}: `
+      const at = `${width}: `; await accepted(browser, width, theme)
       const scene = async (name, run, { height } = {}) => {
         const s = await start(browser, { width, theme }), { page } = s
         if (height) await page.setViewportSize({ width, height })

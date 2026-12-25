@@ -10,7 +10,7 @@ import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, qu
 import { hashText, isBack, type ChangedLines, type Source, type Ref, type Holder, type Check, type SuiteResult, type ChangeFile, type ReplayInputs, type Replay, type Reported, type Assignment, type Accepted } from './journal-record'
 import { person, providers } from './person'
 import { approvalHTML, askedWords, needsHTML, planAsks, planGist, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
-import { planLinesHTML, type PlanLine } from './plan-lines'
+import { planLinesHTML, type PlanLine, relinedHTML, rewordedHTML } from './plan-lines'
 import { attention, type Need as ListedNeed } from '../application/attention'
 import { homeNeeds, inListOrder, needNote, stale } from './needs'
 import { diamond } from './diamond'
@@ -1436,7 +1436,7 @@ function resultCard(v: Ready, x: Handback): string {
   return `<article data-result="${id}" aria-labelledby="result-${id}">
     <h2 id="result-${id}" tabindex="-1">${worded(handbackTitle(x))}</h2>
     <p data-source>${meta([resultBy(a), when(h.at)])}</p>
-    ${claim || redone(a) ? `<p data-stands data-waits>${diamond}<span>${claim || redone(a) + '.'}</span></p>` : ''}
+    ${claim || redone(a) ? `<p data-stands data-waits>${diamond}<span>${claim || redone(a) + '.'}</span></p>` : ''}${x.earlier || claim ? '' : relinedHTML(a.acceptedBefore?.asked, x.step)}
     <dl><dt>Asked for</dt><dd>${x.step.outcome ? worded(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>What came of it</dt><dd>${says}</dd></dl>
     <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || own || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification({ ...a, ...(claim ? { claimed: undefined } : { acceptedBefore: undefined }) }, own ? 'No separate check is recorded' : p.result ? undefined : '')])}</span>${icon('chev')}</button>
     ${accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}
@@ -1805,10 +1805,6 @@ function contact(v: Ready, step?: Step): string {
   return `<div data-voyage-contact="${e(v.voyage.slug)}" data-work-key="${e(target?.messageKey ?? v.workKey)}" data-draft-step="${e(target?.id ?? '')}"></div>`
 }
 
-// What the step said when the owner accepted its result, beside what it says now.
-const reworded = (was: { title?: string; outcome?: string; lines?: PlanLine[] }, now: Step) => `<section data-reworded aria-label="What changed">
-  ${([['When you accepted it', was], ['Now', now]] as const).map(([name, x]) => `<div><small>${name}</small><p><strong>${x.title ? worded(x.title) : 'Its words weren’t kept.'}</strong></p>${x.outcome ? `<p>${worded(x.outcome)}</p>` : ''}${was.lines ? x.lines?.map(l => `<p>${worded(l.what)}</p><small>${worded(l.then)}</small>`).join('') ?? '' : ''}</div>`).join('')}</section>`
-
 export function stepHTML(v: JournalView | null, id: string, reassigned = false, back = tabNames.overview): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const n = v.steps.findIndex(s => s.id === id)
@@ -1832,7 +1828,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false, 
     ${line ? `<p data-stands${waits && !claim ? ' data-waits' : ''}>${waits && !claim ? diamond : ''}<span>${line}</span></p>` : ''}
     ${line ? (shared || (a?.level && a.level !== 'external') ? '' : `<p data-meta class="journey-note">Assignment ${from.charAt(0).toLowerCase() + from.slice(1)}</p>`)
       : `<p data-meta class="journey-note">${meta(['Step ' + (n + 1), `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>${a?.checks.length ? `<p data-stands><span>${standsLine(a, v.sitting)}</span></p>` : ''}`}
-    ${a?.acceptedBefore?.asked && !a.handback?.returned ? reworded(a.acceptedBefore.asked, s) : ''}
+    ${a?.acceptedBefore?.asked && !a.handback?.returned ? rewordedHTML(a.acceptedBefore.asked, s) : ''}
     ${hold ? `<div data-hold data-step-hold>${hold}</div>` : ''}
     ${a && (!line || holder(a.holder) !== `<span title="${e(person(a.holder.role))}">${e(person(a.holder.role))}</span>`) ? `<div data-holder>${face(a.holder.role, stepDoing(s, freshRead(v)) === 'work')}<p data-assignment>Assigned to ${holder(a.holder)}${stillText(s, freshRead(v))}</p></div>` : ''}
     ${line ? '' : talk}

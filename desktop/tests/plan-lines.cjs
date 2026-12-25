@@ -152,6 +152,12 @@ test('what changed names each line and its list, and the order only where that c
     assert.equal(samePlan(two, turned), true); assert.equal(lines.moved(two[1], turned[1]), false); assert.equal(lines.moved(two[1], base[1]), true)
     assert.deepEqual(rows(base, [...base].reverse()), ['The order of the steps'])
     assert.equal(rows(base, lines.stepsOf(plan([steps[0], { ...steps[1], outcome: 'Other.' }], { wrong: [LATE], wont: [NO] }))).length, 1, 'only the step')
+    // On a step they accepted, only what changed: its lines alone, or its two wordings and then its lines.
+    const { rewordedHTML, relinedHTML } = require(join(out, 'components/plan-lines.js')), pair = lines.stepsOf(plan(steps, { wrong: [LATE, { ...LATE, what: 'It is slow' }] }))[1], swapped = { ...pair, lines: [...pair.lines].reverse() }
+    const [, once] = of({ wrong: [LATE] }), [, then] = of({ wrong: [{ ...LATE, then: 'Nothing is kept.' }] }), plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), ROW = 'Changed in “If something goes wrong” It fails halfway Nothing is kept. Was: Those already sent stay sent.'
+    assert.equal(plain(rewordedHTML(once, then)), ROW); assert.equal(plain(relinedHTML(once, then)), ROW); assert.equal(rewordedHTML(pair, swapped), ''); assert.equal(relinedHTML(undefined, then), '')
+    assert.equal(plain(rewordedHTML({ ...once, title: 'Post it' }, then)), `When you accepted it Post it Now Step s2 ${ROW}`)
+    assert.equal(plain(rewordedHTML({ title: 'Post it' }, steps[1])), 'When you accepted it Post it Now Step s2 s2 is there.', 'one kept without its lines says nothing of them')
     // Drawn as they are, in step order, with no step named. A plan without any gains nothing.
     const evil = lines.stepsOf(plan(steps, { wrong: [{ ...LATE, what: '<img src=x>' }] }))
     for (const draw of [planLinesHTML, cardLinesHTML]) {

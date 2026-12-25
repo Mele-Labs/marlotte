@@ -3796,9 +3796,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-quiz] [data-quiz-next] { margin: 0 0 var(--talk-space-16); font-weight: 600; }
 .development [data-approve] { scroll-margin-block: var(--talk-space-24); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--talk-space-12) var(--talk-space-16); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development [data-approve][data-open] > div:first-child:not([data-approve-says]) { flex-basis: 100%; }
-.development [data-approve] ul[data-approve-changes] { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
+.development :is([data-approve], [data-journal]) ul[data-approve-changes] { grid-column: 1 / -1; margin: 0; display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
 .development [data-approve-changes] li strong { margin-inline-end: var(--talk-space-6); }
-.development [data-approve-changes] small { display: block; color: var(--ink-2); }
+.development [data-approve-changes] small { display: block; color: var(--ink-2); } .development [data-approve-changes] li > span { display: block; }
 .development [data-approve-form] { display: grid; flex-basis: 100%; gap: var(--talk-space-6); }
 .development [data-approve-form] textarea { width: 100%; min-height: 4.5em; padding: var(--talk-space-8) var(--talk-space-12); color: var(--ink); background: var(--canvas); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); resize: vertical; } .development [data-approve-form] label { color: var(--ink-2); }
 .development [data-approve-foot] { display: flex; gap: var(--talk-space-8); }
@@ -4481,7 +4481,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-plan] ol > li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .development [data-own-plan] ol > li > * { grid-column: 2; }
 .development [data-own-plan] ol > li > span { font-weight: 500; }
-.development [data-own-plan] [data-own-lines] { display: grid; gap: var(--talk-space-6); padding-top: var(--talk-space-4); }
+.development [data-own-plan] [data-own-lines] { display: grid; gap: var(--talk-space-6); padding-top: var(--talk-space-4); } .development [data-own-plan] [data-own-lines] p { color: var(--ink); }
 .development [data-own-plan] [data-own-lines] ul { display: grid; gap: var(--talk-space-10); padding-inline-start: 1.6em; }
 .development [data-own-plan] [data-own-lines] li { display: grid; overflow-wrap: anywhere; }
 .development [data-own-plan] [data-own-link] { justify-self: start; }
