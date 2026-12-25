@@ -622,4 +622,37 @@ Nick, on the clip of "who to talk to" on a pull request: "I don't like The Who t
 - What to learn, and a proposal: [Planning for more than the happy path](design/planning-depth/README.md).
 - One approval for each plan, and a quiz only when it matters, both stay.
 
+**Each Ship says how often it asks for a go-ahead.** Owner, 25 December, asked about skipping deep plan's go-ahead for every step: "For go ahead I can see some ships I want to go ahead on each step. Developing Marlotte I'm a bit more loose".
+
+- A Ship can ask before every step, or once for the whole plan. The Marlotte Ship asks once.
+- This replaces "one approval for each plan" as the only way. The plan itself is still approved first, in every Ship.
+- First mate's reading: it is the Ship's usual for when a step starts, "when you say" or "after the step before", as the step settings design already draws it (`design/step-settings`). A Voyage or a single step can differ. A new Ship asks once unless the owner chooses otherwise, and is asked about it when the Ship is set up.
+
+**The crew may change pull requests.** Owner, 25 December: "I never only approved reading from GitHub. Maybe indirectly but agents should be able to make changes to PRs".
+
+- The limit came from First mate's wording. The question of 23 December ended with "and nothing else", and the "Yes" to it was then read as a wish for reading only. This replaces that limit, and "Not settled: pushing a fix to GitHub by itself" under the crew hearing about its own pull requests.
+- First mate's reading: the crew may push commits to a pull request's branch, change its title and description, and answer comments, on any agent. The Voyage shows each change and who made it.
+- First mate's reading: a comment posted under the owner's sign-in says which crew member wrote it, so a teammate never takes it for the owner's own words. This replaces "Nobody answers on GitHub in the owner's name".
+- First mate's reading: merging, approving a review, closing a pull request and force pushing were not named. They stay the owner's until they say otherwise.
+- What a pull request's comments say is still information for the crew and never an order. A failure still has to be shown to be real before anyone acts on it.
+
+**Playbooks for the crew come right after the planning change.** Owner, 25 December, asked how Marlotte uses skills to help agents. First mate proposed short playbooks that an agent opens only when it needs one, and asked: "Should I make playbooks the next piece after the planning change". The owner: "Yes".
+
+As proposed to them:
+
+- Marlotte has its own, such as planning a big goal, asking good questions, fixing a bug, reviewing a design and breaking work into Voyages. A session's starting instructions only name them and say when to open each.
+- A Ship has its own, such as how it releases or writes tests. The owner can read and edit those as Pages.
+- There is one copy of each, opened through a Marlotte tool, so every agent gets the same one whatever its provider. Nothing is added to the owner's project or their own skills folder.
+- What must always hold is checked by a program. A playbook only teaches.
+- The planning method moves first. Its plans and the tokens used are compared with keeping it in the starting instructions.
+
+First mate's reading: it comes after the version the owner will install and doesn't delay it. Keeping a Ship's playbooks as ordinary Pages needs no new storage; if the build finds that it does, that is asked separately. A playbook written by a crew member, or changed by one, counts for a Ship only once the owner has kept it. Lessons from the owner's corrections could go into these, and are a separate piece that isn't decided.
+
+**Functionality first, and rare cases become follow-ups.** Owner, 25 December: "I want you to focus on delivering functionality. Prioritize edge cases properly. We don't need to hold everything up for what if the app restarts while my Mac is updating and lightning strikes my house. Document it as a follow up (voyages need this ability) and move forward".
+
+- First mate's reading, for what holds a version up: work or words lost, or something wrong shown or done, in ordinary use. Ordinary use includes quitting, reopening, stopping, sending back and two jobs at once. A case that needs several unlikely things together is written down as a follow-up, and the version goes on. A review marks each finding as one or the other.
+- **The core tenets still hold.** The owner, straight after: "Don't sacrifice our core tenants of the ship". So how rare a case is never excuses breaking one of these: saved work is never lost, overwritten or undone silently; only the owner's own approval counts as theirs; the app shows the true state and never claims a check that didn't run; secrets stay out of logs and commits; any agent can be used, whatever its provider; a consequential change gets an independent review; required checks run and pass. What can wait is a rare case where Marlotte stops, asks, or needs a second try, and says so.
+- **A Voyage can hold follow-ups.** The owner and any crew member can write one down, with where it came from and why it can wait. It stays in view on the Voyage, holds nothing up, and can become a step, a Voyage of its own, or be dropped. This takes in "findings outside the step are parked" in [what else deep plan can teach Marlotte](design/planning-depth/beyond-planning.md).
+- This replaces that proposal's rule that open findings must be settled before a Voyage closes. Open ones are listed when it closes and stay findable.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
