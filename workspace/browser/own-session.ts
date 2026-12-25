@@ -1,6 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import type { Unsaved } from './closing-waits'
-import { boxRecord, pictures } from './own-pictures'
+import { boxRecord, pictures, sentFrom } from './own-pictures'
+import { pictureMarks } from './picture-marks'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
 import { ownPlays } from './own-plays'
@@ -13,6 +14,7 @@ import { onceEach, ownCards, type CardHost } from './own-cards'
 import { answeredIn, belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { foldedWork } from './folded-work'
 export { showWork } from './folded-work'
+export { sentFrom }
 import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/waits'
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
@@ -20,12 +22,6 @@ import type { Message } from '../components/about'
 import { boxWith, ownAboutHTML } from '../components/own-said'
 import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
-// What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
-export function sentFrom(field: HTMLTextAreaElement, sent: number) {
-  const { selectionStart: from, selectionEnd: to, selectionDirection: way } = field
-  field.value = field.value.slice(sent)
-  field.setSelectionRange(Math.max(0, from - sent), Math.max(0, to - sent), way)
-}
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
@@ -881,6 +877,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
     if (peeked) { const text = document.createElement('pre'); text.tabIndex = 0; text.textContent = peeked.text; pieceRow.append(text) }
   }
+  const marks = pictureMarks({ how, awaits, room, file: src => port.draft.picture(src), write(words) { field.value = words; edited(words.length); controls() }, send: () => send(now()), done: () => field.focus({ preventScroll: true }),
+    box: () => ({ to: { name, title: page!.title }, sending: { name: working() ? 'Add now' : 'Send', ready: !!page?.project }, words: field.value, pictures: images }),
+    // Behind something that asks, the message has to be in sight again.
+    put(all) { if (asked) writes(true); images = all; paintPieces(); controls() } })
   chooser.addEventListener('change', () => { add(chooser.files ?? []); chooser.value = ''; field.focus() })
   function add(files: Iterable<File>) {
     // It would go into a message that can't be seen now.
@@ -975,6 +975,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (what) return choose(what as 'mode' | 'model')
     const shot = target.closest<HTMLElement>('[data-own-picture-drop]')?.dataset.ownPictureDrop
     if (shot) return takeOut(images[+shot])
+    if (marks.pressed(target, id => items.get(id))) return
     const option = target.closest<HTMLElement>('[data-own-choice]:enabled'), drop = target.closest<HTMLElement>('[data-own-piece-drop]')?.dataset.ownPieceDrop, peek = target.closest<HTMLElement>('[data-own-peek]')?.dataset.ownPeek
     if (option) return pickOne(option)
     if (drop) return takeOut(pieces[+drop])

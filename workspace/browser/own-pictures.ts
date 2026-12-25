@@ -37,6 +37,13 @@ export function pictures(o: { file(src: string): Promise<string | false>; change
   }
 }
 
+// What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
+export function sentFrom(field: HTMLTextAreaElement, sent: number) {
+  const { selectionStart: from, selectionEnd: to, selectionDirection: way } = field
+  field.value = field.value.slice(sent)
+  field.setSelectionRange(Math.max(0, from - sent), Math.max(0, to - sent), way)
+}
+
 const WORDS = 'Marlotte can’t keep these words on this Mac. Copy them before you quit.'
 const MESSAGE = 'Marlotte can’t keep this message on this Mac. Copy it somewhere else before you quit.'
 // The box's record on this Mac, written as the box changes, and never before what was there is read.
