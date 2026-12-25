@@ -114,6 +114,17 @@ test('a Mission keeps the name a Voyage gave it while that Voyage was on screen 
   for (let i = 0; i < 3; i++) { await w.port.refresh(); await new Promise(go => setTimeout(go, 300)) }
   assert.deepEqual(names(), ['STUDIO', 'STUDIO'])
 })
+test('of two names a Mission was given in the same second the page has the later, whichever Voyage is on screen', { timeout: 60_000 }, async t => {
+  const w = await joined(t), names = () => w.handlers['operator-read']().journal.voyages.map(v => v.missionTitle), { write: name } = require('../mission-names.cjs')
+  // This Engine records everything in one second. The later name is on the Voyage it lists first, then on the other.
+  for (const [first, then] of [[OTHER, V], [V, OTHER]]) {
+    for (const [voyage, said] of [[first, 'Studio ' + first], [then, 'STUDIO ' + first]]) w.add({ voyage, kind: 'voyage', body: { title: voyage, goal: 'A goal', status: 'open', scope: 'mission:studio' }, ...name(said, 'studio') })
+    for (const voyage of [V, OTHER]) {
+      assert.equal(await w.handlers['journal-choose'](null, voyage), true)
+      await w.until(() => names().every(n => n === 'STUDIO ' + first), 'the later name with ' + voyage + ' on screen')
+    }
+  }
+})
 test('an answer to First mate, in a quiz or to a decision, ends an earlier Stop, and one that isn’t taken doesn’t', { timeout: 60_000 }, async t => {
   const w = await joined(t)
   for (const [what, act] of [['quiz', () => w.press(V)], ['decision', () => w.handlers['sitting-act'](null, { action: 'answer', target: w.handlers['operator-read']().journal.decisions[0].entry, answer: 'Yes' })]]) {
