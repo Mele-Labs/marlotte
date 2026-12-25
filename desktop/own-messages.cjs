@@ -198,7 +198,7 @@ function open(file, then = () => true) {
     remove: id => disk.ask(all => ({ ...all, [id]: { ids: {}, ...all[id], removed: true } })),
     undo: id => disk.ask(all => { const { removed, left, ...e } = all[id]; return { ...all, [id]: e } }),
     // This is another message asked again, or a comment on a Page.
-    names: (id, { repeats, comment }) => disk.change(all => all[id] ? all : { ...all, [id]: { ids: {}, ...(repeats ? { repeats } : {}), ...(comment ? { comment } : {}) } }),
+    names: (id, { repeats, comment }) => disk.change(all => ({ ...all, [id]: { ids: {}, ...(repeats ? { repeats } : {}), ...(comment ? { comment } : {}), ...all[id] } })),
     // Before Claude Code is handed a message: it, what goes along with it, and what the owner took back before it.
     // Resolves to false when that can't be written, and then it isn't handed over.
     give: (uuid, id, along, left, at, comment) => disk.ask(all => ({ ...all, ...handed(all, uuid, id, along, left, at, comment) })),
