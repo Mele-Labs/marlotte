@@ -158,3 +158,20 @@ test('a quit called off while a save is under way leaves nothing behind when tha
     }
   } finally { [globalThis.document, globalThis.HTMLElement] = was }
 })
+
+test('once saving works again, the next quit closes, whatever was unsaved', async () => {
+  const waits = closingWaits(undefined, 100), all = words => waits.all([words], () => undefined, [])
+  for (const bad of [() => Promise.resolve(false), () => Promise.reject(Error('disk')), () => soon(true, 130)]) {
+    await all(bad()); assert.equal(waits.lost(), true); await soon(0, 60)
+    await all(soon(true)); assert.equal(waits.lost(), false)
+  }
+  for (const [disk, file, asks] of [['fails', 'works', BOTH], ['throws', 'fails', BOTH], ['works', 'fails', PICTURE]]) {
+    const b = messageBox({ disk, file }); b.type('Hello'); b.paste('one'); await soon(0, 40)
+    assert.equal(await quit(b), asks); b.disk = b.file = 'works'
+    assert.equal(await quit(b), undefined); assert.deepEqual([b.disked.text, b.disked.pictures.length], ['Hello', 1])
+  }
+  // Refused, then taken. And taken out again, with nothing that can be saved.
+  const b = messageBox({ disk: 'fails' }); b.type('Hello'); b.press(() => soon(false)); assert.equal(await quit(b), WORDS)
+  b.press(() => soon(true)); assert.equal(await quit(b), undefined)
+  b.paste('one'); await soon(0, 40); assert.equal(await quit(b), PICTURE); b.images = []; assert.equal(await quit(b), undefined)
+})

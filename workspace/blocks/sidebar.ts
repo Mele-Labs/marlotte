@@ -260,11 +260,11 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
     }
   }
   async function keep(next: Rail) {
-    const more = { ...all, [ship]: next }
-    all = more
-    unkept = !await kept.save(JSON.stringify(more)).catch(() => false)
-    if (!unkept) lost = false
-    if (all === more) news()
+    const more = all = { ...all, [ship]: next }, saved = await kept.save(JSON.stringify(more)).catch(() => false)
+    // What he did since has all of it, and says how that went.
+    if (all !== more) return
+    ;[unkept, lost] = [!saved, lost && !saved]
+    news()
     if (unkept) toast.show('The sidebar couldn’t be kept on this Mac.', [['Try again', () => void keep(now())]], 'trouble')
     else toast.hide('trouble')
   }
@@ -534,14 +534,14 @@ export function sidebar(root: HTMLElement, tree: HTMLElement, kept: KeptPort, po
   latest.add({ turn: again => { const n = (again ? undone : done).at(-1)?.n ?? 0; return !again || latest.standing(n) ? n : 0 }, take: back })
 
   void Promise.all([kept.read(), kept.unread?.() ?? false]).catch(() => ['', true] as const).then(([value, gone]) => { all = sidebars(value); lost = gone; read = true; news(); port.relist(); paint() })
-  kept.changed(value => { all = sidebars(value); lost = false; news(); undone = []; done = []; port.relist(); paint() })
+  kept.changed(value => { all = sidebars(value); lost = unkept = false; news(); undone = []; done = []; port.relist(); paint() })
   watching()
   return {
     // The Ship that is open, and the Voyage it shows.
     on(id: string, voyage: () => string) { shown = () => voyage() && 'voyage:' + voyage(); if (id !== ship) { ship = id; opened = new Set(); done = []; undone = []; port.relist() } paint() },
     few: (): number => count('pages') || Infinity,
     // Whether this Mac doesn't have something he arranged here yet.
-    unkept: () => unkept,
+    unkept: () => unkept, close: async () => { if (unkept) await keep(now()) },
     look: paint,
     // From a command, which can be given while the sidebar is away.
     customize() { if (!tree.checkVisibility()) root.querySelector<HTMLElement>('[data-rail-toggle]')?.click(); customize() },

@@ -649,8 +649,8 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
   },
   async 'the Engine comes back'({ visit, check }) {
     const s = await visit(); s.engine.off = true; await s.grip('decided').focus(); await s.page.keyboard.press('Delete'); await s.rest(); check('away, it says it isn’t saved', /isn’t answering/.test(await s.toast().innerText()) && String(await s.page.evaluate(() => window.unkept())) === 'this Voyage')
-    s.engine.off = false; await s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 94 }) }); await s.rest()
-    check('when the Voyage is read again it is saved, and nothing says otherwise', !await s.toast().count() && !await s.page.evaluate(() => window.unkept()) && !s.engine.saved.at(-1).layout.blocks.some(b => b.kind === 'decided'), await s.toast().allInnerTexts()); await s.close()
+    const quit = () => s.page.evaluate(async () => { const said = [await window.prepareClose(), String(window.unkept())].join(); window.__press.menu('resume'); return said }), first = await quit(); s.engine.off = false; const second = await quit(); check('a quit asks while it is away, and once it is back the next one saves it and closes', first === 'false,this Voyage' && second === 'true,false' && !s.engine.saved.at(-1).layout.blocks.some(b => b.kind === 'decided') && !await s.toast().count(), [first, second]); s.engine.off = true; await s.grip('plan').focus(); await s.page.keyboard.press('Delete'); await s.rest(); s.engine.off = false; await s.page.evaluate(() => { const p = window.__press; p.change({ ...p.journal, revision: 94 }) }); await s.rest()
+    check('when the Voyage is read again it is saved, and nothing says otherwise', !await s.toast().count() && !await s.page.evaluate(() => window.unkept()) && !s.engine.saved.at(-1).layout.blocks.some(b => ['decided', 'plan'].includes(b.kind)), await s.toast().allInnerTexts()); await s.close()
   },
   async 'one Escape at 390'({ visit, check }) {
     const s = await visit({ width: 390, height: 844 }), menu = s.page.locator('[data-module-menu]'), rail = s.page.locator('.development[data-rail-open]'), was = await s.order()

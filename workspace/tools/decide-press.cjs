@@ -348,7 +348,7 @@ const complaint = 'Ask a second pilot.'
       const told = await s.page.locator('[data-shortcut-said]').innerText()
       check('it says they will be lost', /couldn’t save/i.test(told), told)
       check('and a quit asks first', await s.page.evaluate(async () => await window.prepareClose() === false && window.unkept()))
-      s.failing = false; await s.page.evaluate(() => window.__resume())
+      s.failing = false; await s.page.evaluate(() => window.__resume()); check('and closes the next time, once they can be kept', await s.page.evaluate(async () => { const said = await window.prepareClose() && !window.unkept(); window.__resume(); return said }))
       await s.page.locator(answer).pressSequentially('!')
       await s.page.waitForTimeout(120)
       check('until they can be', await s.page.evaluate(() => window.prepareClose()))

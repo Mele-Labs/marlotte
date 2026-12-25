@@ -1090,7 +1090,7 @@ window.prepareClose = async (before = Infinity) => {
   capture()
   frozen = editor.readOnly = true
   await waits.all([Promise.allSettled([saving, committing, publishing]).then(() => saving), pages?.close()], () => actions?.close(),
-    [journey?.close(), crew?.close(), blocks?.close(), homeBlocks?.close()])
+    [journey?.close(), crew?.close(), blocks?.close(), homeBlocks?.close(), side?.close()])
   return !window.unkept()
 }
 let finder: ReturnType<typeof attachFinder> | undefined
