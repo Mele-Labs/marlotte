@@ -103,6 +103,9 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   if (talk) return { key: 'role:' + talk, kind: 'role', name: person(talk), message: d.id }
   const role = d.dutyRole || d.crewPage || d.own || d.crewRail || d.homeRole || d.openAsker
   if (role) return { key: 'role:' + role, kind: 'role', name: person(role) }
+  // A step's card under Needs you is what waits there, such as its result, wherever on it the press was.
+  const waits = el.matches('[data-now-card]') && el.closest<HTMLElement>('[data-need]'), asked = waits && own(waits, root, view, step)
+  if (asked) return asked
   if (v && ('homeContinue' in d || 'journeyRow' in d)) return { key: 'voyage:' + v.voyage.slug, kind: 'voyage', name: v.voyage.title }
   const id = d.routeStep || d.openStep || (el.matches('article, [data-now-card]') ? d.step : undefined) || (d.view === 'step' && !el.closest('nav') ? step : undefined) || (d.result && v?.steps.find(s => s.assignment?.entry === d.result)?.id)
   if (v && id) return stepOf(v, id)

@@ -33,6 +33,22 @@ function run(...args){
   return reply.result
 }
 
+// A result waiting under Needs you is its step's card, and all of that card is the result: its name, the words that name's
+// press covers, and the buttons on top. `told` is what Below Deck has to say of it.
+async function resultCard(page,told){
+  const row=page.locator('main [data-needs] [data-need]:visible',{hasText:'Keep the tide table on this Mac'})
+  for (const on of [row.locator('[data-now-says] > button'),row.locator('[data-now-band]'),row.getByRole('button',{name:'Discuss'})]) {
+    const r=await on.boundingBox()
+    await page.mouse.click(r.x+r.width/2,r.y+r.height/2,{button:'right'})
+    assert.match(await page.locator('[data-module-menu]').innerText(),/^Work on Keep the tide table on this Mac/)
+    await page.getByRole('menuitem',{name:/Below Deck/}).click()
+    await told()
+  }
+  await row.getByRole('button',{name:'Keep the tide table on this Mac'}).click()
+  await page.locator('main [data-view=step]:visible',{hasText:'The table opens with no connection'}).waitFor()
+  await page.locator('nav').getByText('Tide alerts').first().click()
+}
+
 test('Below Deck shows what a real Engine keeps, and says what it does not',{timeout:180_000},async t=>{
   t.after(()=>{ engine?.kill('SIGKILL'); relay?.closeAllConnections(); relay?.close() })
   await start()
@@ -153,18 +169,13 @@ test('Below Deck shows what a real Engine keeps, and says what it does not',{tim
   })
   await part('a result waiting for him, from its row and from the Voyage’s menu',async()=>{
     await page.locator('nav').getByText('Tide alerts').first().click()
-    const row=page.locator('main').getByText('Review step 1, Keep the tide table on this Mac').locator('visible=true').first()
-    await row.click({button:'right'})
-    assert.match(await page.locator('[data-module-menu]').innerText(),/^Work on Keep the tide table on this Mac/)
-    await page.getByRole('menuitem',{name:/Below Deck/}).click()
-    await is('Work on Keep the tide table on this Mac',/Waiting on you/)
-    await shut()
+    await resultCard(page,async()=>{ await is('Work on Keep the tide table on this Mac',/Waiting on you/); await shut() })
     await page.locator('main h1:visible',{hasText:'Tide alerts'}).click({button:'right'})
     await page.getByRole('menuitem',{name:'Needs you, 2'}).hover()
     await page.getByRole('menuitem',{name:'How long before high water?, Question'}).waitFor()
     await shoot('waiting')
     await page.getByRole('menuitem',{name:'Review step 1, Keep the tide table on this Mac, Result'}).click()
-    await page.locator('main [data-view=step]:visible').waitFor()
+    await page.locator('main [data-view=step]:visible',{hasText:'The table opens with no connection'}).waitFor()
     await page.locator('nav').getByText('Tide alerts').first().click()
   })
   await part('a crew member: its step and its records',async()=>{
