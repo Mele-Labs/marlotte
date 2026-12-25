@@ -10,6 +10,9 @@ const only = { timeout: 90_000, skip: real && 'reads what the stand-in was given
 const comment = (report, words, { quote = 'Buoys', blocks = ['para_1'], ...more } = {}) => ({ report, note: words, answers: [], attached: [{ kind: 'note', id: randomUUID() }, { kind: 'screen', id: 'Pages' },
   { kind: 'page', id: 'page:pg_1', title: 'Harbor notes' }, { kind: 'ship', id: 'demo' }, { kind: 'quote', id: quote }, ...blocks.map(id => ({ kind: 'paragraph', id })), { kind: 'revision', id: '3' }], ...more })
 const handed = () => lines('handed').at(-1).text, idOf = c => c.attached[0].id
+const ask = c => ({ text: c.note, apart: true, comment: idOf(c), about: { kind: 'Page', id: 'pg_1', name: 'Harbor notes', passage: { text: 'Buoys', blocks: ['para_1'], words: true, revision: 3 } } })
+// Read is before Claude Code has named its session, and one killed in between has none to go back to.
+const named = me => me.until('its session', () => world.saved(path.join(me.dir, 'first-mate.own.json')).session)
 async function started(name, ...reports) {
   fs.writeFileSync(path.join(home, 'handed'), '')
   comments.set(name, () => ({ reports }))
@@ -128,22 +131,47 @@ test('a new session doesn’t have what the one before it read, so an open comme
   }
 })
 test('Ask First mate now, sent again, gives its words once and still as that comment', only, async () => {
-  const out = path.join(home, 'signed-out'), ask = c => ({ text: c.note, apart: true, comment: idOf(c), about: { kind: 'Page', id: 'pg_1', name: 'Harbor notes', passage: { text: 'Buoys', blocks: ['para_1'], words: true, revision: 3 } } })
+  const out = path.join(home, 'signed-out')
   const once = text => { assert.equal(text.split('Which ones?').length, 2); assert.match(outside(text), /what the owner says now is also their Comment 1/) }
   const c = comment(1, 'Which ones?'), me = await started('comments-ask-again', c)
   fs.writeFileSync(out, '')
   try { await me.act('send', ask(c)); await me.idle() } finally { fs.rmSync(out, { force: true }) }
   assert.deepEqual(me.page().read, [])
   await me.act('again', { id: me.order().find(i => i.unsent).id }); await me.idle(); once(handed())
-  // After a turn that was killed.
-  const d = comment(1, 'Which ones? stay busy'), him = await started('comments-ask-killed', d)
-  await him.act('send', ask(d)); await him.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued)); await killed(him)
-  await him.act('repeat', { id: him.order().find(i => i.unanswered === 'no').id }); await him.idle(); once(handed())
+  // After a turn that was killed, and one killed before its session had a name. A new session is told what was said before, too.
+  const d = comment(1, 'Which ones? stay busy'), unnamed = path.join(home, 'unnamed')
+  for (const name of ['comments-ask-killed', 'comments-ask-unnamed']) {
+    const him = await started(name, d), early = name.endsWith('unnamed')
+    if (early) fs.writeFileSync(unnamed, '')
+    try { await him.act('send', ask(d)); await him.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued)); if (!early) await named(him); await killed(him) } finally { fs.rmSync(unnamed, { force: true }) }
+    await him.act('repeat', { id: him.order().find(i => i.unanswered === 'no').id }); await him.idle()
+    const earlier = part(handed(), 'earlier'); assert.equal(!!earlier, early); once(handed().replace(earlier ?? '', ''))
+    await him.say('And now?'); await him.idle(); assert.equal(handed(), 'And now?')
+  }
   // Along with his next message, it is in marks of its own, and they say that it is one of his messages too.
   const e = comment(1, 'Which ones?'), her = await started('comments-ask-along', e)
   fs.writeFileSync(out, '')
   try { await her.act('send', ask(e)); await her.idle() } finally { fs.rmSync(out, { force: true }) }
   await her.say('And now?'); await her.idle(); assert.match(outside(handed()), /which are also a message of theirs here/)
+})
+test('Ask First mate now is that comment too when the Engine is late to say what there is, or Claude Code ends before it goes', only, async () => {
+  const c = comment(1, 'Which ones?'), late = await started('comments-ask-late', c), all = comments.get('comments-ask-late')
+  comments.set('comments-ask-late', () => new Promise(() => {}))
+  await late.act('send', ask(c)); await late.idle()
+  assert.match(outside(handed()), /what the owner says now is also their comment on that Page/); assert.deepEqual(late.page().read, [idOf(c)])
+  comments.set('comments-ask-late', all)
+  await late.say('And now?'); await late.idle(); assert.equal(handed(), 'And now?')
+  // Ended while the Engine was taking the words, so nothing was handed them. They go along with his next, late or not.
+  for (const [name, says] of [['comments-ask-ended', /which are also a message of theirs here/], ['comments-ask-ended-late', /a message of the owner’s that goes along here is also their comment/]]) {
+    const e = comment(1, 'Which ones?'), ended = await started(name, e), { tell } = ended.crew.engine, all = comments.get(name)
+    ended.crew.engine.tell = async (...x) => { await killed(ended); return tell(...x) }
+    await ended.act('send', ask(e)); ended.crew.engine.tell = tell
+    await ended.until('it to wait', () => waits(ended).join() === 'Which ones? waits'); assert.deepEqual(lines('handed'), [], name)
+    if (name.endsWith('late')) comments.set(name, () => new Promise(() => {}))
+    await ended.say('And now?'); await ended.idle(); assert.match(outside(handed()), says); assert.ok(ended.page().read.includes(idOf(e)), name)
+    comments.set(name, all)
+    await ended.say('And then?'); await ended.idle(); assert.equal(handed(), 'And then?', name)
+  }
 })
 test('a session that is named and closed before it was handed anything has read no comment, and was told nothing', only, async () => {
   // Its id is only in rows before the first message, as Claude Code sends them. Then the same with the id kept, as if it had come sooner.
@@ -180,7 +208,7 @@ test('his own message that only went along with another goes with it again in a 
     let me = await started(name)
     // Said elsewhere, so Claude Code never had it under an id of its own.
     await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.act('open')
-    await me.say('Four, stay busy'); await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+    await me.say('Four, stay busy'); await me.until('it to be read', () => waits(me).every(x => x.endsWith('read'))); await named(me)
     await killed(me)
     assert.deepEqual(waits(me), ['Three read', 'Four, stay busy no'])
     if (name === 'comments-none') assert.deepEqual(await me.act('new'), { ok: true })
@@ -231,5 +259,32 @@ for (const slow of [0, 60]) test(`killed at any write as a new session starts${s
       await me.close()
     }
   } finally { world.hooks.beforeSaved = undefined }
+  assert.ok(n > 5 && n <= 40, `every write was tried: ${n - 1}`)
+})
+test('killed at any write of Ask First mate now, the comment is never lost, and his words never go without saying whose comment they are', { ...only, timeout: 240_000 }, async () => {
+  let n = 1
+  for (; n <= 40; n++) {
+    const name = `comments-ask-killed-${n}`, c = comment(1, 'Which ones?')
+    let me = await started(name, c)
+    me.dies(n)
+    const { ok } = await me.s.act({ role: 'first-mate', action: 'send', ...ask(c) }, {}, true)
+    for (let t = 0; t < 1000 && !me.died && !me.page().items.some(i => i.kind === 'role'); t++) await world.wait(5)
+    if (!me.died) { await me.idle().catch(() => {}); await me.settled() }
+    const { died } = me
+    await me.close()
+    if (!died) break
+    me = await session(name); await me.read(); await me.settled()
+    const his = me.order().find(i => i.text === 'Which ones?'), at = `write ${n}, ${died}: ${waits(me)}`
+    assert.ok(his || !ok, at)
+    const press = his?.stuck || his?.unsent || his?.unsure ? 'again' : his?.unanswered === 'no' && 'repeat'
+    if (press) { await me.act(press, { id: his.id }); await me.idle() }
+    await me.say('And now?'); await me.idle()
+    const all = lines('handed').map(l => l.text), said = all.filter(t => /<((?:owner|before)-[0-9a-f]{16})>\n(?:[^]*\n)?Which ones\?\n(?:[^]*\n)?<\/\1>/.test(t)), tied = /also their (?:Comment 1|comment) on that Page|which are also a message of theirs here/
+    assert.ok(all.some(t => /Which ones\?/.test(t)), at)
+    for (const t of said) assert.match(outside(t), tied, `${at}\n${t}`)
+    if (said.length) for (const t of all) assert.ok(!/in the owner’s own words\./.test(outside(t)), `${at}\n${all.join('\n---\n')}`)
+    assert.deepEqual(me.page().read, [idOf(c)], at)
+    await me.close()
+  }
   assert.ok(n > 5 && n <= 40, `every write was tried: ${n - 1}`)
 })
