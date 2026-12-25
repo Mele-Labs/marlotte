@@ -30,9 +30,9 @@ const store = path.join(base, 'fixture/fleet.sqlite'), drafts = path.join(base, 
 const wait = ms => new Promise(go => setTimeout(go, ms))
 // What answers for the owner takes no press in the first moment it is there (workspace/browser/settles.ts), nor once it is scrolled, nor until the answer before it is saved. So it is pressed once it stood still.
 const ANSWERS = /data-(quiz-(answer|skip)|approve-(yes|send|change)|sitting-action|own-act=(allow|always|answers|deny))/
-const names = dir => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []
-const good = () => names(copies).filter(copy => !copy.startsWith('.'))
-const until = async (what, holds, tries = 400) => { for (let i = 0; i < tries; i++) { if (await holds()) return; await wait(50) } throw Error('never: ' + what) }
+const names = dir => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [], good = () => names(copies).filter(copy => !copy.startsWith('.'))
+const last = {} // What was asked for last, told when a test's time is up.
+const until = async (what, holds, tries = 400) => { last.until = what; for (let i = 0; i < tries; i++) { if (await holds()) return; await wait(50) } throw Error('never: ' + what) }
 const children = new Set()
 function start(...args) {
   const child = spawn(process.execPath, [script, ...args, '--name', name, '--hidden'], { env, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -43,13 +43,13 @@ function start(...args) {
   child.ended = new Promise(go => child.once('close', code => { children.delete(child); go(code) }))
   return child
 }
-async function run(...args) { const child = start(...args); return { code: await child.ended, said: child.out + child.err } }
+async function run(...args) { last.run = args.join(' '); const child = start(...args); return { code: await child.ended, said: child.out + child.err } }
 async function does(...args) { const { code, said } = await run(...args); assert.equal(code, 0, said); return said }
 
 // The app, driven a step at a time as a person would.
 async function open() {
   const child = start('open'), asked = new Map()
-  let up, last = 0
+  let up, count = 0
   const ready = new Promise((go, stop) => { up = go; child.ended.then(code => stop(Error(`it closed, ${code} ${child.out}${child.err}`))) })
   ready.catch(() => {})
   require('node:readline').createInterface({ input: child.stdout }).on('line', line => {
@@ -60,8 +60,8 @@ async function open() {
   })
   await ready
   const step = (step, value) => new Promise((resolve, reject) => {
-    asked.set(++last, { resolve, reject }); child.ended.then(() => reject(Error('the app closed')))
-    child.stdin.write(JSON.stringify({ id: last, step, value }) + '\n')
+    last.step = [step, value]; asked.set(++count, { resolve, reject }); child.ended.then(() => reject(Error('the app closed')))
+    child.stdin.write(JSON.stringify({ id: count, step, value }) + '\n')
   })
   const evaluate = text => step('evaluate', text)
   const shown = selector => `document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`
@@ -89,7 +89,7 @@ async function open() {
       await me.type(text); await me.kept()
     },
     async save() { await step('key', ['s', 'meta']); await me.told('Saved') },
-    async quit() { step('quit').catch(() => {}); const code = await child.ended; if (code) console.error(`it closed with ${code}\n${child.out}${child.err}`); return code },
+    async quit() { last.run = 'quit'; step('quit').catch(() => {}); const code = await child.ended; if (code) console.error(`it closed with ${code}\n${child.out}${child.err}`); return code },
     // Its Engine and window are left behind, as when the process is killed.
     async kill() { child.kill('SIGKILL'); await until('killed', () => child.exitCode !== null || child.signalCode !== null) },
   }
@@ -148,7 +148,7 @@ const it = (what, body) => turn() && test(what, async t => {
       const now = Date.now()
       if (queued()) waited += now - at; else used += now - at
       at = now
-      if (used > LIMIT) stop(Error(`it took over ${LIMIT / 1000} s, besides ${Math.round(waited / 1000)} s queued for scripts/heavy`))
+      if (used > LIMIT) stop(Error(`it took over ${LIMIT / 1000} s, besides ${Math.round(waited / 1000)} s queued for scripts/heavy. Last: ${JSON.stringify(last)}\n${[...children].map(c => c.out.slice(-1500) + c.err).join('\n')}`))
     }, 1000)
   })
   try { await Promise.race([body(), late]) } finally {
