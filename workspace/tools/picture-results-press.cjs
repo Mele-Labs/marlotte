@@ -11,6 +11,44 @@ const check = (what, ok, saw) => { results.push(!!ok); console.log((ok ? 'PASS '
 const by = { level: 'agent', by: 'builder', agent: true, at: '2026-12-20T10:00:00Z' }
 const handed = (id, title, role) => ({ id, title, status: 'running', ...by, assignment: { entry: 've_' + id, step: id, holder: { role }, ...by, checks: [],
   handback: { ...by, entry: 've_h' + id, outcome: 'Home shows what waits first.', claims: [], commits: [], refs: [], media: [{ ticket: 'shot-' + id, name: 'home-390.png', kind: 'image', state: 'ready' }, { ticket: 'gone-' + id, name: 'gone.png', kind: 'image', state: 'ready' }] } } })
+async function besides(start, journal, screen) {
+  // ---- Put away in the message, and what became of that there ----
+  try {
+    const s = await start({ width: 1440, theme: 'midnight' }), back = async () => { await s.page.locator('text="Home on the phone" >> visible=true').first().click(); await s.step('s1'); await s.rest() }
+    await s.step('s1'); await s.shown('s1').locator('[data-picture-open]').click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.page.keyboard.press('Escape'); await s.rest()
+    const thumb = s.page.locator('[data-own=builder] [data-own-box] [data-own-piece=picture]')
+    await s.went('s1').locator('button').click(); await thumb.waitFor(); await back()
+    check('come back to, it still says that it isn’t sent', /^Not sent yet/.test(await s.went('s1').innerText()))
+    await s.went('s1').locator('button').click(); await thumb.waitFor(); await thumb.locator('[data-own-picture-drop]').click(); await s.rest(); await back()
+    check('taken out of the message, that isn’t said any more', !await s.went('s1').count())
+    await s.context.close()
+  } catch (e) { check('could not go on with one put away', false, e.message.split('\n').slice(0, 3)) }
+  try {
+    const s = await start({ width: 1440, theme: 'midnight' })
+    await s.step('s2'); await s.page.locator('[data-own=first-mate] [data-about] >> visible=true').first().waitFor()
+    await s.shown('s2').locator('[data-picture-open]').click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.layer.locator('[type=submit]').click(); await s.rest(500)
+    const all = await s.sent()
+    check('a picture of a result goes as about that result, whatever the message box was about', all.length === 1 && all[0].about?.kind === 'Result' && all[0].about.id.endsWith('in Voyage alpha-one'), all)
+    await s.context.close()
+  } catch (e) { check('could not go on with First mate beside', false, e.message.split('\n').slice(0, 3)) }
+  // ---- Among the evidence of the Voyage ----
+  for (const theme of ['midnight', 'fieldnotes']) try {
+    const s = await start({ width: 390, theme, journal: { ...journal, visuals: [{ ticket: 'v1', title: 'Home on the phone', seq: 3, journal: 7, kind: 'image' }, { ticket: 'v2', title: 'Gone', seq: 2, journal: 6, kind: 'image' }] } }), shot = n => s.page.locator(`[data-visual=v${n}] >> visible=true`)
+    await s.page.evaluate(src => { window.offlineVoyage.visual = async ticket => ticket === 'v1' ? src : null }, screen)
+    await s.page.locator('[data-voyage-views] [data-view=results]').click(); await shot(1).waitFor()
+    await shot(1).click(); await s.canvas.waitFor(); await s.rest()
+    check(`a Screenshot among the evidence opens the same way, and goes to First mate, ${s.at}`, await s.line.getAttribute('placeholder') === 'Tell First mate about it' && !await s.page.locator('dialog[data-player][open]').count())
+    await s.page.keyboard.press('Escape'); await s.rest()
+    check(`closed, the keyboard is on its button again, ${s.at}`, await s.page.evaluate(() => document.activeElement.dataset.visual) === 'v1')
+    await shot(1).click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.line.fill('Lower.'); await s.layer.locator('[type=submit]').click(); await s.rest(500)
+    const all = await s.sent()
+    check(`it goes once, and is said by its button, ${s.at}`, all.length === 1 && all[0].role === 'first-mate' && /^Home on the phone\.png, marked /.test(all[0].pictures[0].name) && all[0].about?.id === 'alpha-one' && /^Sent to First mate/.test(await s.page.locator('[data-recording] [data-picture-went] >> visible=true').innerText()), all)
+    await s.shot('r6-evidence')
+    await shot(2).click(); await s.rest()
+    check(`one that can’t be read says so where it did, ${s.at}`, /Evidence unavailable/.test(await s.page.locator('dialog[data-player][open]').innerText()) && !await s.layer.count())
+    await s.context.close()
+  } catch (e) { check(`could not go on among the evidence, ${theme}`, false, e.message.split('\n').slice(0, 3)) }
+}
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const first = await open(browser, { width: 390, height: 844, theme: 'midnight', crew: kit.theirs })
@@ -79,42 +117,7 @@ const handed = (id, title, role) => ({ id, title, status: 'running', ...by, assi
     check('with its words', await s.thumbs.count() === 1 && await s.box.locator('textarea[data-crew-composer]').inputValue() === 'Brighter.')
     await s.context.close()
   } catch (e) { check('could not go on with First mate', false, e.message.split('\n').slice(0, 3)) }
-  // ---- Put away in the message, and what became of that there ----
-  try {
-    const s = await start({ width: 1440, theme: 'midnight' }), back = async () => { await s.page.locator('text="Home on the phone" >> visible=true').first().click(); await s.step('s1'); await s.rest() }
-    await s.step('s1'); await s.shown('s1').locator('[data-picture-open]').click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.page.keyboard.press('Escape'); await s.rest()
-    const thumb = s.page.locator('[data-own=builder] [data-own-box] [data-own-piece=picture]')
-    await s.went('s1').locator('button').click(); await thumb.waitFor(); await back()
-    check('come back to, it still says that it isn’t sent', /^Not sent yet/.test(await s.went('s1').innerText()))
-    await s.went('s1').locator('button').click(); await thumb.waitFor(); await thumb.locator('[data-own-picture-drop]').click(); await s.rest(); await back()
-    check('taken out of the message, that isn’t said any more', !await s.went('s1').count())
-    await s.context.close()
-  } catch (e) { check('could not go on with one put away', false, e.message.split('\n').slice(0, 3)) }
-  try {
-    const s = await start({ width: 1440, theme: 'midnight' })
-    await s.step('s2'); await s.page.locator('[data-own=first-mate] [data-about] >> visible=true').first().waitFor()
-    await s.shown('s2').locator('[data-picture-open]').click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.layer.locator('[type=submit]').click(); await s.rest(500)
-    const all = await s.sent()
-    check('a picture of a result goes as about that result, whatever the message box was about', all.length === 1 && all[0].about?.kind === 'Result' && all[0].about.id.endsWith('in Voyage alpha-one'), all)
-    await s.context.close()
-  } catch (e) { check('could not go on with First mate beside', false, e.message.split('\n').slice(0, 3)) }
-  // ---- Among the evidence of the Voyage ----
-  for (const theme of ['midnight', 'fieldnotes']) try {
-    const s = await start({ width: 390, theme, journal: { ...journal, visuals: [{ ticket: 'v1', title: 'Home on the phone', seq: 3, journal: 7, kind: 'image' }, { ticket: 'v2', title: 'Gone', seq: 2, journal: 6, kind: 'image' }] } }), shot = n => s.page.locator(`[data-visual=v${n}] >> visible=true`)
-    await s.page.evaluate(src => { window.offlineVoyage.visual = async ticket => ticket === 'v1' ? src : null }, screen)
-    await s.page.locator('[data-voyage-views] [data-view=results]').click(); await shot(1).waitFor()
-    await shot(1).click(); await s.canvas.waitFor(); await s.rest()
-    check(`a Screenshot among the evidence opens the same way, and goes to First mate, ${s.at}`, await s.line.getAttribute('placeholder') === 'Tell First mate about it' && !await s.page.locator('dialog[data-player][open]').count())
-    await s.page.keyboard.press('Escape'); await s.rest()
-    check(`closed, the keyboard is on its button again, ${s.at}`, await s.page.evaluate(() => document.activeElement.dataset.visual) === 'v1')
-    await shot(1).click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.5, .4, .3, .06); await s.line.fill('Lower.'); await s.layer.locator('[type=submit]').click(); await s.rest(500)
-    const all = await s.sent()
-    check(`it goes once, and is said by its button, ${s.at}`, all.length === 1 && all[0].role === 'first-mate' && /^Home on the phone\.png, marked /.test(all[0].pictures[0].name) && all[0].about?.id === 'alpha-one' && /^Sent to First mate/.test(await s.page.locator('[data-recording] [data-picture-went] >> visible=true').innerText()), all)
-    await s.shot('r6-evidence')
-    await shot(2).click(); await s.rest()
-    check(`one that can’t be read says so where it did, ${s.at}`, /Evidence unavailable/.test(await s.page.locator('dialog[data-player][open]').innerText()) && !await s.layer.count())
-    await s.context.close()
-  } catch (e) { check(`could not go on among the evidence, ${theme}`, false, e.message.split('\n').slice(0, 3)) }
+  await besides(start, journal, screen)
   await browser.close()
   ended(results.length, results.filter(ok => !ok).length)
 })()
