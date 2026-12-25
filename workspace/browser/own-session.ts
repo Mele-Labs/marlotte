@@ -13,7 +13,7 @@ import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWor
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import type { Message } from '../components/about'
-import { ownAboutHTML } from '../components/own-said'
+import { boxWith, ownAboutHTML } from '../components/own-said'
 import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
 // What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
@@ -50,11 +50,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   let parts = new Map<string, CardPart[]>(), pages = new Map<string, string>()
   const cards = ownCards(host, { read: () => refresh(), write, shown: () => shown() && thread.checkVisibility() && document.visibilityState === 'visible',
     steady, near, toPlan, onward: () => { onto(); follow() }, unsaid: slug => unsaid(slug) })
-  function write() {
-    // A request of First mate's stands where the box does, and their words need the box.
-    if (asked) writes(true)
-    field.focus()
-  }
+  // A request of First mate's stands where the box does, and their words need the box.
+  function write(text?: string) { if (asked) writes(true); opening(text); field.focus() }
+  function opening(text?: string) { if (text) { field.value = boxWith(text, field.value); edited(0) } }
   // The plan waiting for a word goes back to the end when First mate has answered what was said since, so Approve is
   // under the answer. It is moved only then, and never while it writes.
   let planned: { id: string; after?: string } | undefined
@@ -1099,10 +1097,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       // Put aside for the page, it wasn't read. It is again as it comes back.
       if (missed && shown()) { missed = false; void refresh() }
     },
-    // Ready to write in, about something if it is given. Words already there are kept, below the new ones.
+    // Ready to write in, about something if it is given.
     start({ text, about }: { text?: string; about?: OwnOpen } = {}) {
       if (about) say(about, within() ? key(open!) : '')
-      if (text && !field.value.includes(text)) { field.value = [text, field.value].filter(Boolean).join('\n'); edited(0) }
+      opening(text)
       controls()
       field.focus()
       field.setSelectionRange(field.value.length, field.value.length)

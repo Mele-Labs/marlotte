@@ -143,7 +143,9 @@ A build that finds the file damaged, or from a newer build, renames it to `<role
 
 To close a row, record the replacement revision, exact check and independent result from a clean environment without the old roots. Reproducing a historical observation and qualifying a successor are different tasks. Never relocate an active dependency to simulate its absence.
 
-Left over since the messaging-only build was retired (`2ee63216`, 24 Dec 2026), to remove in one later change: the Rust feature `messaging-dialogue` with `scripts/check-dialogue-addon`, the message-inbox screens (`messagingOnly` in `workspace/`), and the `operator-test` mode of `desktop/package.mjs`.
+Left over since the messaging-only build was retired (`2ee63216`, 24 Dec 2026), to remove in one later change: the Rust feature `messaging-dialogue` with `scripts/check-dialogue-addon`, the message-inbox screens (`messagingOnly` in `workspace/`), the `operator-test` mode of `desktop/package.mjs`, and the 18 tests in `crates/marlotte-engine/src/registry/threads/guarded_post/composer/socket.rs` and `crates/marlotte-engine/src/registry/threads/guarded_post/composer/socket/engineer.rs`. Those need `--cfg crew_rehearsal`, which nothing sets any more, so they never run.
+
+The same change is to retire the offline Voyage pilot of 16 December 2026 ([its guide](crew/offline-work.md)). Since its four checks went, no end-to-end check covers it: handing a step to the other worker and back, a worker from an old generation, evidence manifests and foreign tickets.
 
 ### Read-only access to the Engine: asked for versus enforced
 
@@ -204,7 +206,7 @@ Read in the source on 23 Dec 2026. The app says the owner did something only whe
 |---|---|
 | Applies to | `inside`, `takenOut` and `standing` in `desktop/landing.cjs` |
 | Observed | Run by the delivery review in throwaway projects. Reverting the one commit inside a "Work reported" merge reads "in the project, its files have changed since", as Git records those reverts under another name. When Git has cleaned up a commit that the owner squashed away, the question about it is gone after a restart and the row says nothing |
-| Interpretation | Known and rare. Nothing is lost or merged twice. A row claims "taken out" only while Git shows it: the branch is set back to before the work, or a commit says it reverts it and the files were never back since. It is worked out anew at each look. Where only the merge of other work that brought this along was reverted, the owner is asked. Past 2,000 commits or 100 comparisons it claims nothing |
+| Interpretation | Known and rare. Nothing is lost or merged twice. A row claims "taken out" only while Git shows it: the branch is set back to before the work, or a commit says it reverts it and the files were never back since. It is worked out anew at each look. Where only the merge of other work that brought this along was reverted, the owner is asked. A step accepted after a revert goes in without the reverted files, or clashes where it changes them. First mate is told of the revert either way; the owner isn't told that the step was built on work now gone. Past 2,000 commits or 100 comparisons it claims nothing |
 | Revision and environment | `8cf0971b` and `94c132bd`, macOS 27.0, Git 2.54.0 |
 | Recheck when | Either is met in use |
 

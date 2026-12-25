@@ -30,15 +30,17 @@ const AS_NAMED = { GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null',
   GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '/dev/null', GIT_CONFIG_KEY_1: 'core.fsmonitor', GIT_CONFIG_VALUE_1: 'false',
   GIT_CONFIG_KEY_2: 'log.showSignature', GIT_CONFIG_VALUE_2: 'false' }
 
+// Those under way, so the app can stop what hangs before it goes.
+const running = new Set(), stopGit = () => { for (const child of running) child.kill() }
 function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024 } = {}) {
-  return new Promise((resolve, reject) => execFile('/usr/bin/git', ['-c', 'advice.graftFileDeprecated=false', '-C', dir, ...args], {
+  return new Promise((resolve, reject) => { const child = execFile('/usr/bin/git', ['-c', 'advice.graftFileDeprecated=false', '-C', dir, ...args], {
     encoding, timeout: 60_000, maxBuffer: limit,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: process.env.HOME ?? os.userInfo().homedir, LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1',
       ...AS_NAMED,
       GIT_AUTHOR_NAME: 'Marlotte', GIT_AUTHOR_EMAIL: 'marlotte@localhost', GIT_COMMITTER_NAME: 'Marlotte', GIT_COMMITTER_EMAIL: 'marlotte@localhost',
       ...(index ? { GIT_INDEX_FILE: index } : { GIT_OPTIONAL_LOCKS: '0' }) },
     // A list between NULs is left as it is: a file's name may begin with a space.
-  }, (error, out) => error ? reject(Object.assign(error, { stdout: out })) : resolve(encoding !== 'utf8' || out.includes('\0') ? out : out.trim())))
+  }, (error, out) => { running.delete(child); if (error) reject(Object.assign(error, { stdout: out })); else resolve(encoding !== 'utf8' || out.includes('\0') ? out : out.trim()) }); running.add(child) })
 }
 
 // Whether `commit` is in the history of `tip`. Neither when one of them isn't there.
@@ -158,4 +160,4 @@ function shared(steps) {
   return steps
 }
 
-module.exports = { AS_NAMED, git, holds, keep, reader, under, refTo, shared, workOf }
+module.exports = { AS_NAMED, git, holds, keep, reader, under, refTo, shared, stopGit, workOf }

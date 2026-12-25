@@ -11,6 +11,7 @@ const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 const { typing, saving, apart, writingOn } = require('./cards-typing-press.cjs')
 const { scrolling } = require('./cards-scroll-press.cjs')
+const { places } = require('./cards-place-press.cjs')
 const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
@@ -58,7 +59,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
     const on = {}, sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
     window.development = { read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub(), draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
-      follow: sub(), menu: sub(), history: async () => ({ history: '', ship: { id: 'ship', name: 'Studio Bookings', destinations: ['home', 'conversations'], history: '' } }),
+      follow: sub(), menu: fn => { window.__menu = fn; return () => {} }, history: async () => ({ history: '', ship: { id: 'ship', name: 'Studio Bookings', destinations: ['home', 'conversations'], history: '' } }),
       readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub(), ready: () => {} }
     new Function('require', 'process', preload)(() => ({
       contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') window.offlineVoyage = value } },
@@ -110,7 +111,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
-;pieces(6, 978, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 1016, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
@@ -590,7 +591,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         if (gap === 60) { await page.waitForTimeout(300); await box.locator('[data-quiz-back]').click({ force: true }); await page.waitForTimeout(200); check(`double skip, ${width}: Back pressed on purpose 0.7 s later goes back`, await box.locator('[id$=quiz-title]').textContent() === quiz[0].question, await text(box)) }
       } finally { await s.close() }
     })
-    await saving(tools, browser); await apart(tools, browser); await writingOn(tools, browser); await scrolling(tools, browser)
+    await saving(tools, browser); await apart(tools, browser); await writingOn(tools, browser); await scrolling(tools, browser); await places(tools, browser)
     // Taken back and asked again, with an answer half written.
     for (const later of [false, true]) await part(`asked again ${later}`, async () => {
       const s = await start(browser), { page } = s, box = page.locator('[data-own-quiz]'), kept = page.locator('[data-own-thread] [data-kept-words]'), HALF = 'Ask the teachers first', name = `asked again${later ? ' later' : ' at once'}`

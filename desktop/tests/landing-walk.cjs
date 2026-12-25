@@ -138,7 +138,7 @@ async function byCommand() {
   await pressAll('Home, one to merge', homeAll, '[data-quiz-press=leave]')
   // Where each leads, scrolled clear of the message box, which lies over the end of Home.
   const bare = async id => assert.equal(await me.evaluate(`(() => { const b = document.getElementById('${id}'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(top) ? '' : top?.outerHTML.slice(0, 200) ?? 'nothing there' })()`), '')
-  await home_(); await bare('home-new-voyage'); await me.click('#home-new-voyage'); await me.until(`document.activeElement.matches('textarea[data-crew-composer]') && document.activeElement.value.startsWith('New Voyage')`, 'First mate’s box to begin a Voyage')
+  await home_(); await bare('home-new-voyage'); await me.click('#home-new-voyage'); await me.until(`document.activeElement.matches('textarea[data-crew-composer]') && document.body.innerText.includes('Say what you want in the conversation.')`, 'the page a new Voyage begins on, and First mate’s box ready')
   await home_(); await bare('home-new-page'); await me.click('#home-new-page'); await me.until(`[...document.querySelectorAll('[data-page-editor]')].some(p => p.getClientRects().length)`, 'a new Page to write in')
   await tab('overview')
   const command = await me.evaluate(`document.querySelector('[data-needs] [data-merge-command] code').textContent`)
@@ -157,8 +157,11 @@ async function half() {
   try {
     await opened(); await accept('s3'); await tab('overview'); await needs(`“${TITLES[2]}” is only partly in the project`)
     await wide('takes out the ones that went in, then tries again.', '2-half-done')
+    // Tried again while nothing has changed, it says the same. Once it can be set right, the app does so by itself, which may
+    // be before a press.
+    await tab('overview'); await me.click('[data-needs] [data-quiz-press=bring]'); await wait(1000); await needs(`“${TITLES[2]}” is only partly in the project`)
   } finally { fs.chmodSync(work, 0o700) }
-  await tab('overview'); await me.click('[data-needs] [data-quiz-press=bring]'); await isIn('s3')
+  await isIn('s3')
   assert.equal(git('status', '--porcelain', '--untracked-files=no'), '')
 }
 async function leftOut() {
@@ -181,6 +184,13 @@ async function takenOut() {
   git('reset', '-q', '--hard', 'HEAD^'); await tab('plan')
   await row('s5', 'and has been taken out since.'); await bothOf('s5', '4-taken-out')
   await wait(6000); assert.ok(!there('s5'), 'it isn’t put back')
+  // Put in again and reverted, the same commit would do nothing, so the way back is First mate.
+  await me.click('article[data-step=s5] [data-quiz-press=bring]'); await isIn('s5')
+  git('revert', '--no-edit', '-m', '1', 'HEAD'); const by = git('rev-parse', 'HEAD').slice(0, 7); await tab('plan')
+  await row('s5', 'and has been taken out since.', 'Discuss with First mate'); await bothOf('s5', '4-reverted'); assert.equal(await me.evaluate(`!!document.querySelector('article[data-step=s5] [data-quiz-press=bring]')`), false)
+  await me.click('article[data-step=s5] [data-discuss-step]')
+  await me.until(`document.activeElement.matches('textarea[data-crew-composer]') && / was taken out of the project by commit ${by}\\. Can you bring it back\\?$/.test(document.activeElement.value)`, 'the message to First mate, ready to send')
+  if (shots) await both('5-discuss')
 }
 // All five are accepted, so this is the Voyage once its work is finished.
 async function finished() {

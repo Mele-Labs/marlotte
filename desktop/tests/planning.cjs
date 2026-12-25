@@ -20,6 +20,7 @@ const { wait, start, open, stop } = require('./fixtures/desktop-walk.cjs')({ ele
 const V = 'remind-students-before-class'
 const first = [{ title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.', role: 'first-mate' }, { title: 'Write the message', outcome: 'You can read the words.', role: 'first-mate' }]
 const next = [{ id: 's1', title: 'Show it on the lock screen', outcome: 'A reminder shows on a phone.', role: 'first-mate' }, { id: 's2', title: 'Write the message in both languages', outcome: 'You can read the words.', role: 'first-mate' }]
+let walked = false
 test('planning', { timeout: 240_000 }, async t => {
   t.after(stop)
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
@@ -111,7 +112,7 @@ test('planning', { timeout: 240_000 }, async t => {
   await wait(400)
   await both('8-plan')
   await me.click('[data-in-app^="marlotte:page/"]')
-  await me.until(`document.querySelector('section.pages')?.innerText.includes('Reminders go to the lock screen because it is free.')`, 'its Page')
+  await me.until(`document.querySelector('section.pages:not([hidden], [data-under])')?.innerText.includes('Reminders go to the lock screen because it is free.')`, 'its Page')
   await both('9-plan-page')
   // Nothing starts before that.
   await mate()
@@ -158,11 +159,12 @@ test('planning', { timeout: 240_000 }, async t => {
   assert.deepEqual(statuses(), ['held', 'running'])
   await voyage()
   await both('16-voyage')
-  await mate(); await both('17-conversation')
+  await mate(); await both('17-conversation'); walked = true
 })
 // The same, all in the conversation, with nobody scrolling: each question and then the plan are in view when they come.
 // A button that answers takes no press in the first moment it is there (browser/settles.ts), so each is waited for.
 test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_TIMES ?? 1) }, async t => {
+  assert.ok(walked, 'not walked: the first walk stopped halfway, and its Voyage still waits for an answer here')
   t.after(stop)
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
   fs.writeFileSync(path.join(base, 'plan.json'), JSON.stringify({ first, next }))
@@ -179,7 +181,7 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
   const place = selector => me.evaluate(`(() => { const x = ${last('[data-own-plan]')}?.querySelector(${JSON.stringify(selector)}), s = document.querySelector('[data-own-scroll]'); if (!x) return; const r = x.getBoundingClientRect(); return [Math.round(r.top - s.querySelector('[data-own-head]').getBoundingClientRect().bottom), Math.round(s.getBoundingClientRect().bottom - r.bottom)] })()`)
   const inView = at => !!at && at.every(n => n >= -1)
   // Every way is walked before any of them fails.
-  const missed = [], check = (what, ok, ...seen) => ok || missed.push([what, ...seen])
+  const approved = [], missed = [], check = (what, ok, ...seen) => ok || missed.push([what, ...seen])
   for (let n = 0; n < Number(process.env.PLANNING_TIMES ?? 1); n++) for (const size of [[1440, 900], [390, 844]]) for (const keys of [false, true]) {
     const name = `${size[0]}${keys ? ' by keys' : ''}`, skips = keys
     await mate(size)
@@ -209,9 +211,11 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
     check(name + ': what was answered is counted', said.split(' | ').at(-1) === (skips ? 'You answered 2 questions, 1 skipped' : 'You answered 3 questions'), said)
     const plan = await me.evaluate(`${last('[data-own-plan]')}.innerText`)
     if (skips) check(name + ': the plan names what was skipped', /You skipped “Which classes should send one first\?” First mate recommended “Weekly classes”\./.test(plan), plan)
-    await me.click('[data-own-thread] [data-own-plan] [data-approve-yes]'); await wait(300)
+    const mine = await me.evaluate(`window.offlineVoyage.crew.own.page('first-mate').then(p => { const i = p.items.findLast(i => i.card?.plan); return { id: i.id, voyage: i.card.voyage, plan: i.card.plan.approval?.open } })`)
+    assert.ok(mine.plan && !approved.includes(mine.voyage), name + ': its own plan waits for Approve ' + JSON.stringify(mine))
+    approved.push(mine.voyage); await me.click(`[data-own-thread] [data-id="${mine.id}"] [data-approve-yes][data-quiz-on="${mine.plan}"]`); await wait(300)
     // Closed before First mate has the approval, the app rightly says after it opens that it hasn't.
-    await me.until(`!${last('[data-own-plan] [data-approve]')}`, 'First mate to have the approval'); await idle()
+    await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => { const a = p.items.find(i => i.id === '${mine.id}').card.plan.approval; return a.answer?.choice === 'Approve' && a.told === 'sent' }) && !document.querySelector('[data-id="${mine.id}"] [data-approve]')`, 'First mate to have the approval of ' + mine.voyage); await idle()
     // A question they skipped asks for nothing once the plan made without it is approved.
     await me.quit(); me = await open('own'); await mate(size); await idle()
     const later = await given()

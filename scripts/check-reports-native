@@ -4,7 +4,7 @@
 #     scripts/check-reports-native
 #
 # Part of every landing (docs/development.md, Landing in main). It takes the heavy turn for the build
-# alone, and none while crates/ is as it was at the last build here. Then it runs beside the presses.
+# alone, and none while what it builds from is as it was at the last build here. Then it runs beside the presses.
 #
 # It covers a note and its picture saved and read back, an answer that is lost, a note written while
 # the Engine is away, and First mate listing, showing and answering a note with its own binding.
@@ -18,10 +18,12 @@ cd "$root"
 smoke="$root/crates/marlotte-crew-bridge/smoke"
 out="$root/target/structure-smoke"
 built="$root/target/reports-native"
-# What the build is made from. Nothing is said while something in it is not committed.
+# What the build is made from, by scripts/shared-build's own list. Nothing is said while something in it is not committed.
+FROM=$(sed -n 's/^FROM="\(.*\)"$/\1/p' scripts/shared-build)
+[ -n "$FROM" ] || { echo "check-reports-native: scripts/shared-build no longer says what a build is made from" >&2; exit 1; }
+# shellcheck disable=SC2086
 from() {
-    [ -n "$(git status --porcelain -- crates Cargo.toml Cargo.lock)" ] ||
-        { git rev-parse HEAD:crates HEAD:Cargo.toml HEAD:Cargo.lock; rustc -V; } | shasum | cut -d' ' -f1
+    [ -n "$(git status --porcelain -- $FROM)" ] || { git ls-tree -r HEAD -- $FROM; rustc -vV; } | shasum | cut -d' ' -f1
 }
 if [ "${1:-}" = build ]; then
     # Either would build something other than what is loaded below.
