@@ -121,12 +121,12 @@ async function unapproved(v, step) {
   try { await ask(v, v.plan.id, v.plan) } catch { return new Said(what + 'They couldn’t be asked just now. Try again. If it still fails, say in one sentence what you want to do and that it waits for them, with no tool names and none of this message.') }
   return new Said(what + 'They are asked in the app, and only Approve there counts. Their answer comes to you as a message. Say in one sentence what you want to do and that it waits for them, in plain words with no tool names and none of this message. End your turn if nothing else can go on.')
 }
-async function plan(v, steps, { page, reasons, given } = {}) {
+async function plan(v, steps, { page, reasons, given, back = [] } = {}) {
   const old = v.plan, was = lines.carry(hold.carry(old?.refs, steps, reasons), v.me === 'first-mate' && steps, given), refs = page ? [...was.filter(r => !planPage({ refs: [r] })), { kind: 'url', id: 'marlotte:page/' + page }] : was
   const next = { refs, body: { steps } }, before = lines.byId(old), ok = approval.approves(v.all ?? [], pressed, next), wait = approval.paused(v.all ?? [], pressed)
   // Nothing new starts while they want it changed. One this crew member was given before that is under way.
   const theirs = s => (v.all ?? []).some(x => x.kind === 'assignment' && x.body.step === s.id && x.body.holder.role === v.me && !v.all.some(y => y.kind === 'handback' && y.body.assignment === x.id))
-  const early = steps.find(s => approval.starts(before.get(s.id), lines.on(next, s)) && (wait && !theirs(s) || !ok(s))), full = lines.crowded(v.voyage, next, old)
+  const early = steps.find(s => !back.some(b => b.id === s.id) && approval.starts(before.get(s.id), lines.on(next, s)) && (wait && !theirs(s) || !ok(s))), full = lines.crowded(v.voyage, next, old)
   if (early || full) throw early ? await unapproved(v, early) : new Said(full)
   let entry, asked_
   try {
@@ -307,12 +307,12 @@ const tools = [
       const made = steps ? outline(steps, v.plan?.body.steps, v.all.filter(x => x.kind === 'plan')) : v.plan.body.steps, before = lines.byId(v.plan), given = lines.given(v.plan, made, steps, { wrong, wont }), refs = lines.carry(v.plan?.refs ?? [], made, given)
       const no = lines.refuses(made, refs, { situations, ...given }, v.all.some(d => d.kind === 'decision' && d.caller === v.caller && !d.refs?.length)); if (no) throw new Said(no)
       const now = made.map(s => approval.begun(s) && lines.moved(before.get(s.id), lines.on({ refs }, s)) ? { ...s, status: 'waiting' } : s)
-      const early = now.find(s => approval.begun(s) && s.status !== before.get(s.id)?.status), stopped = now.filter(s => reworded(before.get(s.id), lines.on({ refs }, s)))
+      const early = now.find(s => approval.begun(s) && s.status !== before.get(s.id)?.status), back = acceptance.restored(v.all, { refs, body: { steps: now } }, presses.book(PRESSES)), again = s => back.find(b => b.id === s.id), stopped = now.filter(s => !again(s) && reworded(before.get(s.id), lines.on({ refs }, s)))
       if (early) throw new Said(`Use voyage_step to start “${early.title}”, once the owner has approved the plan. Nothing was recorded.`)
       // A new version answers for its holds itself, so a reason it has settled doesn't stay beside it.
       const reasons = steps && Object.fromEntries(now.filter(s => s.status === 'held').map(s => [s.id, steps.find(x => x.id === s.id)?.why?.trim()])), mute = now.find(s => reasons && s.id in reasons && !reasons[s.id])
       if (mute) throw new Said(`“${mute.title}” is still on hold in this version. Give why it waits now, or set its state to waiting. Nothing was recorded.`)
-      return { ...await plan(v, now, { page, reasons, given }), page: page ?? planPage(v.plan), ...acceptance.halted(v.all, stopped, pressed) }
+      return { ...await plan(v, now.map(s => again(s) ?? s), { page, reasons, given, back }), page: page ?? planPage(v.plan), ...(back.length ? { accepted_again: back.map(s => s.title), as_accepted: 'These are just as the owner accepted them, so they are done again without new work. Stop any work on them.' } : {}), ...acceptance.halted(v.all, stopped, presses.book(PRESSES)) }
     } },
   { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }), why: S('For held: why it waits and what would let it go on, in a sentence the owner reads on the step.') }, ['voyage', 'step', 'state']),
     description: 'Mark where one step stands. It starts only once the owner pressed Approve on it as it is worded. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking. When something changes a plan they approved, hold only the steps it affects, say why on each, and let the rest carry on. Anyone but First mate marks only their own steps, and puts one on hold to ask First mate, who alone lets it go on.',
