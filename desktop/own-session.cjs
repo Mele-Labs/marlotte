@@ -40,7 +40,7 @@ const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own
 const messages = require('./own-messages.cjs')
 const { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
-const { TOOL, voyageOf } = require('./quiz.cjs')
+const { TOOL, voyageOf } = require('./quiz.cjs'), { shown } = require('./moved.cjs')
 const kept = require('./work.cjs')
 const { agents, first: agent } = require('./agents/index.cjs')
 
@@ -1482,12 +1482,13 @@ function open(cfg, o) {
       thread: [...r.thread.filter(i => i.kind === 'role' && !i.writing || i.kind === 'you' && !i.later && !i.from).slice(-3).map(i => ({ kind: i.kind, text: (mineIn(toldApart(i, carriedBy(r, i))) ?? i.text).slice(0, 600), at: i.at })),
         ...(signedOut ? [{ kind: 'event', text: 'Claude Code couldn’t sign in', at: r.thread[out]?.at ?? r.since }] : [])] }
   }
+  const carded = shown(() => quiz, i => touch(role('first-mate'), i))
   function page(name, since = 0) {
     need(NAME.test(name) && Number.isSafeInteger(since))
     const r = role(name)
     const lines = i => {
-      const { last, seq, keys, read, stands, ended, lost, ...rest } = i, card = quiz?.card(i), given = quiz?.given(i)
-      return { ...rest, ...(i.kind === 'tool' ? { action: i.action ?? agent.seen(i) } : {}), ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...given, ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
+      const { last, seq, keys, read, stands, ended, lost, ...rest } = i
+      return { ...rest, ...(i.kind === 'tool' ? { action: i.action ?? agent.seen(i) } : {}), ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...carded.given(i), ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
     }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting,
       ...(working(r) ? { began: r.turnBegan, heard: r.heard, on: on(r), ...(r.making ? { making: r.making } : {}) } : {}), ...(r.lastTurn ? { ended: r.lastTurn } : {}), sample, project: r.project, works: runs.where(r), read: notes.read(r), name_of_project: r.project && basename(r.project), folder: r.folder,
@@ -1611,7 +1612,7 @@ function open(cfg, o) {
       },
       // This Mac's record couldn't be read, so what was waiting to go is lost.
       lost: () => unread,
-      changed: () => { for (const i of mate.thread) if (quiz.card(i) || quiz.given(i)) touch(mate, i) },
+      changed: only => carded.changed(mate.thread, only),
     }
     quiz?.connect(conversation)
     rulings?.connect(conversation)
