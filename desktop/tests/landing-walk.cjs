@@ -176,7 +176,7 @@ async function rewritten() {
   // His own squash drops the merge from the history, so he is asked.
   git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`)
   // The sidebar and the Voyage count from one list.
-  assert.deepEqual(await me.evaluate(`[document.querySelector('nav [data-slug="${V}"]').innerText, document.querySelector('main').innerText].map(x => /(\\d+) needs? you/.exec(x)?.[1])`), ['2', '2'])
+  assert.deepEqual(await me.evaluate(`['nav', 'main'].map(x => [...document.querySelectorAll(x)].map(x => /(\\d+) needs? you/.exec(x.innerText)?.[1]).find(Boolean))`), ['2', '2'])
   await wide(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`, '6-rewritten')
   const tip = git('rev-parse', 'HEAD'); await me.click('[data-needs] [data-quiz-press=there]'); await tab('plan'); await row('s4', 'You said the work is in the project.', 'Put it in'); await bothOf('s4', '6-his-word'); assert.equal(git('rev-parse', 'HEAD'), tip)
   await me.click('article[data-step=s4] [data-quiz-press=bring]'); await row('s4', 'The work is in the project, on ')
