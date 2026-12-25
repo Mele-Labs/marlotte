@@ -190,7 +190,7 @@ pub(crate) fn since(was: &Path, now: &Path) -> io::Result<Since> {
     Ok(Since { written: written(was, now)?, state, copied: None })
 }
 
-fn check(conn: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn check(conn: &Connection) -> rusqlite::Result<()> {
     let first: String = conn.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;
     if first == "ok" {
         Ok(())
@@ -199,7 +199,7 @@ fn check(conn: &Connection) -> rusqlite::Result<()> {
     }
 }
 
-fn read(path: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn read(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     conn.busy_timeout(Duration::from_secs(5))?;
     Ok(conn)
@@ -284,7 +284,7 @@ fn exists(conn: &Connection, rows: &str) -> rusqlite::Result<bool> {
     conn.query_row(&format!("SELECT EXISTS ({rows})"), [], |row| row.get(0))
 }
 
-fn tables(conn: &Connection, of: &str) -> rusqlite::Result<BTreeSet<String>> {
+pub(crate) fn tables(conn: &Connection, of: &str) -> rusqlite::Result<BTreeSet<String>> {
     conn.prepare(&format!("SELECT name FROM {of}.sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))?
         .query_map([], |row| row.get(0))?
         .collect()

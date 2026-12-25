@@ -5,11 +5,13 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), processes = require('node:child_process')
 const { createHash } = require('node:crypto')
 const { test } = require('node:test')
+const { EventEmitter } = require('node:events')
 
 const opened = []
 const real = processes.execFileSync
 processes.execFileSync = (file, ...rest) => file === '/usr/bin/open' ? void opened.push(rest[0]) : real(file, ...rest)
-const { begin } = require('../installed.cjs')
+const setup = require('../setup.cjs')
+let installed = require('../installed.cjs')
 
 /** An app and its folder, set up already. `says` are the updater's answers in turn, and the last one stays. */
 function place(t) {
@@ -25,7 +27,8 @@ function place(t) {
   }
   fs.writeFileSync(bin + '/marlotte-update', `#!/bin/sh
 echo "$1" >> '${dir}/asked'
-if [ "$1" = launch ]; then echo '{"launch":"normal"}'; exit; fi
+if [ "$1" = launch ]; then echo "{\\"launch\\":\\"$(cat '${dir}/launch' 2>/dev/null || echo normal)\\"}"; exit; fi
+if [ "$1" = status ] || [ "$1" = confirm ]; then echo '{"kept":[]}'; exit; fi
 echo "{\\"ahead\\":\\"$(head -1 '${dir}/says')\\"}"
 [ "$(wc -l < '${dir}/says')" -lt 2 ] || { sed 1d '${dir}/says' > '${dir}/part'; mv '${dir}/part' '${dir}/says'; }
 `, { mode: 0o700 })
@@ -33,8 +36,9 @@ echo "{\\"ahead\\":\\"$(head -1 '${dir}/says')\\"}"
   opened.length = 0
   const pkg = { installed: { base, home: 'Fleet', profile: 'Profile', ship: 'marlotte', repo: dir, pins } }
   return {
-    dir, base,
-    start: (...says) => { fs.writeFileSync(path.join(dir, 'says'), says.join('\n') + '\n'); const plan = begin(pkg, { where: { appData: path.join(dir, 'data') }, paths() {}, lock() {} }); t.after(plan.cleanup); return plan },
+    dir, base, pkg,
+    asked: () => fs.readFileSync(path.join(dir, 'asked'), 'utf8').trim().split('\n'),
+    start: (...says) => { fs.writeFileSync(path.join(dir, 'says'), says.join('\n') + '\n'); const plan = installed.begin(pkg, { where: { appData: path.join(dir, 'data') }, paths() {}, lock() {} }); t.after(plan.cleanup); return plan },
     launches: () => fs.readFileSync(path.join(dir, 'asked'), 'utf8').split('\n').filter(line => line === 'launch').length,
   }
 }
@@ -71,4 +75,33 @@ test('once it opens, the next time counts anew', async t => {
   const plan = at.start('clear')
   assert.equal(plan.action, 'open', plan.error?.stack)
   assert.ok(!fs.existsSync(path.join(at.base, 'reopened')))
+})
+
+/** The keeper's stand-in. `answers` has what it says to each thing it is asked, or nothing for one it isn't done with. */
+function keeper(answers) {
+  const it = new EventEmitter()
+  it.kill = () => setImmediate(() => it.emit('exit', 0))
+  it.postMessage = ({ id, op }) => { if (op in answers) setImmediate(() => it.emit('message', { id, result: answers[op] })) }
+  return it
+}
+test('an update whose window was up stays, however soon it is quit, and one that never got there or lost its last copy doesn’t', async t => {
+  t.mock.method(setup, 'project', () => {})
+  t.mock.method(setup, 'crew', () => ({ state: {} }))
+  for (const [what, answers, up, confirms] of [
+    ['quit before the first copy was made', { open: {}, stop: true }, true, 1],
+    ['quit after it', { open: {}, start: null, stop: true }, true, 1],
+    ['quit before the window', { open: {}, stop: true }, false, 0],
+    ['no whole last copy', { open: {}, stop: false }, true, 0],
+  ]) {
+    const at = place(t)
+    fs.writeFileSync(path.join(at.dir, 'launch'), 'pending')
+    // One app is one process, so each has its own.
+    delete require.cache[require.resolve('../installed.cjs')]
+    installed = require('../installed.cjs')
+    assert.equal(at.start('clear').action, 'open', what)
+    const mine = await installed.open(at.pkg, { fork: () => keeper(answers), say() {}, tell() {}, gone() {}, doing() {} })
+    if (up) { const done = mine.up().catch(() => {}); if ('start' in answers) await done }
+    await mine.stop()
+    assert.equal(at.asked().filter(line => line === 'confirm').length, confirms, what)
+  }
 })

@@ -5,6 +5,7 @@
 //! The network, the disk-space probe, the signature check and the relaunch are [`Parts`], so tests pass fakes and
 //! never touch /Applications, the network or a window.
 
+mod back;
 mod cli_link;
 mod error;
 mod exchange;
@@ -54,7 +55,7 @@ pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, DESKTOP_ID, FEED
 pub use store::{Since, Written};
 pub use stage::{Codesign, Df, Disk, Downloaded, Staged, Verify};
 
-use install::{read_json, remove, write_json, Pending, SetAside, State};
+use install::{read_json, remove, write_json, Pending, State};
 use exchange::{Copy, Then, KEPT};
 use older::Candidate;
 use paths::Layout;
@@ -274,9 +275,10 @@ impl Updater {
     }
 
     /// Whether the data has to go back before the previous build or, after a failed update, this one can open it. It reads
-    /// two numbers. [`going_back`](Self::going_back) says what that leaves.
-    pub fn data_goes_back(&self) -> Result<bool, UpdateError> {
-        Ok(self.earlier_data(self.previous_build().as_deref().unwrap_or(&self.running))?.is_some())
+    /// two numbers. None when it cannot tell, as when the store is damaged or gone: the app asks before that is put right.
+    /// [`going_back`](Self::going_back) says what it leaves, or why it cannot.
+    pub fn data_goes_back(&self) -> Option<bool> {
+        self.earlier_data(self.previous_build().as_deref().unwrap_or(&self.running)).ok().map(|copy| copy.is_some())
     }
 
     /// The store that goes in for `copy`'s build. The Engine that wrote the data makes it: the running build's or, after
@@ -405,11 +407,7 @@ impl Updater {
             });
         }
         // Data that goes back at this start. Once anything was written it stays aside, and no start takes long over it.
-        let goes = match (self.aside(), self.state().aside) {
-            (Some(_), Some(SetAside { aside, .. })) => store::state(&self.live())? == aside.state,
-            _ => false,
-        };
-        Ok(if goes { Ahead::Return } else { Ahead::Clear })
+        Ok(if self.data_comes_back() { Ahead::Return } else { Ahead::Clear })
     }
 
     /// Call first thing at launch, before any window opens. A new build's second launch without
@@ -651,9 +649,11 @@ impl Updater {
     fn install(&self, staged: &Staged, windows: Vec<WindowState>) -> Result<(), UpdateError> {
         let layout = &self.layout;
         let to = &staged.build.tag;
-        let before = self.snapshot()?;
         // When a build that failed upgraded the data, the running one cannot open it either, and the copy it can open stays.
-        let before = self.earlier_data(&self.running)?.unwrap_or(before);
+        // First, as data that is gone would have a copy of nothing push out a good one.
+        let earlier = self.earlier_data(&self.running)?;
+        let before = self.snapshot()?;
+        let before = earlier.unwrap_or(before);
         write_json(&layout.session(), &self.session(to, windows))?;
         let pending = Pending {
             build: to.clone(),
@@ -693,7 +693,7 @@ impl Updater {
         self.layout.data.join(STORE)
     }
 
-    /// The snapshot that `build` can open, when the data now has a later schema than it.
+    /// The snapshot that `build` can open, when the data now has a later schema than it. An error when that cannot be told.
     fn earlier_data(&self, build: &str) -> Result<Option<PathBuf>, UpdateError> {
         let Some(before) = self.state().before.filter(|before| before.ends_with(&format!("-{build}"))) else { return Ok(None) };
         let now = store::schema(&self.live())?;
@@ -702,6 +702,9 @@ impl Updater {
             return Err(UpdateError::Io { cause: format!("the copy {before} from before the update is gone") });
         }
         let was = store::schema(&copy.join(STORE))?;
+        if was.unwrap_or(0) > 0 && now.unwrap_or(0) == 0 {
+            return Err(UpdateError::Io { cause: "Marlotte's data is not there, or it is empty".into() });
+        }
         // With no store from before, the Engine of that build made none, and a new one is not in its way.
         Ok((was.is_some() && now > was).then_some(copy))
     }
@@ -760,29 +763,6 @@ impl Updater {
             let _ = engine.start();
         }
         result
-    }
-
-    /// Once the build gone back to never started and this one is back: takes back the data it had, if what took its place
-    /// is still as it was put there. If anything changed meanwhile, [`aside`](Self::aside) names it and the person decides.
-    /// The Engine that build may have left running is stopped first. One that stays, or is not ours, is an error: opening
-    /// beside it would put what is written next in the wrong data.
-    fn take_data_back(&self) -> Result<(), UpdateError> {
-        let Some(name) = self.aside() else { return Ok(()) };
-        let Some(SetAside { aside, .. }) = self.state().aside else { return Ok(()) };
-        let folder = self.layout.kept().join(&name);
-        let (copy, live) = (folder.join(KEPT), self.live());
-        let now = store::state(&live)?;
-        if now == aside.state {
-            let lock = left::lock(&self.layout, &live)?;
-            // The Engine that was stopped for it may have written up to that moment.
-            if store::state(&live)? != aside.state {
-                return Ok(());
-            }
-            self.exchange_data(&copy, &folder, lock)?;
-        } else if now != store::state(&copy)? {
-            return Ok(());
-        }
-        self.nothing_aside()
     }
 
     /// Returns the tag of the build gone back to.

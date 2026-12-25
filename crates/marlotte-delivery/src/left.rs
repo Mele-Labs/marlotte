@@ -49,6 +49,11 @@ pub(crate) fn record(layout: &Layout, build: &str, pid: u32) -> Result<(), Updat
     Ok(write_json(&layout.engine(), &Started { pid, started, program, build: build.to_string() })?)
 }
 
+/// When a build of this app last wrote down an Engine it had started, as a [`stamp`](crate::log::stamp). None when never.
+pub(crate) fn last(layout: &Layout) -> Option<String> {
+    Some(crate::log::stamp(std::fs::metadata(layout.engine()).ok()?.modified().ok()?))
+}
+
 /// The lock on the store at `live`, after stopping the Engine that this Marlotte started, if that has it. An error, with
 /// the data as it was, when it does not stop or when another program has it.
 pub(crate) fn lock(layout: &Layout, live: &Path) -> Result<store::Lock, UpdateError> {

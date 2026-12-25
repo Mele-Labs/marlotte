@@ -216,6 +216,20 @@ test('with only the data left to go back, it is put back after the app let go of
   }
 })
 
+test('when the updater can’t tell whether the data goes back, it is never taken to stay', async () => {
+  for (const previous of [BUILDS[0], null]) {
+    const { own, did } = make({ status: { previous, dataGoesBack: null } })
+    assert.equal((await own.read()).returns, false, 'nor is it offered to go back')
+    assert.equal((await own.act('count')).leaving.state, 'seen')
+    assert.ok(did.includes('halt') && did.indexOf('halt') < did.findIndex(line => line.startsWith('count')), 'it is counted with the Engine stopped')
+    const refused = make({ status: { previous, dataGoesBack: null }, refuse: 'count' })
+    await assert.rejects(refused.own.act('count'))
+    const view = await refused.own.read()
+    assert.deepEqual([view.leaving, view.state, !!view.problem], [null, 'idle', true])
+    assert.ok(refused.did.includes('resume'))
+  }
+})
+
 test('kept data is brought back only by the name that was counted', async () => {
   const { own, did, children } = make({ status: { kept: [{ name: 'a' }, { name: 'b' }] } })
   await own.act('countKept', 'a')

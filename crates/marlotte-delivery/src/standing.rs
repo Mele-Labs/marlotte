@@ -49,6 +49,17 @@
 //! opens and the data in its place is just as it was put there, R takes its own back. If anything was written meanwhile,
 //! nothing moves: the name stays, whatever the person dismisses, until they bring that data back.
 //!
+//! No start stops because the data in its place is damaged or gone, as the app's keeper is what puts that right, from its
+//! own copies. The keeper has none of data that was only just put there, so then R takes its own back here:
+//!
+//! | The data in its place | R's own | The start of R |
+//! |---|---|---|
+//! | as it was put there | whole | takes its own back |
+//! | damaged or gone, and no Engine was started since it was put there | whole | nothing was written: takes its own back, and what is damaged goes to `Set aside/` |
+//! | damaged or gone, and an Engine was | whole | moves nothing and names its own. The keeper puts its last copy in |
+//! | any | damaged or gone | moves nothing |
+//! | cannot be read, as without permission | any | moves nothing, and the app says why it cannot open it |
+//!
 //! **An Engine still running at that start.** N may have started its Engine and never a window, and that Engine has the data.
 //!
 //! | Engine | The start of R |

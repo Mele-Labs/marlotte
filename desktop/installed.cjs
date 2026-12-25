@@ -15,7 +15,7 @@
 //              the daily app's. So a folder that is refused has nothing written in it, and no log either
 //     keep     the Engine starts, on exactly this folder and with nothing of the app's environment. From 2 seconds on, a small
 //              window says that Marlotte is opening (opening.cjs)
-//     confirm  once the window is up, marlotte-update is told that this build works
+//     confirm  once the window is up, marlotte-update is told that this build works, or as it quits if that comes first
 // Quitting goes the other way: the window, the crew, the Engine, the last copy, and then an update if one waits.
 const fs = require('node:fs')
 const path = require('node:path')
@@ -141,7 +141,9 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
     waiting.delete(message.id)
     message.error === undefined ? asked?.resolve(message.result) : asked?.reject(Object.assign(Error(message.error), { plain: message.plain, slow: message.slow }))
   })
-  let ending = false, whole = false
+  let ending = false, whole = false, shown = false, confirming
+  // Once, however it comes to it.
+  const confirm = () => confirming ??= updater(own.update, ['confirm', ...data])
   keeper.on('exit', code => {
     for (const { reject } of waiting.values()) reject(Error(GONE))
     waiting.clear()
@@ -159,6 +161,8 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
     if (!kept) say('It stopped without a last copy')
     ending = true
     keeper?.kill()
+    // Quit before the first copy was made: the window was up and the last copy is whole, so the build works all the same.
+    if (kept && shown && launch.launch === 'pending') await confirm().catch(error => say(`The new build was not confirmed: ${error.message}`))
     return kept
   })()
   // Whatever stops it here, the Engine doesn't stay behind.
@@ -177,9 +181,10 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
       updater: args => updater(own.update, args),
       /** The window is up: the build works, and copies begin. */
       async up() {
+        shown = true
         for (const one of kept.notes ?? []) tell(one, () => ask('closed', one.id).catch(error => say(`An alert will be shown again: ${error.message}`)))
         await ask('start')
-        if (launch.launch === 'pending') await updater(own.update, ['confirm', ...data])
+        if (launch.launch === 'pending') await confirm()
       },
       halt: () => ask('halt'),
       resume: () => ask('resume'),

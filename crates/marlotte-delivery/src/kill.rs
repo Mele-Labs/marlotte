@@ -31,8 +31,8 @@ pub(crate) fn step() {
 }
 
 const B60: &str = "build-60-abcdef0";
-const B61: &str = "build-61-abcdef0";
-const STORE: &str = "Fleet/fleet.sqlite";
+pub(crate) const B61: &str = "build-61-abcdef0";
+pub(crate) const STORE: &str = "Fleet/fleet.sqlite";
 
 fn store(world: &World) -> Connection {
     Connection::open(world.data().join(STORE)).unwrap()
@@ -48,7 +48,7 @@ fn decide(world: &World, decision: &str) {
 }
 
 /// The Pages in a store, and the decisions.
-fn pages_in(path: &Path) -> Vec<String> {
+pub(crate) fn pages_in(path: &Path) -> Vec<String> {
     let conn = Connection::open(path).unwrap();
     let decides: bool = conn.query_row("SELECT count(*) FROM sqlite_schema WHERE name = 'ship_decision'", [], |row| row.get(0)).unwrap();
     let decisions = if decides { "UNION ALL SELECT decision FROM ship_decision" } else { "" };
@@ -89,7 +89,7 @@ fn switch(world: &World) -> Result<(), crate::UpdateError> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Doing {
+pub(crate) enum Doing {
     /// 60 with Page `a` installs 61.
     Switch,
     /// 61 upgraded the data, and wrote `b` and the decision `d`. It goes back.
@@ -109,7 +109,7 @@ enum Doing {
 const ALL: [Doing; 7] = [Doing::Switch, Doing::Back, Doing::Confirm, Doing::BackAgain, Doing::NeverOpened, Doing::Return, Doing::BringBack];
 
 /// The world just before. With `whole`, the Engine cannot take data back, so the copy from before goes in whole.
-fn before(doing: Doing, whole: bool, dir: Dir) -> World {
+pub(crate) fn before(doing: Doing, whole: bool, dir: Dir) -> World {
     let mut world = World::new_in(dir, B60);
     world.older.refuses.set(whole);
     fs::create_dir_all(world.data().join("Fleet")).unwrap();

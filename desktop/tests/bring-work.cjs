@@ -352,6 +352,24 @@ test('what is in no copy as it is about to be emptied stops it, with nothing cha
   }
 })
 
+// As desktop/tests/installed.cjs has the real app leave it: the same box with another time, in another order.
+test('a Marlotte that was only opened after bringing and going back says nothing of words, and one letter more does', () => {
+  const base = fresh(), file = path.join(base, HOSTS, 'own-drafts-v1/drafts.json'), its = path.join(trial, HOSTS, 'own-drafts-v1/drafts.json'), was = fs.readFileSync(its)
+  const mate = { text: 'Half a sentence', since: '2026-12-25T06:29:22.087Z', sent: [], carried: [{ key: 've_1:ve_2', press: PAGE, message: PAGE }] }, put = (to, at, box) => fs.writeFileSync(to, JSON.stringify({ at, 'first-mate': box }), { mode: 0o600 })
+  put(its, 1, mate)
+  try {
+    fs.rmSync(moved, { force: true })
+    well(run(base))
+    put(file, 2, Object.fromEntries(Object.entries(mate).reverse()))
+    fs.writeFileSync(path.join(base, HOSTS, 'sitting-abc123/pending.json'), '{"version":1,"actions":[]}', { mode: 0o600 })
+    well(run(base, ['--back']))
+    well(run(base))
+    put(file, 3, { ...mate, text: 'Half a sentence.' })
+    well(run(base, ['--back']))
+    refuses(base, /before you went back\.\nThat was words that aren’t sent or saved yet \(own-drafts-v1\)/)
+  } finally { fs.writeFileSync(its, was) }
+})
+
 test('answers that were sent are not called unsent, and one in any other state is', () => {
   for (const states of [['recorded', 'stale'], ['recorded', 'waiting'], ['stale', 'a state from later'], ['recorded', undefined]]) {
     const base = fresh()

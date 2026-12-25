@@ -96,6 +96,31 @@ pub(crate) fn prepare<'a>(layout: &'a Layout, lock: store::Lock, copy: Copy, now
     }
 }
 
+/// Puts `copy` where the store is gone or damaged. Nothing can be read from what is there, so it takes no exchange: it is
+/// moved to `aside`, with what SQLite kept beside it, and only then does the copy go in. After a kill at any step there is
+/// still no whole store, and the same is done again. The lock is the Engine's.
+pub(crate) fn instead(layout: &Layout, _lock: store::Lock, copy: Copy, aside: &Path) -> io::Result<()> {
+    tidy(layout)?;
+    let (live, incoming) = (layout.data.join(STORE), layout.incoming());
+    store::copy(copy.store, &incoming)?;
+    crate::step();
+    // First, as nothing looks for them any more once the store is in place.
+    attachments(copy.from, &layout.data)?;
+    crate::step();
+    // The store last: as long as it is there, what is beside it belongs to it.
+    for end in ["-wal", "-shm", "-journal", ""] {
+        let from = PathBuf::from(format!("{}{end}", live.display()));
+        if from.symlink_metadata().is_ok() {
+            private_dir(aside)?;
+            fs::rename(&from, aside.join(format!("{KEPT}{end}")))?;
+            crate::step();
+        }
+    }
+    fs::rename(&incoming, &live)?;
+    crate::step();
+    live.parent().map_or(Ok(()), sync)
+}
+
 impl Ready<'_> {
     pub fn swap(self) -> io::Result<()> {
         // What is left after it is tidying, which dropping this does, or else the next launch.

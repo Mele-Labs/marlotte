@@ -31,6 +31,10 @@ const OFFERED = 60_000 // between looks at whether the folder of offers has chan
 const trouble = ({ kind, error, needed, free }) => ({ kind: kind ?? 'unknown', details: error, ...(kind === 'noRoom' ? { needed, free } : {}) })
 const as = kind => error => { throw Object.assign(error, { line: { kind } }) }
 
+// The updater can't always tell whether the data has to go back too (`null`): it is damaged or gone. That is never taken for
+// data that stays. A count then says how it is, or why it can't.
+const stays = status => status.dataGoesBack !== null && !status.dataGoesBack
+
 const label = tag => /^(?:local|build)-(\d+)-/.exec(tag ?? '') ? 'Build ' + /-(\d+)-/.exec(tag)[1] : tag
 /** What the window is told, from what the updater said last and what goes on. */
 const shows = (status, { state, problem, progress, waits, leaving, counts, finished }) => ({
@@ -214,8 +218,8 @@ function updates({ installed, held, quit, relaunch, phase, changed, say, front =
     set('counting')
     try {
       await look()
-      if (!name && !status.previous && !status.dataGoesBack) throw Error('There is no earlier build to go back to')
-      if (name || status.dataGoesBack) await halt()
+      if (!name && !status.previous && stays(status)) throw Error('There is no earlier build to go back to')
+      if (name || !stays(status)) await halt()
       if (dropped) return await resume()
       const found = await installed.updater(['count', ...data, ...(name ? ['--name', name] : [])])
       if (dropped) return await resume()

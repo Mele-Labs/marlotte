@@ -13,7 +13,8 @@
 //!
 //! `count` answers with `written`, the counts for the person to read, `copied` when the copy from before the update goes in
 //! whole, and `state`, which is what they agree to. That is the data's exact state, so when anything has changed since, the
-//! answer is an error with all three anew, to ask again. `status` only says with `dataGoesBack` whether to count.
+//! answer is an error with all three anew, to ask again. `status` only says with `dataGoesBack` whether to count, or null
+//! when it cannot tell. The app asks before it puts damaged data right, so nothing about the data is an error there.
 //!
 //! Every error has a `kind`, which the window has its own sentence for: see [`UpdateError::kind`]. `error` is the detail.
 //!
@@ -267,7 +268,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
                 "builds": builds,
                 "problem": problem,
                 "previous": updater.previous_build().map(|tag| json!({ "tag": tag, "label": label(&tag) })),
-                "dataGoesBack": updater.data_goes_back()?,
+                "dataGoesBack": updater.data_goes_back(),
                 "recovery": recovery.as_ref().map(|recovery| recovery.message()),
                 "failed": recovery.as_ref().map(|recovery| label(&recovery.failed)),
                 "unseen": recovery.as_ref().is_some_and(|recovery| !recovery.seen),

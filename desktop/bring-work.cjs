@@ -21,6 +21,7 @@ const fs = require('node:fs'), path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const looksAt = require('./trial-moved.cjs').at, { gone } = require('./keeper-others.cjs')
 const { notMoved, partMoved } = require('./keeper-words.cjs')
+const beside = require('./bring-wrote.cjs'), { unsent } = beside
 
 const refuse = (message, detail) => { throw Object.assign(Error(message), { said: true, detail }) }
 const json = file => { try { return JSON.parse(fs.readFileSync(file)) } catch (error) { if (error.code === 'ENOENT') return undefined; throw error } }
@@ -109,11 +110,6 @@ function cannot({ base, copies }, keep, said, missing) {
 
 /** Whether what `bringing` says goes on. If not, nothing has changed, and the copies are dropped. */
 const goesOn = said => Boolean(said?.copy && !said.failed && (said.going || !said.trial || !said.moves || fs.existsSync(movedOf(said.trial))))
-
-// An empty message box has `since`, when its record began.
-const blank = value => value === '' || value === null || ['number', 'boolean'].includes(typeof value) || typeof value === 'object' && Object.entries(value).every(([key, x]) => key === 'since' || blank(x))
-// An answer that reached the Engine, or that nothing asks for any more. One in any other state has not been sent.
-const unsent = ({ state }) => !['recorded', 'stale'].includes(state)
 
 /** `at` is what keeper() is given, and `keep` what it gives back. `step` is for the tests, which stop at each one. */
 function bringer(at, keep, step = () => {}) {
@@ -230,31 +226,16 @@ function bringer(at, keep, step = () => {}) {
     return { before, copy }
   }
 
-  // What only opening the app leaves in the store is not the owner's.
-  const NOT = /^(receipts|events|idempotency|schema_migrations|settings|meta|ship_look|crew_owner|crew_owner_replaced|crew_role|crew_claim|crew_binding)$/
-  /** What a file beside the store has of the owner's, in words, or undefined. */
-  function wrote(file, bytes) {
-    if (file.startsWith(profile + '/') || file === crew + '/own-project.json') return
-    // The app says in there that it goes by it. Every other line is a press, or a kind that this doesn't know.
-    if (file === crew + '/presses-v1.jsonl') return bytes.toString().split('\n').some(line => line && line !== '["told"]') ? 'answers you gave' : undefined
-    const talk = /\/[a-z-]+(?<!-messages)\.own\.json$/.test(file)
-    let value
-    try { value = JSON.parse(bytes) } catch { value = 'something' }
-    if (/\/sitting-[^/]+\/pending\.json$/.test(file) && Array.isArray(value?.actions)) value = value.actions.filter(unsent)
-    if (talk ? typeof value !== 'object' || value?.session : !blank(value?.actions ?? value?.messages ?? value)) return talk ? 'a conversation' : `words that aren’t sent or saved yet (${path.basename(path.dirname(file))})`
-  }
-  const NAMES = { page_version: 'a Page', crew_message: 'a message to your crew', voyage_entries: 'a Voyage', reports: 'a note' }
   const joined = found => found.length ? [...new Set(found)].join(', ') : undefined
   /** What the owner wrote in this app, in words, or undefined. */
-  const written = () => joined([...keep.rowsIn(store).filter(name => !NOT.test(name)).map(name => NAMES[name] ?? `something in ${name}`),
-    ...Object.entries(keep.words(base)).map(([file, bytes]) => wrote(file, bytes)).filter(Boolean)])
+  const written = () => joined([...beside.stored(keep, store),
+    ...Object.entries(keep.words(base)).map(([file, bytes]) => beside.wrote(file, bytes, { profile, crew })).filter(Boolean)])
   /** What is in a store and the files beside it that `copy` doesn't have, in words, or undefined. CANT when that copy can't say. */
   const CANT = Symbol('no copy to compare with')
   function since(from, files, copy) {
     if (!keep.good(copy)) return CANT
-    const had = keep.listed(copy), found = Object.entries(files).filter(([file, bytes]) => !had[file]?.equals(bytes) && !/\/[a-z-]+(?<!-messages)\.own\.json$/.test(file)).map(([file, bytes]) => wrote(file, bytes)).filter(Boolean)
-    const more = keep.rowsIn(from).filter(name => !NOT.test(name) && keep.lost(from, keep.inCopy(copy), one => one === name))
-    return joined([...more.map(name => NAMES[name] ?? `something in ${name}`), ...found])
+    const found = beside.since(files, keep.listed(copy), { profile, crew })
+    return joined([...beside.stored(keep, from, keep.inCopy(copy)), ...found])
   }
   const goneCopy = copy => `The copy of what was brought is gone or can’t be read, so there is nothing to compare it with: ${path.join(copies, copy)}\nNothing was changed.`
 

@@ -60,6 +60,7 @@ APP_WRITES = {
     "desktop/keeper-others.cjs": (1, "beside the copies, which files the owner was told are in none (`told.json`). The files that keeper.cjs doesn't know, put into a copy and back from it, go through its own write"),
     "desktop/keeper-main.cjs": (1, "the store from such a copy, put back before the Engine starts because the one there is lost or damaged"),
     "desktop/bring-work.cjs": (8, "how far a move of the owner's work from the trial has got (`bringing`), the mark in the trial's folder that its work has moved (`moved`), the records beside the copies that --back goes by, and which process holds the trial closed. They have to be there while no Engine runs. The work itself is a whole store that an Engine wrote, and the files beside it"),
+    "desktop/bring-wrote.cjs": (2, "nothing: it opens a store of the Engine's read-only, while no Engine runs, to tell what the owner did in it from what an Engine writes by itself"),
     "desktop/setup.cjs": (1, "before there is an Engine to ask: how far the first open got in making this app's folder (`setup.json`), which folder holds the answers not sent yet (`crew.json`), and which project the crew works in until the owner chooses another (`own-project.json`)"),
     **{f"desktop/{name}.cjs": (count, "Earlier") for name, count in {
         "agent-custody": 2, "assignment": 1, "attended": 2, "build": 2, "crew-host": 4, "crew-review": 1,
