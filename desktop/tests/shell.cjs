@@ -42,6 +42,7 @@ const handback = (id, title, hseq, extra = {}) => ({ level: 'recorded', at, id, 
     handback: { level: 'recorded', at, entry: 'hb-' + id, seq: hseq, outcome: 'Done.', claims: [], commits: [], refs: [] }, ...extra } })
 
 // One row in Needs you: its diamond, its question, and Open, described by the question.
+const resultCard = (entry, title) => new RegExp(`<li data-need="${entry}" data-need-card>(?:(?!</li>)[^])*data-open-handback="${entry}" id="need-${entry}">(?:<[^>]+>)*${title}<(?:(?!</li>)[^])* finished this<(?:(?!</li>)[^])*id="open-${entry}" data-open-handback="${entry}"[^>]*aria-describedby="need-${entry}">Look at it</button>`)
 const needRow = (entry, attr) => new RegExp(`<li data-need="${entry}"><span data-diamond>[\\s\\S]*?<p id="need-${entry}">[\\s\\S]*?<button type="button" id="open-${entry}" ${attr}="${entry}"[^>]*aria-describedby="need-${entry}">Open</button>`)
 
 test('the overview: the title as h1 with no label over it, that focus can land on, then Needs you, the plan, the handoff and Decided in that order', () => {
@@ -199,8 +200,7 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
   const b = band(journalHTML(v))
   assert.match(b, /data-needs-you="several"[\s\S]*<span data-count>3<\/span>/)
   // Oldest first across both kinds: step 2's handback, step 1's, then the decision.
-  assert.match(b, needRow('as-s2', 'data-open-handback'))
-  assert.match(b, /<p id="need-as-s2">Review step 2, Lay out the overview<\/p>/)
+  assert.match(b, resultCard('as-s2', 'Lay out the overview'))
   assert.ok(b.indexOf('data-need="as-s2"') < b.indexOf('data-need="as-s1"') && b.indexOf('data-need="as-s1"') < b.indexOf('data-need="d1"'))
   assert.deepEqual(keys(v), ['result:as-s2', 'result:as-s1', 'question:d1'])
   assert.equal(journalWaiting(v), '1 question and 2 reviews wait on you in Desktop restyle')
@@ -222,7 +222,7 @@ test('handbacks: open ones need you beside the decisions, oldest first, and open
   }
   // Read only: listed and open, with Open to its step.
   const ro = view({ steps: [s2] })
-  assert.match(band(journalHTML(ro)), needRow('as-s2', 'data-open-handback'))
+  assert.match(band(journalHTML(ro)), resultCard('as-s2', 'Lay out the overview'))
   assert.deepEqual(keys(ro), ['result:as-s2'])
 })
 

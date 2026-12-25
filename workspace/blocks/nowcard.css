@@ -5,23 +5,63 @@
 [data-theme=fieldnotes] .development [data-now-card] { box-shadow: inset 0 0 0 var(--talk-rule) var(--divider); }
 .development [data-now-card] + [data-now-card] { margin-top: var(--talk-space-12); }
 .development [data-now-face] { align-self: start; }
-.development [data-now-face] > :is(img, picture, .face) { width: var(--face); height: var(--face); }
+.development [data-now-face] > :is(img, picture, .face) { width: var(--face); height: var(--face); margin: 0; }
+.development [data-now-face] > picture { overflow: hidden; }
 .development [data-now-face] > [data-monogram] { display: grid; place-content: center; color: var(--ink-2); font-weight: 600; }
 .development [data-now-says] { min-width: 0; overflow-wrap: anywhere; }
 .development [data-now-says] > p, .development [data-now-says] [data-hold] > p { margin: var(--talk-space-2) 0 0; color: var(--ink-2); line-height: 1.4; }
 /* The title is the press, and the whole card is its target. What else can be pressed lies over it. */
-.development [data-journal] [data-now-says] > button[data-open-step][data-open-step] { position: static; display: block; width: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 1.15em; font-weight: 650; line-height: 1.3; text-align: start; text-wrap: balance; white-space: normal; }
-.development [data-journal] [data-now-says] > button[data-open-step][data-open-step]::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
-.development [data-journal] [data-now-says] > button[data-open-step][data-open-step]:focus-visible { outline: 0; }
-.development [data-journal] [data-now-says] > button[data-open-step][data-open-step]:focus-visible::after { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development [data-journal] [data-now-says] > button[type][type] { position: static; display: block; width: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 1.15em; font-weight: 650; line-height: 1.3; text-align: start; text-wrap: balance; white-space: normal; }
+.development [data-journal] [data-now-says] > button[type][type]::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.development [data-journal] [data-now-says] > button[type][type]:focus-visible { outline: 0; }
+.development [data-journal] [data-now-says] > button[type][type]:focus-visible::after { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
 .development [data-now-card]:hover [data-now-says] > button { text-decoration: underline; text-underline-offset: .2em; }
 .development [data-now-card] :is(button, a, summary):not([data-now-says] > button) { position: relative; z-index: 1; }
 .development [data-now-band] { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-6) var(--talk-space-10); min-height: var(--desk-target); margin: var(--talk-space-14) calc(-1 * var(--talk-space-16)) 0; padding: var(--talk-space-10) var(--talk-space-16); background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--ink); line-height: 1.35; }
 .development [data-now-band][data-tone=quiet] { background: color-mix(in srgb, var(--ink-2) 10%, transparent); }
 .development [data-now-band][data-tone=attention] { background: color-mix(in srgb, var(--attention) 14%, transparent); }
+.development [data-now-band][data-tone=failure] { background: color-mix(in srgb, var(--failure) 14%, transparent); }
 .development [data-now-band] > :is(span:not([data-lamp]), div:not([data-moves])) { flex: 1; min-width: 0; }
-.development [data-now-band] p { margin: 0; }
+.development .journey [data-now-band] p { margin: 0; }
+.development .journey [data-now-band] :is([data-now-why], [data-hand=ready]) { color: var(--ink-2); }
 .development [data-now-band] > time { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.development [data-now-band] > :is([data-lamp], svg) { flex: none; }
+.development [data-now-band] > :is([data-lamp], svg, button) { flex: none; }
+.development [data-journal] [data-now-band] button[type]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
+/* What changes with who is at work, drawn again by itself (browser/patch.ts). */
+.development [data-now-live] { display: contents; }
+/* The one thing to do, across the card, and the plain words under it. */
+.development [data-now-foot] { grid-column: 1 / -1; display: grid; gap: var(--talk-space-4); margin: 0 calc(-1 * var(--talk-space-16)); padding: var(--talk-space-14) var(--talk-space-16) var(--talk-space-16); }
+.development [data-tone=attention] + [data-now-foot], .development [data-tone=failure] + [data-now-foot] { padding-top: 0; background: color-mix(in srgb, var(--attention) 14%, transparent); }
+.development [data-journal] [data-now-foot] > button[type]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
+.development [data-journal] [data-now-foot] > button[type] { width: 100%; height: auto; min-height: var(--desk-target); margin: 0; font-weight: 600; justify-content: center; text-align: center; }
+.development [data-now-words] { display: flex; justify-content: space-between; margin: 0 calc(-1 * var(--talk-space-8)) calc(-1 * var(--talk-space-10)); }
+.development [data-journal] [data-now-words] > button[type][type] { min-height: var(--desk-target); padding: 0 var(--talk-space-8); border: 0; background: none; color: var(--ink-2); }
+.development [data-journal] [data-now-words] > button[type][type]:hover { color: var(--ink); text-decoration: underline; }
+/* First mate's own: the title is words, not a press. */
+.development .journey [data-now-title] > p { margin: var(--talk-space-2) 0 0; }
+.development .journey [data-now-title] > p:first-child { margin: 0; color: var(--ink); font-size: 1.15em; font-weight: 650; line-height: 1.3; text-wrap: balance; }
+.development [data-now-mate] { padding-bottom: var(--talk-space-16); }
+.development [data-now-mate]:has(> [data-now-foot]) { padding-bottom: 0; }
+/* In the list of what needs them each is its own card, with no rules between. */
+.development [data-journal] [data-needs] > li[data-need-card] { display: block; padding: 0; border: 0; }
+.development [data-journal] [data-needs] > li[data-need-card] + li { margin-top: var(--talk-space-12); }
+.development [data-journal] [data-needs]:has(> li[data-need-card]:first-child) { border-top: 0; padding-top: var(--talk-space-4); }
+.development [data-journal] [data-needs] > li[data-need-card] > div { padding-top: var(--talk-space-16); }
+.development [data-tone=failure] + [data-now-foot] { background: color-mix(in srgb, var(--failure) 14%, transparent); }
+.development [data-now-done] { margin-top: var(--talk-space-16); }
+.development [data-accepted-work] > h2 { margin-top: var(--talk-space-24); }
+@media (min-width: 48em) { .development [data-now-mate] > [data-now-foot] { display: flex; flex-wrap: wrap; padding-inline-start: calc(var(--face) + var(--talk-space-16) + var(--talk-space-14)); } .development [data-journal] [data-now-mate] > [data-now-foot] > button[type] { width: auto; } }
+/* Where the list of what waits is on the page, the head doesn't count it again, unless the count may be old. The owner can take the list off their page. */
+.development .journey[data-journal=ready]:has([data-needs]) [data-voyage-waiting]:not([data-voyage-waiting=then]) { display: none; }
+/* On a phone the scene gives half its height to what needs the owner, and to a step's own page. */
+@media (max-width: 47.99em) { :root .development:has(.journey:not([hidden]) :is([data-needs], [data-view=step])) { --voyage-art: 100px; }
+  .development .journey > [data-journal=ready]:is(:has([data-needs]), [data-view=step]) > [data-life=voyage] .life-picture { top: 22%; --picture: max(100cqw, 100cqh * 4.2); }
+  .development .journey > [data-journal=ready]:is(:has([data-needs]), [data-view=step]) > [data-life=voyage]::after { background: linear-gradient(transparent 44%, color-mix(in srgb, var(--canvas) 78%, transparent) 72%, var(--canvas) 94%); } }
 /* With nobody at work there is no Now, only Next, until First mate's own work comes to stand under it. */
 .development section[data-now=next]:has(> [data-work-at]:empty) > #journal-now { display: none; }
+.development .journey [data-now-band] > [data-hand=ready] { flex: 1 0 100%; }
+/* Beside First mate a quiz can still be asked for while there is no plan: the box says nothing of one. */
+.development .journey[data-journal] [data-now-mate] [data-quiz-line] { display: grid; flex: 1 0 100%; justify-items: start; gap: var(--talk-space-8); margin: var(--talk-space-8) 0 0; padding: 0; border: 0; }
+/* Where First mate stopped without a plan, its own card says so and offers the plan. The quiz stays under it. */
+.development .journey [data-work-at]:has(> [data-work=over]) + [data-work-else]:has([data-quiz-line]) { display: block; }
+.development .journey [data-work-at]:has(> [data-work=over]) + [data-work-else]:has([data-quiz-line]) :is([data-now-face], [data-now-says], [data-ask-plan]) { display: none; }

@@ -144,7 +144,7 @@ const named = async browser => {
         await inside(page)
         check(w + 'the goal is drawn with its code, escaped', (await codes(page, '.voyage-goal')).join() === 'tides next <harbor>', await codes(page, '.voyage-goal'))
         await plain(page, 'the Overview'); await shot(page, 'overview')
-        await page.locator('#voyage-waiting').click()
+        await tab(page, 'results'); await page.locator('#voyage-waiting').click()
         await plain(page, 'the menu of what waits'); await page.keyboard.press('Escape')
         await tab(page, 'results')
         const card = page.locator('[data-result]'), says = card.locator('[data-said] summary > span').first()

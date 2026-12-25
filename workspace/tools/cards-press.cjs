@@ -291,7 +291,7 @@ async function fades(s, name, file) {
         await s.show()
         await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders], [data-place=voyage]').first().click()
         await page.waitForSelector('.journey [data-now]')
-        check(`no plan ${width}: it offers to plan with First mate`, /There’s no plan yet\. Plan it with First mate/.test(await text(plan)) && await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
+        check(`no plan ${width}: it offers to plan with First mate`, /There’s no plan yet\. .*Nothing starts until you approve them\. Plan it with First mate/.test(await text(plan)) && await plan.locator('[data-ask-plan]').count() === 1, await text(plan))
         await s.shot(`no-plan-${width}-1-none`)
         const said = s.add({ kind: 'you', text: 'Please propose a plan for this Voyage.', about: { kind: 'Voyage', id: HERE, name: 'Remind students before class' } })
         s.t.working = true; s.t.on = [said.id]; s.app.host.look?.(); await s.show()
@@ -475,7 +475,7 @@ async function fades(s, name, file) {
       const open = async () => { await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.waitForSelector('[data-now]') }
       try {
         await s.show(); await open(); await page.waitForTimeout(400); await s.shot(`no-plan-${width}`)
-        check(`ask for a plan ${width}: what can be done starts under the heading`, await plan.locator('h2, [data-now-line], [data-ask-plan]').evaluateAll(a => a.length >= 3 && new Set(a.map(x => Math.round(x.getBoundingClientRect().left))).size === 1))
+        check(`ask for a plan ${width}: the words and what can be done stand under the heading, in one card`, await plan.locator('h2, [data-now-line], [data-ask-plan]').evaluateAll((a, wide) => { const [head, line, press] = a.map(x => x.getBoundingClientRect()); return a.length === 3 && line.top >= head.bottom && press.top >= line.bottom && (wide ? Math.abs(press.left - line.left) < 1 : press.left > head.left && press.right < innerWidth - head.left) }, width > 700))
         await plan.locator('[data-ask-plan]').click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
         check(`ask for a plan ${width}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Please propose a plan/.test(await text(page.locator('[data-own-item=you]'))) && await page.locator('[data-own-box] textarea').inputValue() === '', s.lines)
         await open()
@@ -496,7 +496,7 @@ async function fades(s, name, file) {
         await page.locator('[data-beside] >> visible=true').waitFor(); await page.waitForTimeout(400); await s.shot(`ask-quiz-${width}-${theme}`)
         check(`${name}: it is there with its line, and Discuss is not`, await ask.isVisible() && await plan.isVisible() && /First mate can ask what it needs to know before it plans/.test(await page.locator('[data-now]').innerText()) && !await page.locator('.journey [data-voyage-ask] >> visible=true').count(), await text(page.locator('[data-now]')))
         const [p, q, side, now] = [await box(plan), await box(ask), await box(page.locator('[data-beside]')), await box(page.locator('#journal-now'))], words = await page.locator('.journey [data-now-line], .journey [data-quiz-line] p').evaluateAll(a => a.map(x => Math.round(x.getBoundingClientRect().top)))
-        check(`${name}: next to the plan's button, or under it, and clear of First mate`, Math.abs(p.left - now.left) < 1 && (Math.abs(p.bottom - q.bottom) < 1 && Math.abs(p.top - q.top) < 1 && words[0] === words[1] && q.left >= p.right || q.top > p.bottom && Math.abs(q.left - p.left) < 1) && q.right < side.left, [p, q, side, now, words])
+        check(`${name}: under the plan's button, and clear of First mate`, p.left > now.left && q.top > p.bottom && Math.abs(q.left - p.left) < 1 && q.right < side.left, [p, q, side, now, words])
         check(`${name}: and the quieter of the two`, await plan.evaluate(x => x.classList.contains('primary')) && await ask.evaluate(x => getComputedStyle(x).borderStyle === 'solid' && !x.classList.contains('primary')))
         await ask.click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
         check(`${name}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Quiz me on/.test(await text(page.locator('[data-own-item=you]').last())), s.lines)

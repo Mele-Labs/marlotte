@@ -53,7 +53,9 @@ async function voyage(browser, { width = 1440, theme = 'fieldnotes', journal = b
     text: sel => page.locator(sel).innerText().then(t => t.replace(/\s+/g, ' ').trim()),
     change: next => page.evaluate(n => window.__press.change(n), next), press: (k, x) => page.evaluate(([k, x]) => { window.__press[k] = x }, [k, x]),
     sent: () => page.evaluate(() => window.__press.sent), asks: () => page.evaluate(() => window.__press.asks), errors: () => page.evaluate(() => window.__press.errors),
-    waiting: async name => { await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: name }).click() },
+    // Where the list itself is on the page the head doesn't count it, so this goes by another tab.
+    head: async () => { if (!await page.locator('#voyage-waiting').isVisible()) await s.tab('plan') },
+    waiting: async name => { await s.head(); await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: name }).click() },
     heading: () => page.locator('#sitting-title').innerText(), close: () => context.close() }
   return s
 }
@@ -62,7 +64,7 @@ const seen = (page, sel) => page.locator(sel).evaluate(el => { const r = el.getB
 for (const width of [1440, 390]) part('Tabs ' + width, async browser => {
   const s = await voyage(browser, { width, theme: width === 390 ? 'midnight' : 'fieldnotes' }), { page } = s, w = width + ': '
   check(w + 'each part with something in it has a tab, marked with what waits', (await s.tabs()).join() === 'Overview,Plan 1 of 4 accepted,Questions 2 need you,Results 1 needs you', await s.tabs())
-  check(w + 'the Overview is lit, and is Needs you, Now, then Decided', await s.lit() === 'overview' && (await page.locator('[data-journal] h2 >> visible=true').allInnerTexts()).map(t => t.split('\n')[0]).join() === 'Needs you,Now,Decided', await page.locator('[data-journal] h2 >> visible=true').allInnerTexts())
+  check(w + 'the Overview is lit, and is Needs you, Now, Next, then Decided', await s.lit() === 'overview' && (await page.locator('[data-journal] h2 >> visible=true').allInnerTexts()).map(t => t.split('\n')[0]).join() === 'Needs you,Now,Next,Decided', await page.locator('[data-journal] h2 >> visible=true').allInnerTexts())
   check(w + 'Decided has the latest three', await page.locator('[data-kind=decided] article:visible, [data-kind=decided] li:visible').count() === 3, await page.locator('[data-kind=decided]').innerText())
   check(w + 'a running step shows no amount', !/%|\bminutes?\b/.test(await s.text('[data-kind=now]')))
   await s.tab('plan')
@@ -70,7 +72,8 @@ for (const width of [1440, 390]) part('Tabs ' + width, async browser => {
   if (width > 500) check(w + 'the plan leads with how many are accepted, and its bar tells accepted, waiting and running apart', /^1 of 4 accepted/.test(await s.text('[data-plan] [data-progress-label]')) && bar.join() === 'accepted,review,running,queued' && new Set(looks).size === 4, [await s.text('[data-plan]'), bar, looks])
   check(w + 'no row says who reported it or that it awaits verification', !/reported by|Awaiting verification/i.test(await s.text('[data-plan]')), await s.text('[data-plan]'))
   await s.tab('overview')
-  await page.locator('#voyage-waiting').click()
+  check(w + 'on the Overview only the list and the tabs count what waits', !await page.locator('#voyage-waiting').isVisible() && await s.text('[data-kind=needs-you] [data-count]') === '3', await s.text('[data-kind=needs-you]'))
+  await s.tab('plan'); await page.locator('#voyage-waiting').click()
   const menu = await page.locator('[data-module-menu] button').allInnerTexts()
   check(w + '“3 need you” first offers to go through them, then names each', await s.text('#voyage-waiting') === '3 need you' && menu.join() === 'Go through them,' + [harbor.question, old.question, steps[1].title].join(), menu)
   await page.keyboard.press('Escape')
@@ -198,7 +201,8 @@ part('Nothing left', async browser => {
   await page.waitForFunction(() => document.querySelector('#sitting-title').textContent === 'Nothing waits for you')
   check('once it is recorded, nothing waits', !await page.locator('#voyage-waiting').count())
   await page.locator('[data-sit=close]').click()
-  check('and it ends on the Voyage', await s.lit() === 'overview' && /No, ask me first/.test(await s.text('[data-kind=decided]')), await s.lit())
+  const on = await s.lit(); await s.tab('overview')
+  check('and it ends on the Voyage, where he was', on === 'plan' && /No, ask me first/.test(await s.text('[data-kind=decided]')), on)
   await s.close()
 })
 
@@ -314,7 +318,7 @@ part('What isn’t in a Sitting', async browser => {
   const told = { key: 'as-s1:ve_60', kind: 'acceptance', target: 'as-s1', name: steps[0].title, how: 'no' }
   const journal = { ...base, steps: unstarted, decisions: [harbor], asking: [{ role: 'first-mate', kind: 'permission', voyage: 'harbor' }], told: [told] }
   const s = await voyage(browser, { journal }), { page } = s, menu = () => page.locator('[data-module-menu] button').allInnerTexts()
-  await page.locator('#voyage-waiting').click()
+  await s.head(); await page.locator('#voyage-waiting').click()
   const names = await menu()
   check('A crew member’s question and an answer First mate may not have count as waiting, and are named', await s.text('#voyage-waiting') === '3 need you' && names.join('|').startsWith(`Go through them|First mate needs your permission|${harbor.question}|`) && /First mate may not have it/.test(names[3]) && names.length === 4, names)
   await page.keyboard.press('Escape')
@@ -333,10 +337,12 @@ for (const width of [1440, 390]) part('Needs you is what the head counts ' + wid
     'the crew, a question and an answer not given': { ...base, steps: unstarted, decisions: [harbor], asking: [{ role: 'first-mate', kind: 'permission', voyage: 'harbor' }], told: [told] } }
   for (const [name, journal] of Object.entries(cases)) {
     const s = await voyage(browser, { width, journal, theme: width === 390 ? 'midnight' : 'fieldnotes' }), { page } = s, w = `${width}, ${name}: `
-    const head = parseInt(await s.text('#voyage-waiting')), count = +await s.text('[data-kind=needs-you] [data-count]'), rows = await page.locator('[data-needs] > li >> visible=true').count()
+    const count = +await s.text('[data-kind=needs-you] [data-count]'), rows = await page.locator('[data-needs] > li >> visible=true').count(), leads = await page.locator('[data-needs] .primary >> visible=true').count(), said = await s.text('[data-needs]')
+    await s.head(); const head = parseInt(await s.text('#voyage-waiting'))
     await page.locator('#voyage-waiting').click(); const menu = (await page.locator('[data-module-menu] button').allInnerTexts()).filter(x => x !== 'Go through them').length; await page.keyboard.press('Escape')
     check(w + 'the head, its menu and the list say the same', head > 0 && head === count && head === rows && head === menu, [head, count, rows, menu])
-    check(w + 'one thing leads', await page.locator('[data-needs] .primary >> visible=true').count() === 1, await s.text('[data-needs]'))
+    check(w + 'one thing leads', leads === 1, said)
+    await s.tab('overview')
     check(w + 'nothing is wider than the window', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     if (journal.quiz === quiz) {
       const first = page.locator('[data-needs] > li').first()
@@ -416,7 +422,7 @@ part('Add, with no goal', async browser => {
 part('Read only and empty', async browser => {
   const { sitting: _, ...only } = base
   let s = await voyage(browser, { journal: only }), { page } = s
-  await page.locator('#voyage-waiting').click()
+  await s.head(); await page.locator('#voyage-waiting').click()
   const menu = await page.locator('[data-module-menu] button').allInnerTexts()
   check('Where answers can’t be recorded there is no Sitting, and each thing still opens', menu[0] === harbor.question && menu.length === 3, menu)
   await page.keyboard.press('Escape'); await s.tab('results')

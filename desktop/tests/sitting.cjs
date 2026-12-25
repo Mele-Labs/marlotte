@@ -568,7 +568,7 @@ test('Needs you lists the handback waiting for an answer, pointing at its step, 
   const s = setup()
   const h = await host(s)
   const waiting = () => pages(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
-  const row = id => new RegExp(`<li data-need="${id}"><span data-diamond><svg[^>]*>.*?<\\/svg></span>\\s*<div><p id="need-${id}">Review step 1, Decide in the desktop</p></div>\\s*<button type="button" id="open-${id}" data-open-handback="${id}"[^>]*>Open</button>`, 's')
+  const row = id => new RegExp(`<li data-need="${id}" data-need-card>(?:(?!</li>)[^])*Decide in the desktop<(?:(?!</li>)[^])*finished this<(?:(?!</li>)[^])*id="open-${id}" data-open-handback="${id}"[^>]*>Look at it</button>`)
   assert.match(waiting(), row(s.assigned.id))
   await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
@@ -576,7 +576,7 @@ test('Needs you lists the handback waiting for an answer, pointing at its step, 
   assert.doesNotMatch(waiting(), /Nothing needs you/, 'Not "Nothing needs you" while a handback waits')
   await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Meets the brief.' })
   await h.settle()
-  assert.doesNotMatch(waiting(), /Review step 1/, 'Answered, it no longer waits')
+  assert.doesNotMatch(waiting(), /Review step 1|Look at it/, 'Answered, it no longer waits')
 })
 
 test('a handback the owner pressed for stays under Needs you with how it stands until it is recorded, as an answer does', async () => {
@@ -633,10 +633,10 @@ test('read only, a handback the Engine shows waiting is listed and counted, as q
   const v = handlers['operator-read']().journal
   assert.equal(v.sitting, undefined)
   const html = pages(v)
-  assert.match(html, /<li data-need="[^"]+"><span data-diamond><svg[^>]*>.*?<\/svg><\/span>\s*<div><p id="need-[^"]+">Review step 1, Decide in the desktop<\/p><\/div>\s*<button type="button" id="open-[^"]+" data-open-handback=/s)
+  assert.match(html, /<li data-need="[^"]+" data-need-card>(?:(?!<\/li>)[^])*Decide in the desktop<(?:(?!<\/li>)[^])*finished this<(?:(?!<\/li>)[^])*data-open-handback="[^"]+"[^>]*>Look at it<\/button>/)
   // The only buttons open a view or choose a decision to read; none records.
   // Discuss only drafts, More folds what is shown, and Clear filters the plan.
-  assert.doesNotMatch(html, /<button(?! type="button" (?:data-open-(?:step|sitting)=|data-proof(?:="(?:good|bad)")? data-open-step=|data-step-back|id="voyage-waiting"|data-plan-clear |id="talk-[^"]+" data-talk="(?:discuss|more)"|id="open-[^"]+" data-open-(?:sitting|handback)=))|data-sitting=|data-asserted|<form/)
+  assert.doesNotMatch(html, /<button(?! type="button" (?:data-open-(?:step|sitting|handback)=|data-proof(?:="(?:good|bad)")? data-open-step=|data-step-back|id="voyage-waiting"|data-plan-clear |id="talk-[^"]+" data-talk="(?:discuss|more|dismiss)"|id="open-[^"]+" data-open-(?:sitting|handback)=))|data-sitting=|data-asserted|<form/)
   // Nothing here can be answered, so nothing claims to wait on the owner; the count is under its own heading.
   assert.equal(journalWaiting(v), '')
   assert.match(html, /<h2 id="journal-waiting"><span>Pending work<\/span><span data-count>3<\/span><\/h2>/)
@@ -862,7 +862,7 @@ test('a send-back is written down with its key, recorded once as the owner, and 
   const html = pages(v)
   assert.match(html, /<strong>Recorded\.<\/strong><\/p>/)
   assert.match(html, /You sent it back[^<]*<\/small><p data-outcome>Tests are missing\.<\/p>/)
-  assert.deepEqual([journalHTML(v), resultsHTML(v), ...v.steps.filter(x => x.assignment).map(x => stepHTML(v, x.id))].map(h => h.split('Tests are missing.').length - 1), [0, 1, 1], 'The reason once on Results and once on the step, from the journal')
+  assert.deepEqual([journalHTML(v), resultsHTML(v), ...v.steps.filter(x => x.assignment).map(x => stepHTML(v, x.id))].map(h => h.split('Tests are missing.').length - 1), [1, 1, 1], 'The reason once on the overview, where the step comes next, once on Results and once on the step, from the journal')
   // Sent back is no longer waiting to be verified, nor on the owner.
   assert.equal(journalHTML(v).match(/<article data-step[^]*?<\/article>/)[0].split('<span>Sent back</span>').length, 2, 'Its row says so once, as its state'); assert.doesNotMatch(html, /data-problem="returned"/)
   assert.doesNotMatch(html, /data-waiting-handback/)
@@ -1122,7 +1122,7 @@ test('an accept written down before the shown handback was kept is stale, never 
   assert.doesNotMatch(html, /Accepted: /)
   assert.match(html, /<p data-said>“Fine\.”<\/p>/, 'The owner\'s words are quoted')
   assert.match(html, /<textarea id="accept-[^"]+-text" rows="2" data-draft><\/textarea>/, 'and not put back for a handback that may be newer')
-  assert.match(html, /<p id="need-[^"]+">Review step 1, Decide in the desktop<\/p><\/div>\s*<button type="button" id="open-[^"]+" data-open-handback=/, 'and it waits on the owner')
+  assert.match(html, /<li data-need="[^"]+" data-need-card>(?:(?!<\/li>)[^])*Decide in the desktop<(?:(?!<\/li>)[^])*finished this<(?:(?!<\/li>)[^])*data-open-handback="[^"]+"[^>]*>Look at it<\/button>/, 'and it waits on the owner')
   assert.match(html, /data-sitting-action="accept">Accept</, 'The waiting handback can be accepted')
   assert.match(html, /data-sitting-action="return">Send back</)
   await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' })

@@ -2837,11 +2837,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const view = button.id.slice(0, button.id.indexOf('talk-')), at = (id: string) => document.getElementById(view + id) ?? document.getElementById(id)
       if (!subject) return
       const item = itemOf(subject)
-      if (act === 'more') return menuUnder(root, button, 'More', [['Dismiss', () => {
-        talk.dismissed.set(item, subject.revision)
-        render(lastView)
+      const off = () => {
+        talk.dismissed.set(item, subject.revision); render(lastView)
         at('talk-reopen-' + key)?.focus()
-      }]])
+      }
+      if (act === 'dismiss') return off(); if (act === 'more') return menuUnder(root, button, 'More', [['Dismiss', off]])
       if (act === 'reopen') {
         talk.dismissed.delete(item)
         render(lastView)
@@ -2932,12 +2932,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
         }
       }
       const target = focus ? document.getElementById(focus) : null
-      if (target && pane.contains(target)) {
+      if (target && pane.contains(target) && getComputedStyle(target).display !== 'none') {
         const fold = target.closest('details')
         if (fold) fold.open = true
         target.focus({ preventScroll: true })
         // Its whole card, when that fits.
-        ;(target.closest<HTMLElement>('article, [data-approve], [data-quiz]') ?? target).scrollIntoView({ block: 'nearest' })
+        ;(target.closest<HTMLElement>('article, [data-approve], [data-quiz], [data-now-card]') ?? target).scrollIntoView({ block: 'nearest' })
         if (target.getBoundingClientRect().top < main.getBoundingClientRect().top + tabs.offsetHeight) target.scrollIntoView({ block: 'start' })
       } else titled().focus({ preventScroll: true })
     }

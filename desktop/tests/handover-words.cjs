@@ -13,7 +13,7 @@ const journalHTML = drawn(page.journalHTML), homeHTML = drawn(page.homeHTML)
 const plain = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 const view = (step, asking = []) => ({ state: 'ready', voyage: { slug: 'v', title: 'Tides', status: 'open', through: 3 }, steps: [{ id: 's1', title: 'Send it', outcome: 'It arrives.', role: 'engineer', status: 'waiting', entry: 'p', caller: 'agent:first-mate', ...step }, { id: 's2', title: 'Other', outcome: 'Y', status: 'waiting', entry: 'p', caller: 'agent:first-mate' }],
   revision: 1, earlier: [], decided: [], decisions: [], resolved: [], records: [], conflicts: [], voyages: [{ slug: 'v', title: 'Tides', status: 'open', started: true }], asking })
-const NOW = /<section data-now [\s\S]*?<\/section>/
+const NOW = /<section data-now[ =][\s\S]*?<\/section>/
 const row = hand => plain(journalHTML(view({ status: hand.status ?? 'waiting', hand: { role: 'engineer', ...hand } })).match(/<article[^>]*data-step="s1"[\s\S]*?<\/article>/)[0])
 
 test('a result says which files an earlier one has just the same, by the step he knows it by', () => {
@@ -122,8 +122,11 @@ test('a step that stands still says why and needs the owner, and one that goes o
 })
 test('Home and the Voyage name the step and open whoever has it, with nothing of theirs drawn as markup', () => {
   const v = view({ hand: { role: 'engineer', state: 'stopped' } }, [{ role: 'engineer', of: 'engineer', kind: 'stopped', voyage: 'v', step: 's1', title: 'Send <b>it</b>' }].map(named))
+  // On the Voyage the step's own card names it, so the line under it doesn't.
+  assert.match(plain(journalHTML(v)), /Pending work 1 E Send it It arrives\. Engineer stopped before it finished\. Open/)
+  assert.match(homeHTML(v), /Engineer stopped before finishing “Send &lt;b&gt;it&lt;\/b&gt;”/)
   for (const html of [journalHTML(v), homeHTML(v)]) {
-    assert.match(html, /Engineer stopped before finishing “Send &lt;b&gt;it&lt;\/b&gt;”/)
+    assert.doesNotMatch(html, /<b>it/)
     assert.match(html, /data-open-asker="engineer"|data-notice="still:v:s1-stopped"/)
   }
   // One button in the plan and one under Now, which are never on screen together, bound to the approval it is of.
@@ -201,7 +204,7 @@ test('Now and the folded plan say who is on a step, only while their session say
   const folded = (hand, lost) => plain(ownCardHTML({ kind: 'tool', id: 't', name: 'mcp__marlotte__voyage_plan', input: {}, card: { voyage: 'v', title: 'Tides', state: 'open', ...(lost ? { lost } : {}),
     plan: { steps: [{ ...step, hand }], approval: { covers: [], told: 'sent', answer: { choice: 'Approve', state: 'recorded' } } } } }, ['plan'], { at: 'x' }))
   const top = (hand, lost) => plain(NOW.exec(journalHTML({ ...view({ hand, status: hand?.state === 'working' ? 'running' : 'queued' }), ...(lost ? { lost: true } : {}) }))[0])
-  for (const [state, words, now] of [['giving', 'Engineer is starting “Send it”', /Send it E Engineer It arrives\. Starting $/], ['working', 'Engineer is working on “Send it”', /Send it E Engineer It arrives\. In progress $/]]) {
+  for (const [state, words, now] of [['giving', 'Engineer is starting “Send it”', /^ Now E Send it It arrives\. Engineer is starting Next Other Y $/], ['working', 'Engineer is working on “Send it”', /^ Now E Send it It arrives\. Engineer is working Next Other Y $/]]) {
     const hand = { role: 'engineer', state }
     assert.match(top(hand), now)
     assert.ok(folded(hand).includes(words), folded(hand))

@@ -130,7 +130,7 @@ async function run(browser,width,theme){
 
     // Note mode: outline, click, type, Return, and on to the next, over a dialog too.
     const marks=()=>page.locator('[data-note-marks] button:visible'), kept=()=>crew.reports.filter(x=>x.attached[0]?.kind==='note').map(x=>({text:x.note,at:Object.fromEntries(x.attached.map(a=>[a.kind,a]))}))
-    const step=()=>page.locator('main article[data-step=wake]')
+    const step=()=>page.locator('main [data-step=wake]:is(article, [data-now-card])')
     const overview=async()=>{ await page.evaluate(()=>document.querySelector('nav [data-journey-row]').click()); await step().waitFor() }
     const start=()=>page.evaluate(()=>window.__press.menu('do:note'))
     // Markers show only while he leaves notes. A press on one ends that and opens it.
@@ -204,7 +204,7 @@ async function run(browser,width,theme){
 
     // Below Deck: a panel tied to one thing, with what the Engine keeps of it and what it is joined to.
     const side=page.locator('[data-deck]'), called=side.locator('h2'), act=name=>side.locator(`[data-deck-act=${name}]`), tie=page.locator('[data-deck-tie] rect')
-    const around=async()=>{ const [r,t]=await Promise.all([tie.boundingBox(),step().first().boundingBox()]); return Math.abs(r.x-t.x)<8 && Math.abs(r.y-t.y)<8 }
+    const around=async()=>{ const [r,t]=await Promise.all([tie.boundingBox(),page.locator('main [data-now-card][data-step=wake] > [data-now-says]').boundingBox()]); return Math.abs(r.x-t.x)<8 && Math.abs(r.y-t.y)<8 }
     await overview()
     await step().getByText('Resume after restart').click({button:'right'})
     await menu.getByRole('menuitem',{name:/Below Deck/}).click()
@@ -570,7 +570,7 @@ async function menus(browser,width,theme){
       }
     })
     await part('A step’s menu discusses it with its Voyage',async()=>{
-      await voyage(); await page.locator('main [data-open-step=wake]:visible, main article[data-step=wake]:visible').first().click({button:'right'}); await item('Discuss with First mate').click(); await settle()
+      await voyage(); await page.locator('main [data-open-step=wake]:visible, main [data-step=wake]:is(article, [data-now-card]):visible').first().click({button:'right'}); await item('Discuss with First mate').click(); await settle()
       assert.match(await page.locator('[data-own-box] [data-about] >> visible=true').innerText(),/Voyage\s+Deliver messages/)
     })
     await part('The Voyage’s menu: discussing it, what needs him, pinning it, then the last three, in one line',async()=>{
@@ -635,8 +635,8 @@ async function placing(browser,width,theme){
     await note([scene.x+scene.width*.6,scene.y+40],'More rain here')
     await note('main h1:visible','Too far from the goal')
     await note('#journal-plan','Say what this filters')
-    if (width<768) await page.locator('main article[data-step=wake]').scrollIntoViewIfNeeded()
-    await note('main article[data-step=wake] [data-open-step]','Why is this held?')
+    if (width<768) await page.locator('main [data-step=wake]:is(article, [data-now-card])').scrollIntoViewIfNeeded()
+    await note('main [data-step=wake]:is(article, [data-now-card]) [data-open-step]','Why is this held?')
     await note('[data-rail-toggle]','Smaller, please')
     await page.keyboard.press('Escape')
     await mode.waitFor({state:'detached'})
@@ -659,12 +659,12 @@ async function placing(browser,width,theme){
     assert.deepEqual(covers,[],'a marker covers nothing')
     // Each touches, or is a few points from, the corner of its own thing.
     const by=async(name,selector)=>{ const a=await marks.and(page.locator(`[title="${name}"]`)).boundingBox(), b=await page.locator(selector).first().boundingBox(); return a.x<=b.x+b.width+8 && a.x+a.width>=b.x-8 && a.y<=b.y+b.height+8 && a.y+a.height>=b.y-8 }
-    for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#journal-plan'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
+    for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#journal-plan'],['Why is this held?','main [data-step=wake]:is(article, [data-now-card])']])]) assert.ok(await by(name,selector),name)
     // In a row as wide as its column, it is by the words.
     if (width>=768) {
-      await page.evaluate(()=>{ const b=document.querySelector('main article[data-step=wake] [data-open-step]'); b.style.width='100%'; b.style.textAlign='left'; b.style.justifyContent='flex-start'; dispatchEvent(new Event('resize')) })
+      await page.evaluate(()=>{ const b=document.querySelector('main [data-step=wake]:is(article, [data-now-card]) [data-open-step]'); b.style.width='100%'; b.style.textAlign='left'; b.style.justifyContent='flex-start'; dispatchEvent(new Event('resize')) })
       await page.waitForTimeout(100)
-      const at=await marks.and(page.locator('[title="Why is this held?"]')).boundingBox(), end=await page.locator('main article[data-step=wake] [data-open-step]').evaluate(b=>{ const r=document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right })
+      const at=await marks.and(page.locator('[title="Why is this held?"]')).boundingBox(), end=await page.locator('main [data-step=wake]:is(article, [data-now-card]) [data-open-step]').evaluate(b=>{ const r=document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right })
       assert.ok(Math.abs(at.x-end)<=12,`${at.x} by ${end}`)
     }
     await end()
@@ -774,7 +774,7 @@ async function areas(browser,width,theme){
   const field=()=>page.locator('[data-note-mode] textarea')
   const gone=()=>at('[data-note-mode]').waitFor({state:'detached'})
   const go=place=>page.evaluate(place=>document.querySelector(place).click(),place)
-  const step=id=>at(`main article[data-step=${id}]`)
+  const step=id=>at(`main [data-step=${id}]:is(article, [data-now-card])`)
   try {
     await visit()
     await go('nav [data-journey-row]'); await step('wake').waitFor()

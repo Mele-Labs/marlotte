@@ -69,7 +69,7 @@ const parts = { ...require('./overview-parts.cjs')({ journal, keeping, lay, B, b
       await box.fill('Keep'); await box.evaluate(el => { el.dataset.probe = 'same' }); await box.focus()
       await page.evaluate(c => window.__press.setCrew(c), engineer('lost', { notice: 'lost' })); await s.rest()
       check('a crash rests both, and says so', JSON.stringify(await now()) === all(false, true), await now())
-      check('with the caret, the words and the search where they were', await page.evaluate(() => document.activeElement?.dataset.probe + document.activeElement?.value) === 'sameKeep' && await block.locator('article[data-step]:visible').count() === 1)
+      check('with the caret, the words and the search where they were', await page.evaluate(() => document.activeElement?.dataset.probe + document.activeElement?.value) === 'sameKeep' && await block.locator('article[data-step]:visible').count() === 1, [i, await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 300)), await block.locator('article[data-step]:visible').evaluateAll(a => a.map(x => x.dataset.step))])
       await page.evaluate(c => window.__press.setCrew(c), engineer('working')); await s.rest()
       check('and they move again with the session', JSON.stringify(await now()) === all(true, false), await now())
       await box.evaluate(el => { el.dataset.probe = '' })

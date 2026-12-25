@@ -35,6 +35,9 @@ export function talkActions(s: Subject, describedBy: string): string {
   return `<div data-talk-actions>${press('discuss', ' data-ask-mate', 'Discuss')}${press('more', ' aria-haspopup="menu" aria-label="More" title="More"', icon('more'))}</div>`
 }
 
+/** The same two as plain words, on a card. The second puts it off at once. */
+export const talkWords = (s: Subject, describedBy: string) => `<div data-now-words><button type="button" id="talk-discuss-${e(s.key)}" data-talk="discuss" data-talk-key="${e(s.key)}" data-ask-mate aria-describedby="${e(describedBy)}">Discuss</button><button type="button" id="talk-more-${e(s.key)}" data-talk="dismiss" data-talk-key="${e(s.key)}" aria-describedby="${e(describedBy)}">Not now</button></div>`
+
 // A dismissed item keeps its row, its count and its Open. Reopen undoes it.
 export function talkCollapsed(s: Subject, describedBy: string): string {
   const k = e(s.key)

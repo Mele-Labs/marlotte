@@ -73,7 +73,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', offered = qu
 const heading = page => page.locator('#quiz-title').textContent()
 const tab = (page, name) => page.locator(`[data-voyage-views] [data-view=${name}]`).click()
 // What the Voyage's head says waits on him, opened and closed again.
-const waiting = async page => { await page.locator('#voyage-waiting').click(); const all = await page.locator('[data-module-menu] button').allInnerTexts(); await page.keyboard.press('Escape'); return all }
+const waiting = async page => { const away = !await page.locator('#voyage-waiting').isVisible(); if (away) await tab(page, 'questions'); await page.locator('#voyage-waiting').click(); const all = await page.locator('[data-module-menu] button').allInnerTexts(); await page.keyboard.press('Escape'); if (away) await tab(page, 'overview'); return all }
 const focusId = page => page.evaluate(() => document.activeElement?.id)
 const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[data-quiz] *:not(.life, .life *)')].every(x => x.getBoundingClientRect().right <= innerWidth + 1))
 
@@ -96,10 +96,10 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         check(`${name}: the Voyage doesn’t say nothing needs you`, !/Nothing needs you/.test(await page.locator('[data-view=overview], [data-journal=ready]').first().textContent()))
         // One thing that waits, on Questions, whatever the number of its questions.
         const mark = await page.locator('[data-voyage-views] [data-waits]').evaluateAll(all => all.map(x => x.closest('[data-view]').dataset.view + ' ' + x.textContent))
-        check(`${name}: it waits once, on Questions`, mark.join() === 'questions 1 needs you' && await page.locator('#voyage-waiting').innerText() === '1 needs you', mark)
+        check(`${name}: it waits once, on Questions`, mark.join() === 'questions 1 needs you' && !await page.locator('#voyage-waiting').isVisible() && await page.locator('.journey [data-waiting] [data-count]').first().innerText() === '1', mark)
         const said = await waiting(page)
         check(`${name}: and the head names it`, said.join() === 'Go through them,First mate has 3 questions', said)
-        await page.locator('#voyage-waiting').click(); await page.locator('[data-module-menu] button', { hasText: 'First mate has 3 questions' }).click()
+        await page.locator('.journey [data-needs] #open-quiz').click()
         check(`${name}: the quiz opens on its first question, with focus there`, await heading(page) === 'Who should get a reminder?' && await focusId(page) === 'quiz-title', await focusId(page))
         check(`${name}: nothing is chosen until the owner chooses`, await page.locator('[data-quiz-form] input:checked').count() === 0)
         await page.mouse.move(0, 0)

@@ -41,8 +41,7 @@ export function doing(h: Holder, split = false, here: (on: On) => boolean | unde
   return resting.has(r.status) && !elsewhere ? 'rest' : 'unknown'
 }
 
-// How a Voyage stands, where Now or its steps say so right under the goal.
-export const UNPLANNED = 'Not planned yet', saidUnder = ['Being planned', 'Not started', UNPLANNED]
+export const UNPLANNED = 'Not planned yet'
 // With nothing under way and nothing next there is no Now. Where he put the block himself, it says this.
 export function nobodyNow(known: boolean, working: boolean, waits: number, accepted: boolean): string {
   const words = !known ? 'What is under way isn’t known now.' : working ? 'First mate is working on this Voyage now.'

@@ -183,16 +183,16 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const actionable=journalHTML({...v,sitting:{}})
   // The brief shortens text; the entry it names is shown whole. Needs you lists it as a row
   // that opens the Sitting, after the handback waiting beside it, which is older.
-  assert.match(actionable, /Needs you<\/span><span data-count>2<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<ul data-needs><li data-need="[^"]+">.*?Review step.*?<li data-need="ve_\d+">.*?<p id="need-ve_\d+">Publish a Nightly tonight\?<\/p>.*?data-open-sitting="ve_\d+"/s)
+  assert.match(actionable, /Needs you<\/span><span data-count>2<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<ul data-needs><li data-need="[^"]+" data-need-card>.*?Desktop implementer finished this.*?Look at it.*?<li data-need="ve_\d+">.*?<p id="need-ve_\d+">Publish a Nightly tonight\?<\/p>.*?data-open-sitting="ve_\d+"/s)
   const multi = structuredClone({...v,sitting:{}})
   multi.steps[1].title='Rules & <limits>'
   multi.steps[1].assignment.handback.outcome='Updated <script> & rules'
   const overview=journalHTML(multi)
-  assert.match(overview,/Review step 2, Rules &amp; &lt;limits&gt;.*Outside Marlotte · “Updated &lt;script&gt; &amp; rules”/s)
+  assert.match(overview,/Rules &amp; &lt;limits&gt;.*<p data-step-outcome>Updated &lt;script&gt; &amp; rules<\/p><p data-now-note>Outside Marlotte<\/p>/s)
   assert.doesNotMatch(overview,/<script>|&amp;amp;|<limits>/)
   assert.doesNotMatch(homeHTML(multi),/<limits>/)
   multi.steps[1].assignment.handback={...multi.steps[1].assignment.handback, level:'recorded',by:'first-mate',outcome:'a'.repeat(161)}
-  assert.match(journalHTML(multi),/Reported by First mate · “a{160}…”/)
+  assert.match(journalHTML(multi),/<p data-step-outcome>a{160}…<\/p><p data-now-note>Reported by First mate<\/p>/)
   assert.match(stepHTML(multi,'d1'),/a{161}/)
   for(const [state,label] of [['failed','Failed'],['held','On hold']]){
     multi.steps[1].status=state
@@ -267,7 +267,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
   assert.match(html, /<details data-fold data-evidence="handoff"><summary><span>First mate’s note to the crew<\/span>.*<p><strong>Next:<\/strong> Review D1 screenshots/s)
   // Only these two local discussion controls may accompany navigation and file comparisons. The one that asks First mate says so.
-  const localControl = /<button type="button" id="talk-(discuss|more)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: data-ask-mate| aria-haspopup="menu" aria-label="More" title="More") aria-describedby="need-\3">/g
+  const localControl = /<button type="button" id="talk-(discuss|more)-((?:decision|handback)-(ve_\d+))" data-talk="(?:\1|dismiss)" data-talk-key="\2"(?: data-ask-mate| aria-haspopup="menu" aria-label="More" title="More"|) aria-describedby="need-\3">/g
   // The Sitting describes the action by the selected question, not the Overview row.
   const cardControl = new RegExp(localControl.source.replace('need-', 'q-').replace('decision|handback','decision'), 'g')
   assert.equal(sitting.match(cardControl)?.length, 2)
@@ -275,7 +275,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // A plan read at a glance has nothing to search. A longer one does.
   assert.ok(!html.includes(clearFilters))
   assert.ok(journalHTML({ ...v, steps: Array.from({ length: 7 }, (_, n) => ({ ...v.steps[0], id: 'long-' + n })) }).includes(clearFilters))
-  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-evidence="|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-step-back|id="voyage-waiting"))|<a |No handback recorded|<form/)
+  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-evidence="|(?:data-face-press )?data-open-(?:step|sitting|handback)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-step-back|id="voyage-waiting"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)

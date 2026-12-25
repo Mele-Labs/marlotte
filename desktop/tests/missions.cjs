@@ -72,7 +72,7 @@ test('what a crew member asks in its conversation needs the owner on Home, the c
   assert.match(words(home), /^Needs you 1 First mate needs your permission Voyage a Open/)
   assert.match(home, /data-open-asker="first-mate" class="primary"/)
   assert.doesNotMatch(words(home), /Not started/)
-  assert.match(page, /<li data-need="first-mate">.*?First mate needs your permission.*?data-open-asker="first-mate"/s)
+  assert.match(page, /<li data-need="first-mate"[^>]*>.*?First mate needs your permission.*?data-open-asker="first-mate"/s)
   assert.match(page, /data-step="s1".*?<span>Waiting on you<\/span>.*?data-step="s2".*?<span>In progress<\/span>/s)
   // The Voyage's “1 needs you” names it once, and opens that conversation.
   assert.deepEqual(waitingIn(view), [{ key: 'ask:first-mate:permission', tab: 'overview', name: 'First mate needs your permission', asker: 'first-mate' }])
@@ -95,7 +95,7 @@ test('once the owner has accepted all of it, every place says so and the Voyage 
   assert.equal(voyageStands(view, view.voyages[0]).word, 'Accepted')
   assert.match(railVoyage(view.voyages[0]), /<small data-rail-work>Accepted<\/small>$/)
   assert.ok(page.indexOf('There are &lt;3&gt; notes.') < page.indexOf('id="journal-plan"'))
-  assert.match(words(page), /Accepted There are &lt;3&gt; notes\. Accepted by you · \S/)
+  assert.match(words(page), /You accepted everything Nothing is left in the plan\. 1 step accepted \S.* What you accepted (?:\S+ )?Count them There are &lt;3&gt; notes\. \S/)
   assert.doesNotMatch(words(page + homeHTML(view)), /Running|In progress/)
   // Said by a crew member, or of work that has changed since, it isn't the owner's.
   for (const a of [work('first-mate'), work('owner'), work('owner', { changed: true })]) assert.doesNotMatch(journalHTML(one(a)), /data-accepted-work/)

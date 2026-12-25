@@ -1556,7 +1556,7 @@ function open(cfg, o) {
   }
   // The Voyage and step a crew member was working on when it asked, or is on now, from its turn so far. A step is one it said it
   // started and hasn't said it finished. With none, the Voyage is the only one its turn was about: what it was asked
-  // about, or changed. Two of them, or one it only read, leave it unsaid.
+  // about, or changed. Two of them, or one it only read, leave it unsaid, unless Marlotte gave it the work it is on.
   function workingOn(r, asked) {
     const started = new Map(), acted = new Set(), named = new Set()
     const turn = asked ? r.thread.slice(0, Math.max(0, r.thread.indexOf(asked))) : r.thread
@@ -1571,7 +1571,7 @@ function open(cfg, o) {
       else if (['voyage_step', 'voyage_report'].includes(tool)) started.delete(key)
     }
     if (started.size) return started.size === 1 ? [...started.values()][0] : {}
-    return acted.size === 1 && named.size === 1 ? { voyage: [...acted][0] } : {}
+    return acted.size === 1 && (named.size === 1 || turn.some(i => arrived(i) && i.from === 'Marlotte' && acted.has(i.about?.id))) ? { voyage: [...acted][0] } : {}
   }
   // What a crew member has asked the owner and hasn't been answered.
   const asking = () => [...roles.values()].flatMap(r => [...r.waiting.values()].map(i =>

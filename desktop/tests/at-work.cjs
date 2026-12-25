@@ -125,10 +125,12 @@ test('whoever stopped to ask the owner calls from their Voyage and its step', ()
   assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word, voyageStands(v, r).calls]), Array(2).fill(['lit', 'Engineer is waiting on you', false]))
   v = at('waiting', [step('a', ENGINEER)], [other('o', ENGINEER)], { on: { voyage: 'o' } })
   assert.deepEqual(v.voyages.map(r => [lamp(v, r), voyageStands(v, r).word]), [['lit', 'Not working'], ['wait', 'Waiting on you']])
-  // One question waits in one Voyage, and its page says so under its title as its row does.
+  // One question waits in one Voyage, and its page has it on the step's own card, with the way to answer, and no second time under Now.
   assert.match(journalHTML(at('waiting', [step('a', ENGINEER)], [], {})), /data-meta class="journey-note"><span>Read only/)
-  const page = at('waiting', [step('a', ENGINEER)]); page.sitting = {}
-  assert.match(journalHTML(page), /data-meta class="journey-note">[^\n]*Waiting on you/)
+  const page = at('waiting', [step('a', ENGINEER)]); page.sitting = {}; page.asking = [{ role: 'engineer', kind: 'question', voyage: page.voyage.slug }]
+  const html = journalHTML(page)
+  assert.match(html, /<ul data-needs><li data-need="engineer" data-need-card>(?:(?!<\/li>)[^])*Engineer can’t go on until you answer(?:(?!<\/li>)[^])*data-open-asker="engineer"[^>]*>Answer</)
+  assert.equal(html.split('data-now-card ').length, 2)
 })
 
 test('what a session says it is on decides, whatever else it holds', () => {
