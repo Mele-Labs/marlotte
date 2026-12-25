@@ -357,7 +357,7 @@ function open(cfg, o) {
       r.placed = true
       restate(r)
       over(r, {})
-      earlier(r, i => carriedBy(r, i), i => r.book.where(i.id))
+      earlier(r, i => carriedBy(r, i), i => r.book.reached(i.id) && r.book.last(i.id)[1])
       unfinished(r)
       if (unread) event(r, 'unread')
       // Before anything new is said.
