@@ -301,7 +301,7 @@ function fold(voyage, brief, journal, check) {
       // Nothing is called accepted from a journal read in part.
       ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
       assignment: assignment(deciding(s.id), s) }
-  }))
+  }), h => workOf(byId.get(h.entry)?.refs))
   // Assignments that decide no step above: the step was retired, changed or assigned again, or
   // the brief left it out. Each keeps its record, and none counts toward a step. `step` is the
   // plan's step it was for, whose page has its handback as history: nobody accepts or sends that back any more.

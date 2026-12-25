@@ -92,5 +92,10 @@ test('files a result shares with an earlier one that isn’t accepted are named,
   assert.deepEqual(at(), [undefined, [{ title: 'One', files: ['new.txt'] }]])
   assert.deepEqual([at({ accepted: {} }), at({}, { accepted: {} })], [[undefined, undefined], [undefined, undefined]])
   assert.equal(two.as, undefined, 'what was read stays as it is')
+  // A few common lines are said too, by the step that has them, and once.
+  const id = c => [{ kind: 'url', id: 'marlotte:work/' + c.repeat(40) }], few = { ...two, few: ['a'.repeat(40)] }
+  assert.deepEqual(at({ handback: { seq: 1, refs: id('a'), work: { ...one, files: [] } } }, { handback: { seq: 2, refs: id('b'), work: few } }), [undefined, [{ title: 'One', files: [] }]])
+  assert.deepEqual(at({ handback: { seq: 1, refs: id('a'), work: one } }, { handback: { seq: 2, refs: id('b'), work: few } }), [undefined, [{ title: 'One', files: ['new.txt'] }]])
+  assert.deepEqual(at({ accepted: {}, handback: { seq: 1, refs: id('a'), work: one } }, { handback: { seq: 2, refs: id('b'), work: few } }), [undefined, undefined])
   assert.deepEqual(at({ handback: { seq: 1, work: { ...one, cut: true } } }), [undefined, undefined])
 })

@@ -5,7 +5,7 @@
 // What they accepted is followed until it is in or they leave it out, also when its Voyage closes or the plan drops its step.
 const fs = require('node:fs')
 const { cite, unmarked } = require('./marks.cjs')
-const { workOf, git, holds, lost, mergeTree, under, undone, stopGit, trueOf, truly } = require('./work.cjs')
+const { few, workOf, git, holds, lost, mergeTree, under, undone, stopGit, trueOf, truly } = require('./work.cjs')
 const { merge, mend, halfway, skipped, branchOf, Held } = require('./merge.cjs')
 const { line, name, who, when, keyOf } = require('./planned.cjs')
 
@@ -319,10 +319,17 @@ class Landing {
     if (last?.how === 'clash' && (at?.in === false || at?.lost) && !this.outs(s.word)) void this.tell(v, keyOf('clash', s.word.id, last.at), at.lost?.back ? `Something “${name(s.step.title)}” removed is back in the project` : at.lost ? `Some changes from “${name(s.step.title)}” are missing from the project` : `“${name(s.step.title)}” clashes with the project`,
       `The owner accepted this step, and ${at.lost?.back ? 'it is in the project. In the crew’s copy it had taken out work of an earlier step, and that work came in with the earlier step' : at.lost ? 'Git has it in the project’s history, but files it changed came without what it did there' : 'Marlotte couldn’t put it into the project, which is as it was'}.\n\n${cite(at.lost?.back ? 'Files where that is back' : at.lost ? 'Files that it changed' : 'Files that both have changed', last.files.join('\n'))}\n\nStep: ${s.n ? s.n + ', ' : ''}id ${name(s.step.id)}\nThe project as it is committed: ${last.tip}\nThe accepted work: ${sha}\n\nSettle it in your own copy, never in the project: ${at.lost?.back ? 'bring your copy up to the project, see in the accepted work what those files were to be, take out what isn’t to stay, commit that,' : at.lost ? `bring your copy up to the project, put the work back with “git diff ${sha}^1 ${sha} | git apply --3way”, as merging it does nothing, keep what each was for, commit that,` : 'merge both of these there, keep what each was for, commit the merge,'} and run the project’s tests. ${v.shut ? 'The Voyage isn’t open any more, so open it again with voyage_brief first. ' : ''}${s.dropped ? 'The plan no longer has this step, so put it back with voyage_plan first. ' : ''}Then report this step with voyage_report: what you settled and how, and what you checked. The owner accepts that, and Marlotte puts it into the project. If only they can say which should win, ask them.`)
   }
+  // The unaccepted work that a result has a few of the same lines as, by name, in whatever Voyage it is.
+  common = new Map()
+  async alike(id, sha) {
+    const dir = this.crew()?.project()
+    if (dir && sha) this.common.set(id, (await this.unsettled(dir, sha, await few(dir, sha))).filter(x => x.waits || !x.from.startsWith('“')).map(x => x.from))
+  }
   // What a commit would bring in besides its own that the owner hasn't accepted, by name. An earlier result of a step is
   // settled by the accepted one that took its place, when that is brought in with it.
-  async unsettled(dir, sha) {
-    const kept = await under(dir, await truly(dir, sha)), open = this.voyages(), names = []
+  // `kept` is what to name instead, such as work it has a few common lines of.
+  async unsettled(dir, sha, kept) {
+    kept ??= await under(dir, await truly(dir, sha)); const open = this.voyages(), names = []
     const all = [...open.flatMap(v => v.steps.map(s => ({ v, s }))), ...this.results().filter(x => x.v.shut || x.s.dropped)]
     const accepted = x => x.accepted && [sha, ...kept].includes(workOf(x.back.refs))
     for (const one of kept) {

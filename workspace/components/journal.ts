@@ -616,7 +616,7 @@ function changedFiles(h: Reported): string {
   if (!w.files) return '<p class="journey-note" data-work-missing>Its changed files can’t be read on this Mac now.</p>'
   if (!w.files.length) return '<p class="journey-note">No files changed.</p>'
   return `<section data-work><h3>${w.files.length === 1 ? '1 file changed' : w.files.length + ' files changed'} ${lineTotals(w.files)}</h3>
-    ${w.first && w.files.length > 1 ? '<p class="journey-note">Everything changed in this copy of the project so far.</p>' : ''}${(w.as ?? []).map(x => `<p class="journey-note" data-work-as>${x.files.map(e).join(', ')} ${x.files.length === 1 ? 'is' : 'are'} the same in “${worded(x.title)}”, which you haven’t accepted.</p>`).join('')}
+    ${w.first && w.files.length > 1 ? '<p class="journey-note">Everything changed in this copy of the project so far.</p>' : ''}${(w.as ?? []).map(x => `<p class="journey-note" data-work-as>${!x.files.length ? 'A few lines are also in' : `${x.files.map(e).join(', ')} ${x.files.length === 1 ? 'is' : 'are'} the same in`} “${worded(x.title)}”, which you haven’t accepted.</p>`).join('')}
     ${w.files.map(f => changedFile(h.entry, f)).join('')}
     ${w.cut ? '<p class="journey-note">Only the first part of the changes is shown.</p>' : ''}</section>`
 }

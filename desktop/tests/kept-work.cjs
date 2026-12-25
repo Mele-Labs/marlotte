@@ -3,7 +3,7 @@
 // its branch, and what it has of other work is still told. With real Git, up to the project.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), { join } = require('node:path')
-const { keep, lost, reader, refTo, truly, under } = require('../work.cjs')
+const { earlier, few, keep, lost, reader, refTo, truly, under } = require('../work.cjs')
 const { world, repo, until, git, MATE, ONE, TWO } = require('./fixtures/handing-over.cjs')
 
 const START = Array.from({ length: 12 }, (_, i) => `line ${i}\n`).join('')
@@ -145,6 +145,34 @@ test('a step done over takes nothing of another step with it unnamed, whether th
   assert.deepEqual([r.has(two, other), r.has(two, one), r.changed(two), await under(r.project, two)], [false, false, ['count.txt'], []])
   // One kept in some other project is no trouble.
   assert.equal(await r.kept(['0'.repeat(40)]).then(sha => r.has(sha, two)), true)
+})
+test('a step done over from before what it was made on takes nothing of the project out', async () => {
+  const his = p => { fs.writeFileSync(join(p, 'his.txt'), 'his\n'); fs.writeFileSync(join(p, 'main.txt'), edit(9, 'his line')); git(p, 'add', 'his.txt', 'main.txt'); git(p, 'commit', '-qm', 'His') }
+  // The owner's own commits, under a result that was sent back.
+  const r = setup('over older'), old = git(r.project, 'rev-parse', 'main'); his(r.project); git(r.copy, 'merge', '-q', '--ff-only', 'main')
+  r.commit({ 'b.txt': 'b1\nb2\n' }); const one = await r.kept(); git(r.copy, 'checkout', '-q', '-b', 'again', old); r.commit({ 'b.txt': 'b9\n' }); const two = await r.kept([one])
+  assert.deepEqual([r.has(two, one), r.changed(two), await truly(r.project, two)], [false, ['b.txt'], two])
+  git(r.project, 'merge', '-q', '--no-ff', '-m', 'in', two); assert.deepEqual([read(r.project, 'his.txt'), read(r.project, 'main.txt'), read(r.project, 'b.txt')], ['his\n', edit(9, 'his line'), 'b9\n'])
+  // Work of the step's own that was accepted and is in, asked for once more, up to the project.
+  const q = setup('over accepted'), w = world({ steps: [ONE], project: q.project }), before = git(q.project, 'rev-parse', 'main'); w.crew['first-mate'].busy = undefined; w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  q.commit({ ...A, 'keep.txt': 'k\n' }); const first = await q.kept(); w.does('s1', [refTo(first)]); w.accept('s1'); await w.until(() => w.hand('s1').hand?.placed)
+  w.plan([{ ...ONE, status: 'running' }], MATE); w.put('tides', MATE, 'assignment', { step: 's1', holder: { role: 'engineer' } }); git(q.copy, 'checkout', '-q', '-b', 'older', before); q.commit({ 'c.txt': 'c\n' })
+  const again = await q.kept([first]); assert.deepEqual([q.has(again, first), q.changed(again)], [false, ['c.txt']])
+  w.report('s1', 'tides', [refTo(again)]); w.mark('s1', 'done'); w.accept('s1'); await w.until(() => read(q.project, 'c.txt') && w.hand('s1').hand?.placed)
+  assert.deepEqual(['a1.txt', 'a2.txt', 'keep.txt'].map(f => !!read(q.project, f)), [true, true, true])
+  // What was accepted is no earlier try of the step, and what was sent back is.
+  const all = [{ id: 'a', kind: 'assignment', body: { step: 's1' } }, ...[['h1', one], ['h2', two]].map(([id, sha]) => ({ id, kind: 'handback', body: { assignment: 'a' }, refs: [refTo(sha)] }))]
+  assert.deepEqual([earlier(all, 's1'), earlier(all, 's1', { of: () => ({ on: all[1] }) }), earlier(all, 's2')], [[one, two], [two], []])
+})
+test('an edit to the same length, in the second the copy’s index was written, is kept', async () => {
+  const at = Math.floor(Date.now() / 1000) - 5
+  // Git's own index then has the times of that second, and what is written after looks no different to it but for the time.
+  for (const [index, edited] of [[.2, .7], [.2, .2], [.7, .7006]]) {
+    const r = setup(`racy ${index} ${edited}`), file = join(r.copy, 'n.txt'); git(r.copy, 'config', 'core.trustctime', 'false')
+    fs.writeFileSync(file, 'one\n'); fs.utimesSync(file, at + .1, at + .1); git(r.copy, 'add', '-A'); git(r.copy, 'commit', '-qm', 'C'); const own = git(r.copy, 'rev-parse', '--path-format=absolute', '--git-path', 'index')
+    fs.utimesSync(own, at + index, at + index); fs.writeFileSync(file, 'two\n'); fs.utimesSync(file, at + edited, at + edited)
+    assert.equal(git(r.copy, 'show', await r.kept() + ':n.txt'), 'two', `${index} ${edited}`)
+  }
 })
 test('work moved and edited is named, and two new files that only begin alike aren’t', async () => {
   const body = name => Array.from({ length: 8 }, (_, i) => `${name} ${i}\n`).join(''), head = "const test = require('node:test')\n"
@@ -309,6 +337,58 @@ test('a file taken out by one step and written again by the next is there on pur
   // The last step has it on purpose, so nothing is left to settle.
   w.accept('s5'); await in_('s5'); await in_('s4'); assert.equal(read(r.project, 'tides.txt'), tides)
 })
+// Two steps that each tidied the same file in their own way before they added a command, and so wrote a few of the same lines.
+const SHOP = "import fs from 'node:fs'\nexport const shops = read('./shops.json')\nexport function list(name) {\n  const all = shops[name]\n  if (!all) throw Error('No shop ' + name)\n  return all.map(([item, price]) => item + ' ' + price)\n}\nif (main(import.meta)) console.log(list(process.argv[2]))\n"
+const HEAD = "import fs from 'node:fs'\nexport const shops = read('./shops.json')\nconst row = ([item, price]) => item + ' ' + price\n", MAIN = 'if (main(import.meta)) {\n'
+const LIST = 'export function list(name) {\n  const all = shops[name]\n  if (!all) throw Error(\'No shop \' + name)\n'
+const CHEAP = HEAD + LIST + "  return all.map(row)\n}\nexport function cheapest(name) {\n  const all = shops[name]\n  const low = Math.min(...all.map(x => x[1]))\n  const one = all.find(x => x[1] === low)\n  const others = all.length - 1\n  return row(one) + ' and more: ' + others\n}\n" + MAIN + "  const [word, name] = process.argv.slice(2)\n  console.log(word === 'cheapest' ? cheapest(name) : list(word))\n}\n"
+const OVER = HEAD + 'function allOf(name) {\n  const all = shops[name]\n  if (!all) throw Error(\'No shop \' + name)\n  return all\n}\nexport function list(name) {\n  return allOf(name).map(row)\n}\nexport function over(name, price) {\n  return allOf(name).filter(x => x[1] > price).map(row)\n}\n' + MAIN + "  const [command, ...rest] = process.argv.slice(2)\n  if (command === 'over') print(over(...rest))\n  else print(list(command))\n}\n"
+const own = (text, not) => text.split('\n').filter(l => /\w/.test(l) && !not.includes(l + '\n'))
+async function shop(name, first, second, order) {
+  const r = setup(name), w = world({ steps: [ONE, TWO], project: r.project }), mate = w.crew['first-mate']; mate.busy = undefined
+  fs.writeFileSync(join(r.project, 'shop.js'), SHOP); git(r.project, 'add', '.', ':!.claude'); git(r.project, 'commit', '-qm', 'Shop'); git(r.copy, 'merge', '-q', 'main')
+  w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  r.commit({ 'shop.js': first }); const one = await r.kept(); w.does('s1', [refTo(one)]); await w.until(() => w.told('engineer').at(-1) === 'To do: Add snooze')
+  r.fresh('second'); r.commit({ 'shop.js': second }); const other = await r.kept(); w.does('s2', [refTo(other)])
+  await w.until(() => mate.thread.some(t => t.text.includes('reported “Add snooze”')))
+  const said = mate.thread.find(t => t.text.includes('reported “Add snooze”')).text; w.accept(order[0])
+  return { r, w, one, other, said, project: () => read(r.project, 'shop.js') }
+}
+test('two commands that share a few lines by chance don’t wait for each other, and that they do is said', async () => {
+  for (const order of [['s2', 's1'], ['s1', 's2']]) {
+    const x = await shop('by chance ' + order, CHEAP, OVER, order), { r, w, one, other } = x, mine = { s1: own(CHEAP, SHOP), s2: own(OVER, SHOP) }
+    assert.deepEqual([r.has(other, one), await under(r.project, other)], [false, []])
+    // Told to First mate as it is reported, and kept for the owner's page.
+    assert.match(x.said, /A few lines in it are also in “Send the reminder”, which the owner hasn’t accepted\./)
+    await w.until(() => w.hand(order[0]).hand?.placed); for (const l of mine[order[0]]) assert.ok(x.project().includes(l), l)
+    if (order[0] === 's2') assert.deepEqual([await few(r.project, other), (await shownOf(r.project, other)).few], [[one], [one]]); else assert.deepEqual(await few(r.project, other), [])
+    // Both rewrote the same place, so the other is First mate's to settle, and the project has all of the first.
+    w.accept(order[1]); await w.until(() => w.hand(order[1]).hand?.state === 'clash' && w.told('first-mate').some(t => t.includes('clashes with the project')))
+    for (const l of mine[order[0]]) assert.ok(x.project().includes(l), l)
+  }
+})
+test('half of what a step wrote in a file, or five of its lines together, is a real share and waits', async () => {
+  const block = Array.from({ length: 5 }, (_, i) => `  part ${i} of it\n`), big = Array.from({ length: 30 }, (_, i) => `alpha ${i} of thirty\n`), at = (n, text) => START.replace(`line ${n}\n`, `line ${n}\n${text}`)
+  for (const [how, first, second, waits] of [
+    ['five together', at(2, big.join('') + block.join('')), at(9, 'bravo\n' + block.join('') + 'bravo end\n'), true],
+    ['five with an empty line between', at(2, big.join('') + block.join('')), at(9, block.join('\n')), true],
+    ['four together', at(2, big.join('') + block.join('')), at(9, 'bravo\n' + block.slice(1).join('')), false],
+    ['five apart', at(2, big.join('') + block.join('')), at(9, block.join('bravo\n')), false],
+    ['five in another order', at(2, big.join('') + block.join('')), at(9, [...block].reverse().join('')), false],
+    ['five with brackets', at(2, big.join('') + 'if (x) {\n  one()\n  two()\n  }\n}\n'), at(9, 'if (x) {\n  one()\n  two()\n  }\n}\n'), true],
+    ['five brackets', at(2, big.join('') + '}\n)\n}\n)\n}\none()\n'), at(9, '}\n)\n}\n)\n}\ntwo()\none()\n'), false],
+    ['half of a little', at(2, 'alpha one\nalpha two\n'), at(9, 'bravo\nalpha two\n'), true],
+    ['less than half', at(2, 'alpha one\nalpha two\nalpha three\n'), at(9, 'bravo\nalpha two\n'), false],
+  ]) {
+    const r = setup('share ' + how); r.commit({ 'main.txt': first }); const one = await r.kept(); r.fresh('second'); r.commit({ 'main.txt': second }); const two = await r.kept()
+    assert.deepEqual([await under(r.project, two), await few(r.project, two), r.has(two, one)], waits ? [[one], [], false] : [[], [one], false], how)
+  }
+  // Counted is what the step wrote itself, over every time it was done: neither what lies under it nor only its last change.
+  const r = setup('share own'); r.commit({ 'main.txt': at(2, big.join('')) }); const low = await r.kept(); r.commit({ 'main.txt': at(2, big.join('') + 'alpha last\nalpha end\n') }); const top = await r.kept()
+  r.fresh('second'); r.commit({ 'main.txt': at(9, 'bravo\nalpha last\n') }); const two = await r.kept(); assert.deepEqual([await under(r.project, two), await few(r.project, two), r.has(top, low)], [[top], [], true])
+  const q = setup('share again'); q.commit({ 'main.txt': at(2, big.join('')) }); const one = await q.kept(); q.commit({ 'main.txt': at(2, big.join('') + 'alpha last\n') }); const redo = await q.kept([one])
+  q.fresh('second'); q.commit({ 'main.txt': at(9, 'bravo\nalpha last\n') }); const three = await q.kept(); assert.deepEqual([await under(q.project, three), await few(q.project, three)], [[], [redo]])
+})
 test('moved by the owner’s own hand onto a commit kept wrongly, the project is seen to lack the first step’s work', async () => {
   const x = await two('forwarded', wrongly), { w, r } = x; w.crew['first-mate'].busy = undefined
   git(r.project, 'merge', '-q', '--ff-only', x.other); w.accept('s1'); await w.until(() => w.told('first-mate').some(t => t.includes('are missing from the project'))); assert.equal(w.hand('s1').hand.placed, false)
@@ -339,7 +419,10 @@ test('of any two steps, every accepted line is in the project or First mate was 
     const b = all_(r.copy), two = await r.kept(), order = pick([['s1', 's2'], ['s2', 's1']])
     w.report('s1', 'tides', [refTo(one)]); w.mark('s1', 'done'); w.put('tides', MATE, 'assignment', { step: 's2', holder: { role: 'engineer' } }); w.report('s2', 'tides', [refTo(two)]); w.mark('s2', 'done'); w.crew.engineer.state = 'idle'
     const still = ids => ids.every(id => ['clash', 'apart', 'under'].includes(w.hand(id).hand?.state) || w.hand(id).hand?.placed)
-    w.accept(order[0]); await w.until(() => still(order.slice(0, 1))); await w.rest(150); w.accept(order[1]); await w.until(() => still(order) && !order.some(id => w.hand(id).hand.state === 'under')); await w.rest(500)
+    w.accept(order[0]); await w.until(() => still(order.slice(0, 1))); await w.rest(150)
+    // Nothing of the first goes in with the second alone unless the second says so.
+    if (order[0] === 's2' && w.hand('s2').hand?.placed && own(a, '', 'alpha').some(l => all_(r.project).includes(l + '\n'))) { assert.deepEqual(await few(r.project, two), [one], `seed ${seed}: unnamed`); came.named = (came.named ?? 0) + 1 }
+    w.accept(order[1]); await w.until(() => still(order) && !order.some(id => w.hand(id).hand.state === 'under')); await w.rest(500)
     const project = all_(r.project), says = `seed ${seed}: ${committed ? 'committed' : 'uncommitted'}, ${way}, ${order}, told ${told()}`
     const mine = own(a, '', 'alpha'), theirs = own(b, a, 'bravo'), took = before ? mine.filter(l => !b.includes(l + '\n')) : []
     // What the second step took out of commits its own branch still has is its doing, and is shown with it.
