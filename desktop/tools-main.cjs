@@ -26,7 +26,7 @@ function serve(journal, voyage, work) {
       return Object.fromEntries(entries.filter(voyage.sitting.pressed).map(x => [x.id, voyage.sitting.saw(x)]))
     },
     // Where this app starts nobody, nobody has a copy of its own.
-    work: ({ role, commits, redo }) => work ? work(role, commits, redo) : {},
+    work: ({ role, commits, redo, named }) => work ? work(role, commits, redo, named) : {},
     ...(voyage.handover ? { untold: voyage.handover.untold, bring: voyage.handover.bring } : {}),
   }
   return () => { if (ops === mine) ops = {} }

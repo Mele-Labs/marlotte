@@ -344,7 +344,7 @@ const tools = [
       const by = open?.body.holder.role, other = hold.reports(v, step, by)
       if (other && by) throw new Said(`This step is with ${other}, who reports it. Nothing was recorded.`)
       let assignment = by === v.me ? open.id : undefined
-      const keep = () => unkept.asked(app, Said, { role: v.me, commits, redo: earlier(v.all, step, judgments) })
+      const keep = () => unkept.asked(app, Said, { role: v.me, commits, redo: earlier(v.all, step, judgments) }, v, list, read)
       const early = !assignment && !other && v.me === 'first-mate' && await keep()
       if (!assignment) try {
         if (other) throw new Said('', 'prohibited')

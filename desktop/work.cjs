@@ -259,23 +259,38 @@ async function returned(dir, sha, at, tip, accepted) {
   return [...files]
 }
 
+// The repositories inside a copy that are new there and that `.gitmodules` doesn't list. Git keeps only which commit such a one is on,
+// so its files would never reach the project.
+async function strays(dir, tree, known) {
+  const links = async of => (await git(dir, ['ls-tree', '-r', '-z', '--full-tree', of])).split('\0').flatMap(l => l.startsWith('160000 ') ? [l.slice(l.indexOf('\t') + 1)] : [])
+  const here = await links(tree)
+  if (!here.length) return []
+  const listed = (await git(dir, ['config', '--blob', tree + ':.gitmodules', '-z', '--get-regexp', '^submodule\\..*\\.path$']).catch(() => '')).split('\0').map(x => x.slice(x.indexOf('\n') + 1))
+  const had = new Set([...listed, ...(await Promise.all(known.map(links))).flat()])
+  return here.filter(path => !had.has(path))
+}
+
 // The commit that holds the copy as it is now. Nothing when `folder` isn't a copy of its own: what the
 // owner changed in their own folder can't be told from what the crew did. `redo` has the earlier results of the same step.
-// `still` throws once nobody waits for it any more, and then nothing counts as kept.
-async function keep(folder, project, redo = [], still = () => {}) {
+// `still` throws once nobody waits for it any more, and then nothing counts as kept. `named` says whether a recorded result names one
+// of these commits: what was kept for one that never got on the record was shown to nobody, so nothing is compared with it.
+async function keep(folder, project, redo = [], still = () => {}, named = () => true) {
   if (!folder || !project || fs.realpathSync(folder) === fs.realpathSync(project)) return undefined
   const ref = 'refs/marlotte/work/' + basename(folder)
   const temporary = fs.mkdtempSync(join(os.tmpdir(), 'marlotte-work-')), index = join(temporary, 'index')
   try {
-    const last = await git(folder, ['rev-parse', '--verify', '--quiet', ref + '^{commit}']).catch(() => '')
+    const was = await git(folder, ['rev-parse', '--verify', '--quiet', ref + '^{commit}']).catch(() => '')
+    let last = was
+    for (let one; last && !named([last, ...idsOf((one = await about(folder, last)).body, FROM)]);) last = await before(folder, one)
     const own = await git(folder, ['rev-parse', '--verify', 'HEAD^{commit}']), tip = await git(project, ['rev-parse', '--verify', 'HEAD^{commit}']), from = await git(folder, ['merge-base', own, tip])
     // Its own index, copied, already knows most files, so only what changed is read.
     try { copyIndex(await git(folder, ['rev-parse', '--path-format=absolute', '--git-path', 'index']), index) } catch { /* every file is read */ }
     await git(folder, ['add', '--all', '--', ':/'], { index })
-    const tree = await git(folder, ['write-tree'], { index })
+    const tree = await git(folder, ['write-tree'], { index }), inner = await strays(folder, tree, [from, tip])
+    if (inner.length) throw Object.assign(Error('a repository inside'), { inner })
     // Those that were left behind each have a ref of their own beside it, so Git never clears them.
     const left = (await git(folder, ['for-each-ref', '--format=%(refname)', ref + '--*'])).split('\n').filter(Boolean)
-    const older = last ? (await git(folder, ['log', '-40', '--first-parent', '--format=%H %s', last, ...left, '--not', tip])).split('\n').filter(l => l.endsWith(' ' + KEPT)).map(l => l.split(' ')[0]) : []
+    const older = last || left.length ? (await git(folder, ['log', '-40', '--first-parent', '--format=%H %s', ...[last].filter(Boolean), ...left, '--not', tip])).split('\n').filter(l => l.endsWith(' ' + KEPT)).map(l => l.split(' ')[0]) : []
     // Only what was made on what the copy has of the project: from an older place, the rest of the project would count as taken out.
     const onIt = async one => { const met = await isHere(folder, one) && await git(folder, ['merge-base', await truly(folder, one), tip]).catch(() => undefined); return !!met && holds(folder, met, own) }
     redo = (await Promise.all(redo.map(async one => await onIt(one) ? [one] : []))).flat()
@@ -284,11 +299,11 @@ async function keep(folder, project, redo = [], still = () => {}) {
     const out = await undid(folder, { own, tree, from, tip, others }), set = await aside(folder, { own, tree, from, told }).catch(() => ({ his: [], own: [], aside: [], unsure: true }))
     const his = new Set([...out.his, ...set.his]), mine = new Set([...out.own, ...set.own])
     const say = [...[...his].map(path => LEFT + JSON.stringify(path)), ...[...mine].map(path => OWN + JSON.stringify(path)), ...[...set.aside].filter(([path]) => !his.has(path) && !mine.has(path)).map(([path, { at, gone }]) => `${gone ? ASIDE : AWAY}${at} ${JSON.stringify(path)}`), ...(set.unsure ? [UNSURE] : [])]
-    const sha = await follow(folder, { branch, redo, say, kept: last ? [...new Set([last, ...older])] : [], own, tree, from, index: join(temporary, 'joined') })
+    const sha = await follow(folder, { branch, redo, say, kept: [...new Set([last, ...older])].filter(Boolean), own, tree, from, index: join(temporary, 'joined') })
     still()
     if (last && !await holds(folder, last, sha)) await git(folder, ['update-ref', '--no-deref', `${ref}--${last}`, last])
     // Moved only from where it was read, so two at once can't lose one, and never through to a branch it was made to point at.
-    await git(folder, ['update-ref', '--no-deref', ref, sha, last || '0'.repeat(sha.length)])
+    await git(folder, ['update-ref', '--no-deref', ref, sha, was || '0'.repeat(sha.length)])
     return sha
   } finally { fs.rmSync(temporary, { recursive: true, force: true }) }
 }
