@@ -62,6 +62,7 @@ say(true, { result: { id } })
 }
 const OWN = { ...ONE, role: 'first-mate' }, reported = async w => { w.does(); await w.go() }, taken = async w => { await reported(w); w.accept() }
 const there = c => async w => { await w.to(...c); assert.ok(!['accepted', 'waits'].includes((await w.stands())[1]), 'changed, it is nobody’s to accept'); await w.to() }
+const PAST = status => w => w.plan(w.planOf('tides').body.steps.map(s => s.id === 's1' ? { ...s, title: 'Post it', status } : s), MATE, 'tides', w.planOf('tides').refs)
 
 // Each row: what happens to a step that was approved and given out, then the state it has, what Accept says, how often it was
 // given out, and whether the step that needs it has gone.
@@ -87,12 +88,19 @@ const ROWS = [
   ['a change they refused, put back', [taken, w => w.to({ title: 'Post it' }), w => w.no(), w => w.to()], ['running', 'accepted', 1, false], ['running', 'accepted', 1, true]],
   ['dropped and added again', [taken, w => w.drop(), w => w.to()], ['waiting', 'accepted', 1, true]],
   ['dropped with their yes, and added again', [taken, w => w.drop(), w => { w.crew.engineer.state = 'working' }, w => w.approve(), w => w.to()], ['waiting', 'plan', 1, false], ['waiting', 'accepted', 1, true]],
+  // Recorded past voyage_plan, which would have set it waiting: the result is still the owner's to judge, for the new words.
+  ['reworded by a plan that leaves it done', [taken, w => w.state('done'), PAST('done')], ['done', 'waits', 1, false]],
+  ['reworded while it is done, and accepted for that', [taken, w => w.state('done'), PAST('done'), w => w.accept()], ['done', 'accepted', 1, true]],
+  ['reworded while it is done, accepted for that, and put back', [taken, w => w.state('done'), PAST('done'), w => w.accept(), w => w.to()], ['done', 'waits', 1, false]],
+  ['reworded while it is under way', [reported, PAST('running')], ['running', 'waits', 1, false]],
   // They approved the change, so putting it back is theirs to approve, and then the old result stands.
   ['a change they approved that nobody had begun, put back', [taken, w => w.to({ title: 'Post it' }), w => w.approve(), w => w.to()], ['waiting', 'plan', 1, false], ['waiting', 'accepted', 1, true]],
   ['the same of a result that waits', [reported, w => w.to({ title: 'Post it' }), w => w.approve(), w => w.to()], ['waiting', 'plan', 1, false], ['waiting', 'waits', 1, false]],
   ['a change they approved that was given out, put back', [taken, w => w.to({ outcome: 'It is sent.' }), w => w.yes(), w => w.to()], ['waiting', 'none', 2, false], ['waiting', 'none', 3, false]],
   ['by mail, then by text, then by mail', [taken, w => w.to({ outcome: 'By text.' }), w => w.yes(), taken, w => w.to()], ['waiting', 'plan', 2, false], ['waiting', 'none', 3, false]],
   ['First mate’s own, being done again', [w => w.own(), w => w.accept(), w => w.state('done'), w => w.state('running'), there(CHANGES.title)], ['running', 'again', 0, false], undefined, OWN],
+  ['First mate’s own, begun again for new words they approved', [w => w.own(), w => w.state('done'), w => w.to({ title: 'Post it' }), w => w.approve(), w => w.state('running')], ['running', 'now', 0, false], undefined, OWN],
+  ['the same, and done with nothing reported', [w => w.own(), w => w.state('done'), w => w.to({ title: 'Post it' }), w => w.approve(), w => w.state('running'), w => w.state('done')], ['done', 'now', 0, false], undefined, OWN],
   ['First mate’s own, reported', [w => w.own(), there(CHANGES.outcome)], ['running', 'waits', 0, false], undefined, OWN],
   ['First mate’s own, under way with nothing reported', [w => w.state('running'), w => w.to({ title: 'Post it' }), w => w.to()], ['running', 'none', 0, false], undefined, OWN],
 ]

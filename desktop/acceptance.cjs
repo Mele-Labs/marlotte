@@ -29,6 +29,19 @@ const people = (pressed = () => false) => {
 // A step as a plan has it, with its lines.
 const at = (plan, id) => { const s = plan?.body.steps.find(x => x?.id === id); return s && on(plan, s) }
 
+// The plan that last set a step going again after `seq`, its words as they were. One that changed them sets it waiting for that alone.
+const going = (plans, id, seq) => plans.findLast((p, i) => {
+  const was = at(plans[i - 1], id), now = at(p, id)
+  return p.seq > seq && was && now && alike(was, now) && was.status !== now.status && (now.status === 'waiting' || ['queued', 'running'].includes(now.status) && ['done', 'failed', 'held'].includes(was.status))
+})
+// Whether a result made at `seq` for the words `was` answers for `now` too. A plan that gives the step other words and itself
+// leaves it done or under way hands its result on to them, for the owner to judge.
+function answers(plans, id, seq, was, now) {
+  const words = [was], said = x => words.some(y => alike(x, y))
+  plans.forEach((p, i) => { const had = at(plans[i - 1], id), has = at(p, id); if (p.seq > seq && had && begun(has) && said(had) && !said(has)) words.push(has) })
+  return said(now)
+}
+
 // `pressed(entry)` says whether it is a press made in this app, and `saw(entry)` what was on show at it, as [{ handback, step }].
 function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
   const replaced = new Map()
@@ -72,22 +85,18 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
   const latest = x => Math.max(x.seq, newest(x.id)?.seq ?? 0)
   const deciding = id => all.filter(x => x.kind === 'assignment' && x.body.step === id && stands(x)).reduce((a, b) => a && latest(a) > latest(b) ? a : b, undefined)
   const sentBack = h => all.some(r => r.kind === 'return' && r.body.handback === h.id && (stands(r) || pressed(r)))
-  // The plan that last set a step going again after `seq`, its words as they were. One that changed them sets it waiting for that alone.
-  const going = (id, seq) => plans.findLast((p, i) => {
-    const was = at(plans[i - 1], id), now = at(p, id)
-    return p.seq > seq && was && now && alike(was, now) && was.status !== now.status && (now.status === 'waiting' || ['queued', 'running'].includes(now.status) && ['done', 'failed', 'held'].includes(was.status))
-  })
   let approval
   // The one place that says whether a step's newest result still stands. It does while the step says what it said when that
   // result came in, whatever plans came between, and nobody was told to do it again: `why` says what ended it. `again`: it
   // was set going again, by the plan `told`. `sent`: it was sent back. `words`: the step says something else. `plan`: the
   // owner approved something else since, and has yet to approve the step as it was. Given out again, it has no result.
+  // `reworded` says that it was made for other words than the step has now.
   function result(s) {
     const work = deciding(s.id), back = work && newest(work.id)
     if (!back) return { work }
-    const now = on(plan, s), was = at(planAt(back.seq), s.id), told = going(s.id, back.seq), { approved } = approval ??= approvalOf(all, pressed) ?? {}
+    const now = on(plan, s), was = at(planAt(back.seq), s.id), told = going(plans, s.id, back.seq), { approved } = approval ??= approvalOf(all, pressed) ?? {}
     const other = () => { const agreed = approved?.entry.seq > back.seq && at(approved.plan, s.id); return agreed !== false && !(agreed && alike(agreed, now)) }
-    return { work, back, told, why: told ? 'again' : sentBack(back) ? 'sent' : was && !alike(was, now) ? 'words' : other() ? 'plan' : undefined }
+    return { work, back, told, why: told ? 'again' : sentBack(back) ? 'sent' : was && !answers(plans, s.id, back.seq, was, now) ? 'words' : other() ? 'plan' : undefined, reworded: !!was && !alike(was, now) }
   }
   // Whether a step's result is no longer the owner's to judge, as it is done again (`now`, `again`) or waits for them to approve the plan (`plan`).
   const redo = s => { const { why } = result(s); return why === 'words' ? approves(all, pressed)(s) ? 'now' : 'plan' : why === 'sent' ? undefined : why }
@@ -102,27 +111,32 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
       !checks.some(c => clears(c, f)))
   }
 
-  // What the owner accepted this work for, when the step has other words or lines now.
+  // What the owner accepted this work for, when the step has other words or lines now. Their yes is to the words on show at the
+  // press, where kept, or in the plan there was then.
   function reworded(s, work) {
-    const got = of(work), was = got?.own && got.covers && at(planAt(got.back.seq), s.id), now = was && on(plan, s)
-    return was && !alike(was, now) ? { ...got, title: was.title, outcome: was.outcome, ...(moved(was, now) ? { lines: was.lines ?? [] } : {}) } : undefined
+    const got = of(work), was = got?.own && got.covers && at(planAt(got.record.seq), s.id), now = was && on(plan, s)
+    if (!was) return
+    const kept = got.shown.findLast(x => x.handback === got.back.id)?.step ?? asks(was), relined = moved(was, now)
+    if (!relined && kept === asks(now)) return
+    const then = plans.flatMap(p => p.body.steps).find(x => x?.id === s.id && asks(x) === kept)
+    return { ...got, title: then?.title, outcome: then?.outcome, ...(relined ? { lines: was.lines ?? [] } : {}) }
   }
-  // Whether an accept pressed on this result would change nothing.
-  const settled = id => { const got = of(id); return !!got?.own && got.covers }
+  // Whether an accept pressed on this result, for these words of its step, would change nothing.
+  const settled = (id, words) => { const got = of(id), s = plan?.body.steps.find(s => asks(s) === words); return !!got?.own && got.covers && !(s && reworded(s, id)) }
   // A step that is under way again, with no result since it was started again.
   const again = s => ['queued', 'running'].includes(s.status) && result(s).why === 'again'
 
   // Whether the owner accepted what this step of the plan ends in, and that still stands, and nothing has gone wrong since.
   function step(s) {
     const { work, back, why } = result(s), works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x))
-    return !!back && !why && !['failed', 'held'].includes(s.status) && settled(work.id) && !failing(works, work, back)
+    return !!back && !why && !['failed', 'held'].includes(s.status) && settled(work.id, asks(s)) && !failing(works, work, back)
   }
 
   // The steps of the plan whose newest result waits for the owner. `was` is what was accepted before it, or for other words.
   const waiting = () => (plan?.body.steps ?? []).flatMap((s, i) => {
     const { work, back, why } = result(s)
     if (!back || why) return []
-    const got = of(work.id), was = got ? got.covers ? undefined : got : all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x) && x.seq < work.seq).map(a => of(a.id)).findLast(g => g?.on)
+    const got = of(work.id), was = got ? got.covers && !reworded(s, work.id) ? undefined : got : all.filter(x => x.kind === 'assignment' && x.body.step === s.id && stands(x) && x.seq < work.seq).map(a => of(a.id)).findLast(g => g?.on)
     return got && !was ? [] : [{ n: i + 1, title: s.title, by: by(back), was }]
   })
 

@@ -292,7 +292,7 @@ function open(binding, { read, changed }) {
     const waiting = x.kind === 'assignment' && back &&
       // The Engine takes no send-back once anything of the assignment was accepted.
       (action.input.kind === 'return' ? !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y))
-        : !work.settled(t)) &&
+        : !work.settled(t, action.step)) &&
       !all.some(y => y.kind === 'return' && y.body?.handback === back.id && live(y))
     return { waits: !!waiting && back.id === action.handback }
   }

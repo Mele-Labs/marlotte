@@ -19,9 +19,9 @@ test('an accepted step whose words are changed and then put back is accepted aga
     assert.deepEqual(write(w, [ONE], lines(A[1])), ['s1']); assert.deepEqual([state(w), judged()], [['done', true], [undefined, 0]]); await w.go(); await w.go(); assert.equal(gave(w), 1)
     assert.deepEqual(acceptance.unapproved(w.all.tides, w.planOf('tides').body.steps, { pressed: x => !!x.mine }), { redone: [], early: [], again: [] })
     w.approve(); await w.go(); await w.go(); assert.deepEqual([gave(w), state(w)], [1, ['done', true]])
-    // Also when the owner had approved the change, and it was under way. Other words again are other work.
     write(w, [step], lines(then)); w.approve(); await w.go(); await w.go(); assert.equal(gave(w), 2); w.crew.engineer.state = 'idle'
-    if (step.outcome !== ONE.outcome) { assert.deepEqual(write(w, [ONE], lines(A[1])), ['s1']); await w.go(); assert.deepEqual([gave(w), state(w)], [2, ['done', true]]) }
+    // They approved it and it was given out, so somebody was told to do it again, and the old result no longer stands.
+    assert.deepEqual(write(w, [ONE], lines(A[1])), []); await w.go(); assert.deepEqual([gave(w), state(w)], [2, ['waiting', false]])
     assert.deepEqual(write(w, [step], lines('Something else.')), [])
   }
   // Set waiting with its words as they were, it is to be done again.
@@ -51,7 +51,7 @@ test('a result that waits for the owner still does once its step is changed and 
     if (!accepted) { w.accept(); await w.go(); await w.go() }
     assert.deepEqual([gave(), work().step(w.planOf('tides').body.steps[0])], [1, true])
   }
-  // Where the owner approved the change, putting it back is theirs to approve, and then it is done again. Until then there is no Accept.
+  // Where the owner approved the change, putting it back is theirs to approve, and then the old result stands. Until then there is no Accept.
   const w = world(), work = () => acceptance.open(w.all.tides, { pressed: x => !!x.mine }); w.approve(); await w.go(); w.does(); await w.go(); w.crew.engineer.state = 'working'
   write(w, [{ ...ONE, title: 'Post it' }]); w.approve(); assert.deepEqual(write(w, [ONE]), []); assert.deepEqual([work().waiting().length, work().redo(w.planOf('tides').body.steps[0])], [0, 'plan'])
   // One they sent back stays theirs to have changed.

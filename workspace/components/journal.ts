@@ -663,16 +663,19 @@ function receipts(a: Assignment, recorded = false, showFiles = false, judged = t
 // What Accept records when it is pressed. The Engine's record needs words, and a press has none of its own.
 export const PLAIN = 'Accepted.'
 
+const SINCE = 'This step changed after the work was assigned.'
+
 // Where a result stands, in one plain line: whose move it is, then who has checked it.
 // `set` is what the plan says of a step it holds or calls failed, whose result is then not called finished.
 function standsLine(a: Assignment, sitting?: Record<string, Sitting>, set = ''): string {
-  const { waiting, mine } = standing(a, sitting), claim = claimLine(a, sitting)
+  const { waiting, mine, open } = standing(a, sitting), claim = claimLine(a, sitting)
   const move = a.accepted?.outside ? `This was accepted${a.accepted.at ? ', ' + when(a.accepted.at) : ''}.` : a.accepted ? `${acceptedBy(a.accepted)}${!a.accepted.own && a.accepted.by !== a.accepted.acceptedBy && a.accepted.by ? ', reported by ' + e(person(a.accepted.by)) : ''}${a.accepted.at ? ', ' + when(a.accepted.at) : ''}.`
     : a.handback?.returned ? 'Sent back. The next result will show here.' : a.redo ? redoText(a)
     : !waiting || (mine && mine.state !== 'refused' && mine.state !== 'stale') ? '' : `${set ? 'Its result is' : 'It’s finished and'} waiting ${sitting ? 'for you' : 'to be accepted'}.`
   const check = verified(a), who = check && e(person(check.ranBy)) + (check.by && check.by !== check.ranBy ? ', reported by ' + e(person(check.by)) : '')
   const failed = a.failed
-  const seen = a.changed ? 'This step changed after the work was assigned.'
+  // Above Accept it is said there.
+  const seen = a.changed ? a.reworded && open ? '' : SINCE
     : a.unknown ? 'Its evidence may be out of date.'
     : failed ? (failed.other ? 'Another assignment failed verification' : 'Verification failed') + ', ' + e(person(failed.ranBy)) + (failed.by && failed.by !== failed.ranBy ? ', reported by ' + e(person(failed.by)) : '') + '.'
     : check ? check.exit === 0 ? `Verified by ${who} at ${commit(check.candidate)}.` : `Verification failed, ${who}.`
@@ -714,7 +717,7 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>,
   return `<div data-accept="${id}">
     ${mine ? outcome(mine, a.entry, !shown && mine.said !== PLAIN, a.replaced ? 'The step was given out again first.' : a.redo ? 'The step changed first.' : newer ? 'A newer result arrived first.' : '', unkept && waiting, undefined, past && `Your answer about the ${past.toLowerCase()}: `) : ''}
     ${open ? `<form data-on="${e(a.handback!.entry)}" aria-label="Accept or send back the work for ${e(unmarked(title))}">
-      <div data-sitting-actions data-judge>
+      ${a.reworded ? `<p class="journey-note">${SINCE}</p>` : ''}<div data-sitting-actions data-judge>
         <button type="button" class="primary" data-sitting="${id}" data-handback="${e(a.handback!.entry)}" data-sitting-action="accept">Accept</button>
         ${a.final ? '' : `<button type="button" data-return-open aria-expanded="false" aria-controls="${field}">Send back</button>`}
       </div>
