@@ -10,6 +10,7 @@ process.on('uncaughtException', error => { said({ thrown: error.stack }); proces
 if (!fs.realpathSync(app.getPath('appData')).startsWith(HOME + '/')) { said({ home: 'not its own' }); process.exit(9) }
 said({ chosen: fs.realpathSync(app.getPath('appData')) + app.getPath('userData').slice(app.getPath('appData').length) })
 // It is never the app in front here, and nothing may come up. That it would have come up is written down.
+dialog.recorded = true
 dialog.showMessageBox = async (...args) => {
   // Long enough for Electron to write whatever it would.
   await new Promise(go => setTimeout(go, 1500))

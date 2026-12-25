@@ -1,10 +1,20 @@
 'use strict'
 // A file in the app's folder that desktop/keeper.cjs doesn't list may be the owner's: each copy has it, or says why not.
 const assert = require('node:assert/strict')
-const { test } = require('node:test'), { spawnSync, fork } = require('node:child_process')
+const { test, after } = require('node:test'), { spawnSync, fork } = require('node:child_process')
 const fs = require('node:fs'), path = require('node:path'), { DatabaseSync } = require('node:sqlite')
 const { keeper } = require('../keeper.cjs'), { bringer } = require('../bring-work.cjs'), { extras, putBack } = require('../keeper-others.cjs')
 const HOSTS = 'fixture.crew-hosts/marlotte', KEY = 'stand-in-for-the-owners-key-0123'
+
+// Every stand-in for the Engine ends with its test, also one that failed.
+after(async () => {
+  const left = () => spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => stood.some(engine => line.includes(engine)))
+  for (let n = 0; n < 40 && left().length; n++) await new Promise(go => setTimeout(go, 50))
+  const found = left()
+  for (const line of found) try { process.kill(Number.parseInt(line), 'SIGKILL') } catch { /* it ended */ }
+  assert.deepEqual(found, [])
+})
+const stood = []
 
 function place(t, more) {
   const top = fs.realpathSync(fs.mkdtempSync('/private/tmp/d21-others-')), base = path.join(top, 'base')
@@ -52,9 +62,10 @@ test('the crew’s folder being a link itself, nothing in it is read', t => {
 })
 
 test('the owner is told of one that can’t be copied, once, and the rest is copied', async t => {
-  const { base, put, keep, has } = place(t), told = [], said = []
-  const engine = path.join(base, '../engine')
-  fs.writeFileSync(engine, `#!${process.execPath}\nprocess.on('SIGTERM', () => process.exit(0)); require('node:fs').rmSync(${JSON.stringify(path.join(base, 'fixture/fleet.sock'))}, { force: true }); require('node:http').createServer((q, s) => s.end('{}')).listen(${JSON.stringify(path.join(base, 'fixture/fleet.sock'))})\n`, { mode: 0o700 })
+  const { top, base, put, keep, has } = place(t), told = [], said = []
+  const engine = path.join(top, 'engine')
+  stood.push(engine)
+  fs.writeFileSync(engine, `#!${process.execPath}\nprocess.on('SIGTERM', () => process.exit(0)); setInterval(() => { if (process.ppid === 1) process.exit() }, 50); require('node:fs').rmSync(${JSON.stringify(path.join(base, 'fixture/fleet.sock'))}, { force: true }); require('node:http').createServer((q, s) => s.end('{}')).listen(${JSON.stringify(path.join(base, 'fixture/fleet.sock'))})\n`, { mode: 0o700 })
   put(HOSTS + '/fine.txt', 'fine'); put(HOSTS + '/api-key', 'mine'); put(HOSTS + '/shut.txt', 'shut'); fs.chmodSync(path.join(base, HOSTS, 'shut.txt'), 0)
   const up = await keep.supervise({ engine, env: {}, every: 50, say: line => said.push(line), tell: (...a) => told.push(a), gone() {}, by: 'this' })
   up.start()
@@ -195,6 +206,7 @@ test('a file of a copy that is gone from it is told apart from one that is damag
  *  close all of it, unless not `closes`. With `kill` it is killed right before that many of its writes, and gives nothing. */
 async function opened({ top, base }, { kill = -1, closes = true, says = () => {} } = {}) {
   const engine = path.join(top, 'engine'), port = path.join(top, 'port.cjs'), sock = JSON.stringify(path.join(base, 'fixture/fleet.sock'))
+  stood.push(engine)
   fs.writeFileSync(engine, `#!${process.execPath}\nif (process.argv[2] === 'upgrade') process.exit(0); process.on('SIGTERM', () => process.exit(0)); if (process.ppid === 1) process.exit(); require('node:fs').writeFileSync(${JSON.stringify(path.join(top, 'pid'))}, String(process.pid)); setInterval(() => { if (process.ppid === 1) process.exit() }, 50); require('node:fs').rmSync(${sock}, { force: true }); require('node:http').createServer((q, s) => s.end('{}')).listen(${sock})\n`, { mode: 0o700 })
   fs.writeFileSync(port, `const { EventEmitter } = require('node:events'), fs = require('node:fs'); process.parentPort = Object.assign(new EventEmitter(), { postMessage: message => process.send(message) }); process.on('message', data => process.parentPort.emit('message', { data }))
     let left = Number(process.env.KILL); if (left >= 0) for (const name of ['writeFileSync', 'renameSync', 'rmSync', 'rmdirSync', 'mkdirSync']) { const real = fs[name]; fs[name] = (...all) => { if (!left--) process.kill(process.pid, 'SIGKILL'); return real(...all) } }`)

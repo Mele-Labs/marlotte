@@ -16,6 +16,7 @@ else if (broken) process.exit(1)
 process.on('uncaughtException', error => { fs.writeFileSync(path.join(folderOf, 'thrown'), error.stack); process.exit(8) })
 const asked = []
 let answer = 0
+dialog.recorded = true
 dialog.showMessageBox = async (...args) => { const { message, detail } = args.at(-1); asked.push({ message, detail }); return { response: answer } }
 let folder
 dialog.showOpenDialog = async () => ({ canceled: !folder, filePaths: folder ? [folder] : [] })

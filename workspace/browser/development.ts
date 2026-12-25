@@ -48,7 +48,7 @@ import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
 import { ownListHTML, UNNAMED, type OwnAbout, type OwnOpen, type OwnPort } from '../components/own-session'
-import { ownConversation, sentFrom } from './own-session'
+import { ownConversation, sentFrom, showWork } from './own-session'
 import type { CardHost } from './own-cards'
 import { attachBeside, besideBounds } from './beside'
 import { footRoom } from './foot-room'
@@ -99,7 +99,7 @@ declare global {
       beside?: { read(): Promise<number | undefined>; save(width: number): Promise<boolean>; changed(fn: (width: number) => void): () => void }
     }
     prepareClose(): Promise<boolean>
-    unkept(): boolean | ('Home' | 'this Voyage' | 'the sidebar')[]
+    unkept(): boolean | { pictures: number; of: string } | ('Home' | 'this Voyage' | 'the sidebar')[]
     turnsInto(): [string, string, boolean][]
     canDiscuss(): boolean; canComment(): boolean
   }
@@ -951,6 +951,10 @@ function show() {
   }
   journey?.select()
 }
+// He goes to a place outside the Voyage on show. Asked later: whether he has gone nowhere since.
+const goneTo = () => journey?.gone?.() ?? (() => true)
+// He goes there when he presses it. Another place he pressed while a write was waited for is where he is going.
+const goes = async (canLeave: () => Promise<boolean>) => { const wanted = goneTo(); return await canLeave() && wanted() }
 // How wide the owner made the sidebar and the conversation beside the work (edge.ts), painted again with the preferences.
 let besideKept: number | undefined
 const edges: Array<() => void> = []
@@ -1073,7 +1077,7 @@ function capture() {
 }
 // Whether there are words, in the composer, a Page, a note or a report, that this Mac could not keep,
 // or only how he arranged what this names.
-window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || (at => at.length > 0 && at)([...(homeBlocks?.unkept() ? ['Home' as const] : []), ...(blocks?.unkept() ? ['this Voyage' as const] : []), ...(side?.unkept() ? ['the sidebar' as const] : [])])
+window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false) || (actions?.unkept() ?? false) || (crew?.unkept() ?? false) || (at => at.length > 0 && at)([...(homeBlocks?.unkept() ? ['Home' as const] : []), ...(blocks?.unkept() ? ['this Voyage' as const] : []), ...(side?.unkept() ? ['the sidebar' as const] : [])])
 // What the right-click menu offers for the block being written in.
 window.turnsInto = () => pages?.turns() ?? []
 Object.assign(window, { canDiscuss: () => pages?.asks() ?? false, canComment: () => pages?.comments() ?? false })
@@ -1086,8 +1090,8 @@ window.prepareClose = async () => {
   editor.readOnly = true
   await Promise.allSettled([saving, committing, publishing])
   if (saving) await saving
-  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true, arranged = (await Promise.all([blocks?.close() ?? true, homeBlocks?.close() ?? true])).every(Boolean) && !side?.unkept()
-  return !dirty && kept && words && notes && arranged
+  const kept = await pages?.close() ?? true, words = await journey?.close() ?? true, notes = await actions?.close() ?? true, box = await crew?.close() ?? true, arranged = (await Promise.all([blocks?.close() ?? true, homeBlocks?.close() ?? true])).every(Boolean) && !side?.unkept()
+  return !dirty && kept && words && notes && box && arranged
 }
 let finder: ReturnType<typeof attachFinder> | undefined
 // In a narrow window the sidebar covers the rest. Closed before anything opens there, it gives its button, to go back to.
@@ -1236,13 +1240,7 @@ async function start() {
   })
   for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-place]'))
     btn.onclick = async () => {
-      if (blocked || frozen || composing) return
-      capture()
-      if (staging) await rotation
-      // A failed write must leave the affected draft visible for copying.
-      // A second click or a new edit can start a different write while waiting.
-      if (saving) await saving
-      if (saving || dirty || blocked || frozen || composing || staging) return
+      if (!(await goes(canLeave))) return
       journey?.leave()
       crew?.leave()
       data.place = btn.dataset.place as Place
@@ -1276,6 +1274,8 @@ async function start() {
     if (blocked || frozen || composing) return false
     capture()
     if (staging) await rotation
+    // A failed write must leave the affected draft visible for copying.
+    // A second click or a new edit can start a different write while waiting.
     if (saving) await saving
     return !(saving || dirty || blocked || frozen || composing || staging)
   }
@@ -1296,7 +1296,7 @@ async function start() {
     return true
   }
   updates = port.updates && attachUpdates(root, port.updates, { enter: async () => { const left = await leaving(); if (left) drawer(false, false); return left }, title: name => crew?.snapshot().roles.find(r => r.name === name)?.title ?? name, toRun: (role, id) => { drawer(false, false); void crew?.toRun(role, id) } })
-  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), gone: () => journey?.gone?.() ?? (() => true), planOf: async (page) => await host.planOf?.(page) ?? [] }, leaving,
+  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), gone: goneTo, planOf: async (page) => await host.planOf?.(page) ?? [] }, leaving,
     (listed) => store?.hear(listed), whereName, { can: () => !!crew?.own(firstMate), discuss: (about) => crew?.discuss(about), more: (line) => actions?.on(line, undefined, undefined, actions.comments()) ?? [],
     comments: () => !!actions?.comments(), comment: (...on) => actions?.comment?.(...on) })
   host?.pages?.changed(() => pages?.changed())
@@ -4668,7 +4668,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   async function visit(name: string, from?: Origin, expected?: number) {
     get('#destinations').hidden = true
     get('.ship').setAttribute('aria-expanded', 'false')
-    if (!(await canLeave())) return
+    if (!(await goes(canLeave))) return
     if (expected !== undefined && (view.state !== 'ready' || role(name)?.conversation !== expected ||
         !role(name)?.holding || view.roles.filter(r => r.name === name).length !== 1)) {
       const back = pane.querySelector<HTMLButtonElement>('[data-crew-return]')
@@ -5123,7 +5123,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
   const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
-  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), write, work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), toRun: (name: string, id: string) => visit(name).then(() => talk(name).toRun(id)), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), unkept: () => { const all = [...talks.values()].map(t => t.unkept()); return all.includes(true) || (all.find(Boolean) ?? false) }, close: async () => (await Promise.all([...talks.values()].map(t => t.close()))).every(Boolean), write, showWork: () => showWork(talk(firstMate), side), work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), toRun: (name: string, id: string) => visit(name).then(() => talk(name).toRun(id)), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

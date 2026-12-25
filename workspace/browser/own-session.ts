@@ -1,4 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
+import { boxRecord, pictures } from './own-pictures'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
 import { ownPlays } from './own-plays'
@@ -9,6 +10,8 @@ import { longQuotes } from './long-quotes'
 import { MOMENT, carry, renew, settled, wrote } from './settles'
 import { ownCards, type CardHost } from './own-cards'
 import { answeredIn, belowHTML, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
+import { foldedWork } from './folded-work'
+export { showWork } from './folded-work'
 import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/waits'
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
@@ -133,7 +136,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     moved()
     if (pinned || !shown()) { draw(); noted(); return }
     const { top } = edge(), id = held ?? [...thread.children].find(x => x.getBoundingClientRect().bottom > top)?.getAttribute('data-id')
-    const where = () => id ? rows.get(id)?.getBoundingClientRect().top : undefined, was = where()
+    const line = held ? undefined : work.reading(), where = () => (line ? line() : id ? rows.get(id) : undefined)?.getBoundingClientRect().top, was = where()
     draw()
     const now = where()
     move(was === undefined || now === undefined ? 0 : now - was)
@@ -175,12 +178,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     held = undefined
     // Nor while they answer a question here, which would move under them.
     if (thread.contains(document.activeElement) && document.activeElement!.closest('[data-question], [data-approve-form]')) return
-    carry(scroller, scroller.scrollHeight)
+    work.toEnd()
     noted()
   }
 
   // Shown again, or made smaller: what came meanwhile is brought up, and what they are asked stays in view.
   new ResizeObserver(() => {
+    work.look()
     // What the keyboard reaches is brought below the name at the top, never under it.
     scroller.style.scrollPaddingTop = head.offsetHeight + 16 + 'px'
     moved()
@@ -209,10 +213,13 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     row.tabIndex = -1
     row.focus({ preventScroll: true })
   }
+  const work = foldedWork({ el, scroller, thread, items, rows, opened, page: () => page, heard: () => known()?.page?.heard ?? page?.heard, watched: () => !!host()?.work?.(), above, edge, move, moved, draw, letGo() { watched = held = undefined; pinned = false; noted() }, follow() { pinned = true },
+    called: i => pageNamed(i, pages) })
   function draw(id: string) {
+    if (work.draw(id)) return
     const i = items.get(id)
     if (!i || !page || i.kind === 'run') return
-    if (elsewhere(i)) { rows.get(id)?.remove(); rows.delete(id); return }
+    if (elsewhere(i) || work.took(id)) { rows.get(id)?.remove(); rows.delete(id); return }
     const card = i.kind === 'tool' && parts.get(id), old = rows.get(id)
     if (card) {
       const el = cards.put(i, card, pageNamed(i, pages))
@@ -227,7 +234,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     cards.drop(id)
     const inner = i.kind === 'tool' ? [...items.values()].filter(x => above(x) === i) : []
     const t = document.createElement('template'), all = i.kind === 'event' || i.kind === 'you' ? page.order.flatMap(id => items.get(id) ?? []) : []
-    t.innerHTML = ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), all, x => pageNamed(x, pages), answeredIn(all, parts))
+    t.innerHTML = work.line(id) ?? ownItemHTML(i, page, opened.has(id), inner, x => opened.has(x), all, x => pageNamed(x, pages), answeredIn(all, parts))
     const next = t.content.firstElementChild as HTMLElement | null
     // What it did for itself isn't shown.
     if (!next) { old?.remove(); return void rows.delete(id) }
@@ -287,7 +294,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         parts = cardParts(all)
         pages = pageNames(all)
         for (const i of all) if (i.kind === 'tool' && (String(was.get(i.id)) !== String(parts.get(i.id)) || pageNamed(i, named) !== pageNamed(i, pages))) dirty.add(above(i)?.id ?? i.id)
-        for (const id of dirty) draw(id)
+        work.sort(all, next, parts, dirty)
         if (played.size) for (const [id, row] of rows) { const i = items.get(id); if (i?.kind === 'role' && !dirty.has(id) && played.has(i.kept ?? id)) plays.paint(row) }
         plays.tick()
         const open = [...all].reverse().find(i => i.kind === 'tool' && parts.get(i.id)?.includes('plan') && cards.waits(i.id) === 'plan'), end = all.at(-1)
@@ -297,9 +304,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
         if (open) cards.said(open.id, !!planned!.after)
         const order = planned?.after && next.order.includes(planned.after) ? next.order.filter(id => id !== planned!.id).flatMap(id => id === planned!.after ? [id, planned!.id] : id) : next.order
         let at: Element | null = thread.firstElementChild
-        for (const id of order) {
-          const row = rows.get(id), i = items.get(id)
-          if (!row || above(i)) continue
+        for (const row of order.flatMap(id => work.at(id))) {
           if (row === at) at = at.nextElementSibling
           else thread.insertBefore(row, at)
         }
@@ -346,11 +351,12 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       const at = get('[data-own-work]'), on = at.contains(document.activeElement)
       workKey = cardKey
       put(at, card?.html ?? '')
+      work.look()
       if (on) (at.querySelector<HTMLElement>('button') ?? field).focus({ preventScroll: true })
     }
     // Said there, it isn't said again over the box, unless First mate is on something else first.
     if (card && !(card.next && p.state === 'working')) { nowKey = ''; return put(get('[data-own-now]'), '') }
-    const now = get('[data-own-now]'), w = workOn(p, all, 'any'), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined
+    const now = get('[data-own-now]'), w = work.without(workOn(p, all, 'any')), you = all.find(i => i.kind === 'you' && p.on?.includes(i.id)) ?? [...all].reverse().find(i => i.kind === 'you' && (i.queued || i.sending)), about = you?.kind === 'you' ? you.about : undefined
     const made = about?.kind === 'New Voyage' ? [...all].reverse().find((i): i is OwnTool => i.kind === 'tool' && i.name === 'mcp__marlotte__voyage_create' && i.at >= you!.at && !!i.card)?.card!.voyage : undefined
     const waits: Waits | undefined = p.name !== 'first-mate' ? undefined : about?.kind === 'New Voyage' && !made ? 'goal' : made ?? (about?.kind === 'Voyage' ? about.id : undefined) ? host()?.waits?.((made ?? about!.id), atWork(w) && !!w.plan) : undefined
     const timed = count(waits + ' ' + (made ?? about?.id ?? ''), waits && you && atWork(w) ? { ...w, from: you.at } : w)
@@ -373,29 +379,17 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   }
   const unfold = (what: string) => { unfolded.has(what) ? unfolded.delete(what) : unfolded.add(what); lists(page!.order.flatMap(id => items.get(id) ?? [])) }
   // ---- The message box ----
+  const incoming = pictures({ file: src => port.draft.picture(src), changed: () => controls(), room: () => room(images.length + incoming.coming().length), say: words => { feedback.textContent = words },
+    show(all) { images = [...images, ...all]; paintPieces(); controls(); follow() } })
   // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
-  let kept = '', had = false, keeping = false, unkept = false, pressing = false, going: Pressed | undefined, pressed: Pressed[] = []
+  let pressing = false, going: Pressed | undefined, pressed: Pressed[] = []
   // What he has written to something that asks is his too. It ends with the app, so the words come back as his message.
   const halfSaid = () => [...replies.values()].filter(x => !x.sent || x.spare).flatMap(x => x.replies.map(q => q?.words ?? '')).filter(w => w.trim())
-  const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
-  async function keep() {
-    if (keeping || !had) return
-    keeping = true
-    // While Send is pressed main has it all, and says when the box is empty.
-    for (let now = draft(); !pressing && JSON.stringify(now) !== kept; now = draft()) {
-      if (await port.draft.keep(name, now).catch(() => false) !== true) {
-        if (!unkept) feedback.textContent = 'Marlotte can’t keep these words on this Mac. Copy them before you quit.'
-        unkept = true
-        break
-      }
-      kept = JSON.stringify(now)
-      unkept = false
-    }
-    keeping = false
-  }
+  const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length + incoming.coming().length ? { pictures: [...images, ...incoming.coming()].filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
+  const record = boxRecord({ draft: () => draft(), save: now => port.draft.keep(name, now), held: () => pressing, says: feedback, images: () => images, failing: () => paintPieces(), pictures: incoming }), keep = record.keep
   // Read once, before anything is kept, so what was there is never written over unread.
   void port.draft.read(name).then(was => {
-    had = true
+    record.read(true)
     images = [...was.pictures, ...images]
     pieces = [...was.pieces ?? [], ...pieces]
     if (was.about && !about) say(was.about)
@@ -404,11 +398,11 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (was.unread) feedback.textContent = 'Marlotte couldn’t read the words you hadn’t sent. The file is still on this Mac.'
     paintPieces()
     controls()
-  }, () => {})
+  }, () => { record.read(false); void keep() })
 
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state), working = () => page?.state === 'working' || page?.state === 'waiting'
   function controls() {
-    const words = !!field.value.trim() || images.length + pieces.length > 0, unsaid = onlyVoyageWords(field.value) && !images.length && !pieces.length
+    const more = images.length + pieces.length + incoming.arriving().length > 0, words = !!field.value.trim() || more, unsaid = onlyVoyageWords(field.value) && !more
     sendButton.disabled = laterButton.disabled = !words || unsaid || !page?.project
     // While it works, Stop is on the line above. What is written can go now, or wait until it's done.
     const name = working() ? 'Add now' : 'Send'
@@ -451,9 +445,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     rest(rows.get(row.dataset.id!) ?? (sent && rows.get(sent.id)) ?? row)
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
-  type Pressed = { text: string; images: OwnPicture[]; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
-  const says = (p: Pressed) => p.images.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
-  const now = (later?: boolean): Pressed => ({ text: field.value, images, pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
+  type Pressed = { text: string; images: OwnPicture[]; arriving: ReturnType<typeof incoming.arriving>; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
+  const says = (p: Pressed) => p.images.length + p.arriving.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
+  const now = (later?: boolean): Pressed => ({ text: field.value, images, arriving: incoming.arriving(), pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
   async function send(press: Pressed = now()) {
     if (!says(press) || !page) return
     if (!page.project) { feedback.textContent = refusals.project; return }
@@ -470,6 +464,11 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       feedback.textContent = press.beside ? '' : `Not sent: this Page couldn’t be saved, so ${page.title} can’t read it. Your words are still here.`
       if (!press.beside) { going = undefined; pressed = []; return }
     }
+    // What he pasted before the press goes with it, also when it doesn't show yet.
+    const waited = press.arriving, got = waited.length ? await Promise.all(waited) : []
+    if (got.includes(undefined)) { feedback.textContent = 'Not sent: a picture couldn’t be attached. Your words are still here.'; going = undefined; pressed = []; return }
+    press.arriving = []
+    press.images = [...press.images, ...images.filter(p => got.includes(p))]
     const { text, images: sent, pieces: given, beside, later } = press
     // All of it was taken out while the Page was saved.
     if (!says(press)) { going = undefined; pressed = []; return }
@@ -486,7 +485,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       sentFrom(field, off)
       images = images.filter(p => !sent.includes(p))
       pieces = pieces.filter(p => !given.includes(p))
-      kept = ''
+      record.forget()
       onto()
       if (el.dataset.view === 'box') then?.()
       // The next ones are about whatever is open then. What a command couldn’t take is still here.
@@ -502,7 +501,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     }
     controls()
     // What is left of each later press. Words he has changed since wait for him.
-    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), images: p.images.filter(x => !sent.includes(x)), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
+    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), images: p.images.filter(x => !sent.includes(x)), arriving: p.arriving.filter(x => !waited.includes(x)), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
     const next = pressed.shift()
     if (next) void send(next)
   }
@@ -867,7 +866,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const room = (n: number) => { if (n >= 20) feedback.textContent = 'One message can carry 20. Send this one first, or remove something.'; return n < 20 }
   function paintPieces() {
     if (peeked && !pieces.includes(peeked)) peeked = undefined
-    pieceRow.innerHTML = images.map(ownPictureHTML).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
+    pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
     if (peeked) { const text = document.createElement('pre'); text.tabIndex = 0; text.textContent = peeked.text; pieceRow.append(text) }
   }
   chooser.addEventListener('change', () => { add(chooser.files ?? []); chooser.value = ''; field.focus() })
@@ -875,18 +874,11 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     // It would go into a message that can't be seen now.
     if (asked && !writing) { feedback.textContent = 'Answer this first, then add it to your message.'; return }
     for (const f of files) if (/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
-      const r = new FileReader()
-      r.onload = async () => {
-        if (!room(images.length)) return
-        const src = String(r.result), file = await port.draft.picture(src).catch(() => false as const)
-        if (!room(images.length)) return
-        images = [...images, { src, name: f.name.slice(0, 200) || `Picture ${images.length + 1}`, ...(file ? { file } : {}) }]
-        paintPieces()
-        controls()
-        follow()
-      }
-      r.readAsDataURL(f)
+      const n = images.length + incoming.arriving().length
+      if (!room(n)) return
+      incoming.add(f, f.name.slice(0, 200) || `Picture ${n + 1}`)
     }
+    controls()
   }
 
   // Its own keys and presses: the crew page around it has others for the same names.
@@ -963,18 +955,10 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   el.addEventListener('drop', ev => { if (ev.dataTransfer?.files.length) { ev.preventDefault(); add(ev.dataTransfer.files) } })
   el.addEventListener('submit', ev => ev.preventDefault())
   el.addEventListener('change', ev => ev.stopPropagation())
-  // Nothing is drawn inside a line until it is opened: some hold a lot.
   el.addEventListener('click', ev => {
     ev.stopPropagation()
-    const target = ev.target as Element
-    const summary = target.closest('summary'), row = target.closest<HTMLElement>('[data-id]')
-    if (summary && row && !summary.closest('[data-own-card]')) {
-      ev.preventDefault()
-      const id = row.dataset.id!, i = items.get(id), n = summary.closest<HTMLElement>('[data-own-quote]')?.dataset.ownQuote, key = n ? id + ' ' + n : id
-      opened.has(key) ? opened.delete(key) : opened.add(key)
-      draw(above(i)?.id ?? id)
-      return el.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] ${n ? `[data-own-quote="${n}"] ` : ''}summary`)?.focus({ preventScroll: true })
-    }
+    const target = ev.target as Element, row = target.closest<HTMLElement>('[data-id]')
+    if (work.pressed(target)) return ev.preventDefault()
     const what = target.closest<HTMLElement>('button[data-own-pick]:enabled')?.dataset.ownPick
     if (what) return choose(what as 'mode' | 'model')
     const shot = target.closest<HTMLElement>('[data-own-picture-drop]')?.dataset.ownPictureDrop
@@ -1075,17 +1059,21 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       fit()
       void show()
     },
+    // What is in the box and isn't on this Mac. Closing tries once more.
+    unkept() { const n = record.unkept(); return typeof n === 'number' && n ? { pictures: n, of: page?.title ?? name } : !!n },
+    async close() { await keep(); return !record.unkept() },
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(), toRun: async (id: string) => { await read(); plays.to(id) },
     // What is being done for what stands beside it has changed.
     worked() {
       if (!page || !within()) return
       nowLine(page, page.order.flatMap(id => items.get(id) ?? []))
+      work.look()
       const words = head.querySelector('[role=status]'), now = page.state === 'idle' && host()?.work?.() ? 'Sending' : ownStateWords(page)
       if (words && words.textContent !== now) words.textContent = now
       follow()
     },
-    unsaid,
+    unsaid, showWork: () => void (work.show() || refresh().then(work.show)),
     // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
       if (next && open && key(next) !== key(open)) removed = ''

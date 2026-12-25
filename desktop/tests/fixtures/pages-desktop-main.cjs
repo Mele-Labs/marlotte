@@ -23,6 +23,7 @@ const say = x => process.stdout.write('@' + JSON.stringify(x) + '\n')
 // A native question is recorded and answered here, never shown.
 const questions = []
 let answer = 0 // a button, or 'last' for whichever one goes ahead
+dialog.recorded = true
 dialog.showMessageBox = async (...args) => {
   const { message, buttons } = args.at(-1)
   questions.push(message)

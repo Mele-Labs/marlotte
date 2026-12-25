@@ -123,6 +123,11 @@ test('Stop ends all it started, in the background, in another group or on no ter
   assert.ok(pid, output)
   process.kill(Number(pid))
 })
+test('one that won’t listen when Marlotte closes keeps only what it printed itself', mac, async () => {
+  // Whether the terminal shows its input closing is a matter of timing, so six of them.
+  const all = await Promise.all(Array.from({ length: 6 }, () => go(`/usr/bin/perl -e '$SIG{HUP} = $SIG{TERM} = "IGNORE"; $| = 1; print "up\\n"; sleep 63'`, once(h => h.output === 'up' && (void h.close(), true))).over))
+  assert.deepEqual(all.map(x => x.output), Array(6).fill('up'))
+})
 test('it ends with the app, however the app ends', mac, async () => {
   const code = `require(${JSON.stringify(path.join(__dirname, '../command-run.cjs'))}).run({ command: 'trap "" INT HUP; echo up; sleep 62.5; sleep 62.5', folder: '/', env: { HOME: '/tmp', PATH: '/usr/bin:/bin' }, shell: '/bin/zsh' }, { changed() { console.log('up') }, ended() {} })`
   const child = require('node:child_process').spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })

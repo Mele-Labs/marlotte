@@ -46,6 +46,22 @@ function landing({ it, bad, gate }) {
   }
 }
 
+/** The page. It is there, `gone` so that nothing can be asked of it, or `hung` so that it never says anything. */
+function window({ gate, asked, ready }) {
+  let is = 'there'
+  return {
+    send(_, what) { if (what === 'crew-quit' && is === 'there') void asked() },
+    async executeJavaScript(code) {
+      const said = is === 'there' && await gate('the page answers', () => is === 'there' && { is: code === 'true' || ready() })
+      if (said) return said.is
+      if (is === 'hung') return new Promise(() => {})
+      throw Error('it is gone')
+    },
+    silent: () => is !== 'there',
+    turn(to) { is = is === to ? 'there' : to },
+  }
+}
+
 /** What has to hold when Marlotte closes. */
 function atExit({ it, bad, fails, press, engine, child, code }) {
   if (engine && !fails) bad('the Engine still runs at the end')
@@ -85,13 +101,12 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
       atExit({ it, bad, fails, press, engine, child, code })
     },
   }
-  const status = { build: 'local-7-1234567', label: 'Build 7', offer: BUILD, builds: [BUILD], previous: null, dataGoesBack: press === 'back', kept: [{ name: 'one' }], history: [] }
-  const relaunch = () => { it.relaunched = true; log.push('relaunch') }
-  const page = { send(_, what) { if (what === 'crew-quit') void asked() }, async executeJavaScript() { return gate('the page gets ready', () => { if (refuses > 0) { refuses--; return false } return !words }) } }
+  const status = { build: 'local-7-1234567', label: 'Build 7', offer: BUILD, builds: [BUILD], previous: null, dataGoesBack: press === 'back', kept: [{ name: 'one' }], history: [] }, relaunch = () => { it.relaunched = true; log.push('relaunch') }
+  const page = window({ gate, asked, ready: () => refuses > 0 ? (refuses--, false) : !words })
   views.add(page)
   const role = { busy: () => crew.map(name => ({ name })), close: () => gate('the crew stops'), quit: () => gate('the crew stops') }
   const spec = {
-    held: () => gate('who is at work', () => ({ crew: [...crew], words, merging: voyage.merging() })), relaunch, away: () => away || !views.size, changed() {}, say() {},
+    held: () => gate('who is at work', () => ({ crew: [...crew], words, merging: voyage.merging(), silent: page.silent() })), relaunch, away: () => away || !views.size, changed() {}, say() {},
     installed: {
       data: ['--data', '/nowhere'], program: '/updater', launch: { launch: 'normal' },
       halt() { if (closing()) bad('a count stops the Engine while the page saves its last words'); return gate('the Engine stops', () => { engine = false }) },
@@ -106,9 +121,8 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
       return child = program({ it, bad, gate, closing: () => closing() })
     },
   }
-  const closers = { app, views, voyage, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: asked, leave: () => yes || asked() }
-  it.restore = pressed(timers)
-  it.gates = gates
+  const closers = { app, views, voyage, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: asked, leave: () => yes || asked(), lost: () => { if (!it.person) bad('it asks though no person quit'); return yes || asked() } }
+  Object.assign(it, { restore: pressed(timers), gates })
   const { own, c } = (join ?? joined)({ spec, closers, end, views, relaunch })
   closing = () => c.closing
   const tick = () => { for (const [id, go] of [...timers]) { timers.delete(id); go() } }
@@ -116,19 +130,18 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
     cancel() { if (views.size && !ended) { it.pressed = it.cancelling = true; void own.act('cancel').catch(() => {}); it.cancelling = false } },
     quit() { if (!ended) { it.person = it.quit = it.unanswered = true; void c.close([...views], true) } },
     sigterm() { if (!ended) { it.quit = it.unanswered = true; void c.outside() } },
-    hide() { away = true; void own.window() },
-    show() { away = false; void own.window() },
+    hide() { away = true; void own.window() }, show() { away = false; void own.window() },
     dies() { if (child?.up && !child.told) { child.up = false; child.emit('close') } },
     reason() { if (child?.up && !child.told) { child.up = false; child.hears('{"error":"there is no room","kind":"noRoom"}\n'); child.emit('close') } },
     words() { words = !words },
     merge() { voyage.turn(engine) },
+    gone() { page.turn('gone') }, hangs() { page.turn('hung') },
     unstartable() { startable = false },
     crew() { crew = crew.length ? [] : ['engineer'] },
     time() { tick(); void own.window() },
     look() { void own.window() },
   }
-  const event = name => events[name]()
-  it.event = event
+  const event = it.event = name => events[name]()
   /** One wait ends. When nothing waits, the updater gets ready, or time passes. */
   it.step = async () => {
     const next = gates.findIndex(gate => gate.steps-- <= 0)
@@ -147,6 +160,9 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
   }
   /** The crew finishes, the page can close, and what is under way comes to its end. */
   it.finish = async () => {
+    for (let n = 0; n < 40 && page.silent() && it.unanswered && !ended; n++) await it.step()
+    if (page.silent() && it.unanswered && !ended) bad('a page that says nothing holds a quit')
+    if (page.silent()) page.turn('there')
     crew = []
     refuses = 0
     words = false
@@ -194,6 +210,6 @@ async function order(plan, how) {
     return await it.finish()
   } finally { it.restore() }
 }
-const EVENTS = ['cancel', 'quit', 'sigterm', 'hide', 'show', 'dies', 'unstartable', 'crew', 'time', 'words', 'reason', 'merge']
+const EVENTS = ['cancel', 'quit', 'sigterm', 'hide', 'show', 'dies', 'unstartable', 'crew', 'time', 'words', 'reason', 'merge', 'gone', 'hangs']
 
 module.exports = { order, world, EVENTS }

@@ -125,7 +125,7 @@ async function results(src, browser, width) {
   process.env.MARLOTTE_DIALOGUE_STAGE = src
   const { open, showing, v, until } = require('./mission-press.cjs'), by = { level: 'recorded', by: 'first-mate', agent: true, at: '2026-12-16T21:30:00Z' }
   const handback = { entry: 've_4', outcome: 'It is built. '.repeat(60), claims: [], commits: ['a'.repeat(40)], refs: [], ...by }
-  const step = { id: 'd2', title: 'Example step', status: 'running', ...by, assignment: { entry: 've_3', step: 'd2', holder: { role: 'example-role', provider: 'claude' }, ...by, handback, checks: [] } }
+  const step = { id: 'd2', title: 'Example step', status: 'running', ...by, assignment: { entry: 've_3', step: 'd2', holder: { role: 'example-role', provider: 'example-provider' }, ...by, handback, checks: [] } }
   const { page, context } = await open(browser, { width, height: 900, journal: showing([v('one', 'An example Voyage', 'ship', { started: true })], 'one', { steps: [step] }) })
   await page.evaluate(() => document.querySelector('#home-continue, [data-home-voyage], nav [data-journey-row]').click()); await until(page, 'journal-title')
   await page.evaluate(() => (document.querySelector('[data-open-step=d2]') ?? document.querySelector('[data-view=results]')).click()); await page.waitForTimeout(600)

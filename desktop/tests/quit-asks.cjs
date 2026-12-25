@@ -1,0 +1,45 @@
+'use strict'
+// What the Mac's own alerts say when a quit would lose something, and their buttons: app-life.cjs, with a stand-in for Electron.
+// Nothing comes up on a screen.
+const { test } = require('node:test'), assert = require('node:assert/strict'), Module = require('node:module')
+
+function life({ pkg = {}, press = 0 } = {}) {
+  const asked = [], load = Module._load, file = require.resolve('../app-life.cjs')
+  const dialog = { recorded: true, showMessageBox: async said => { asked.push(said); return { response: press } } }
+  Module._load = (name, ...more) => name === 'electron' ? { app: { exit: code => asked.push('exit ' + code), isActive: () => true }, dialog, BrowserWindow: { fromWebContents: v => v.window } } : name === './package.json' ? { silent: true, ...pkg } : load(name, ...more)
+  delete require.cache[file]
+  try { return { asked, dialog, life: require('../app-life.cjs') } } finally { Module._load = load }
+}
+/** A quit with a window whose page answers with `unkept`, or doesn't when that is `null`, and what was asked. */
+async function quit(unkept, { crew = [], ...how } = {}) {
+  const { asked, dialog, life: { closes } } = life(how), views = new Set()
+  if (how.nobody) delete dialog.recorded
+  const view = { send() {}, isDestroyed: () => false, async executeJavaScript(code) { if (unkept === null) throw Error('it is gone'); return code === 'window.prepareClose()' ? false : unkept } }
+  view.window = { isFocused: () => true, destroy: () => views.delete(view) }
+  views.add(view)
+  const { closing } = closes({ views, reveal() {}, crew: { busy: () => crew.map(name => ({ name })), quit: async () => asked.push('the crew stops'), close: async () => {} } })
+  await closing.close([view], true)
+  return asked
+}
+const box = (message, detail) => ({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0, message, detail })
+const WORDS = box('Quit without your latest words?', 'Marlotte can’t save them. Copy them out first, or they are lost.')
+
+test('each question names what would be lost, and Cancel is what Return and Escape press', async () => {
+  assert.deepEqual(await quit(true), [WORDS])
+  assert.deepEqual(await quit({ pictures: 1, of: 'First mate' }), [box('Quit without your picture?', 'It’s in First mate’s message box and wasn’t sent. Marlotte can’t save it.')])
+  assert.deepEqual(await quit({ pictures: 2, of: 'First mate' }), [box('Quit without your pictures?', 'They’re in First mate’s message box and weren’t sent. Marlotte can’t save them.')])
+  assert.deepEqual(await quit(['Home']), [box('Quit without saving how you arranged Home?', 'What isn’t saved opens as it was saved last.')])
+  // Kept after all, there is nothing to ask, and nothing is closed.
+  assert.deepEqual(await quit(false), [])
+})
+
+test('a page that doesn’t answer is asked about here, once, with what still runs', async () => {
+  const said = 'Something you just wrote may not be saved.'
+  assert.deepEqual(await quit(null), [box('Marlotte isn’t answering. Quit anyway?', said)])
+  assert.deepEqual(await quit(null, { crew: ['engineer'] }), [box('Marlotte isn’t answering. Quit anyway?', said + ' What’s still running will stop.')])
+  assert.deepEqual((await quit(null, { press: 1 })).slice(1), ['the crew stops', 'exit 0'])
+})
+
+test('a hidden app that nobody answers for puts no box up, and stays open', async () => {
+  for (const unkept of [true, null]) assert.deepEqual(await quit(unkept, { nobody: true, press: 1 }), [])
+})

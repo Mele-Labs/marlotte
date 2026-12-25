@@ -12,6 +12,8 @@
 // `attention` takes down what the Mac was told, before the crew stops, as app.exit gives nothing a chance to later.
 // `reveal` brings a window forward to ask in: one closed to the Dock can't be seen (attention.cjs).
 // `leave` asks the owner about words that can't be kept, and says whether they leave them behind.
+// A page that is gone, or says nothing for PATIENCE, can't hold a quit: `lost` then asks the owner outside the window, and says
+// whether they quit all the same, which stops what is still going too.
 // Only a quit that a person asked for asks anything. An update, or a quit from outside, waits or stays open instead.
 const { EventEmitter } = require('node:events')
 
@@ -45,10 +47,31 @@ class Phase extends EventEmitter {
   fails() { this.takes = null; return this.end() }
 }
 
+/** What a page says to `code`, or SILENT when it can't be asked, or hasn't said for PATIENCE. */
+const PATIENCE = 5000, SILENT = Symbol('the page doesn’t answer')
+function answer(view, code) {
+  let timer
+  const late = new Promise(go => { timer = setTimeout(() => go(SILENT), PATIENCE) }), said = (async () => view.executeJavaScript(code))().catch(() => SILENT)
+  return Promise.race([said, late]).finally(() => clearTimeout(timer))
+}
+
+// What the sheet would say now that it didn't when it was confirmed: a role
+// it didn't name, an allow of a named role now sending or sent, or a command
+// the owner has played since.
+const since = (busy, asked) =>
+  busy.filter((x) => {
+    const a = asked.find((y) => y.name === x.name)
+    return !a || (x.sending && !a.sending) || (x.granted && !a.granted) || x.runs?.some((id) => !a.runs?.includes(id))
+  })
+
+/** What a quit would stop: who of the crew is at work, the commands the owner played, and work going into the project. */
+const going = (busy, voyage) => ({ crew: busy.filter((x) => x.working !== false).map((x) => x.name), runs: busy.flatMap((x) => (x.runs ?? []).map((id, n) => ({ role: x.name, id, command: x.commands?.[n] }))), merging: !!voyage?.merging?.() })
+
 // Why, for the log.
-function stayed({ crew, runs, merging }) {
-  const going = [crew.length && `the crew is at work: ${crew.join(', ')}`, runs.length && `${runs.length === 1 ? 'a command' : `${runs.length} commands`} the owner played still ${runs.length === 1 ? 'runs' : 'run'}`, merging && 'accepted work is going into the project'].filter(Boolean)
-  return going.length ? ` while ${going.join(', and ')}` : ': a window has something it could not save'
+function stayed({ crew, runs, merging }, silent) {
+  if (silent) return ': the window doesn’t answer'
+  const why = [crew.length && `the crew is at work: ${crew.join(', ')}`, runs.length && `${runs.length === 1 ? 'a command' : `${runs.length} commands`} the owner played still ${runs.length === 1 ? 'runs' : 'run'}`, merging && 'accepted work is going into the project'].filter(Boolean)
+  return why.length ? ` while ${why.join(', and ')}` : ': a window has something it could not save'
 }
 
 /** Every window went, and nothing was closing Marlotte. */
@@ -60,30 +83,29 @@ async function vanished({ app, attention, crew, voyage, work, chat, end, why }) 
   } catch (error) { why?.('Marlotte did not close cleanly', error); app.exit(1) }
 }
 
-function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, note, reveal, leave, end, phase = new Phase() }) {
-  let running
-  let asked = []
-  let confirmed = false
+function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why, note, reveal, leave, lost, end, phase = new Phase() }) {
+  // `silent`: a page didn't answer this time. `left`: they said to quit without it.
+  let running, asked = [], confirmed = false, silent = false, left = false
   const busy = () => (crew ? crew.busy() : [])
-  // What the sheet would say now that it didn't when it was confirmed: a role
-  // it didn't name, an allow of a named role now sending or sent, or a command
-  // the owner has played since.
-  const unseen = () =>
-    busy().filter((x) => {
-      const a = confirmed && asked.find((y) => y.name === x.name)
-      return !a || (x.sending && !a.sending) || (x.granted && !a.granted) || x.runs?.some((id) => !a.runs?.includes(id))
-    })
-  // What a quit would stop: who of the crew is at work, the commands the owner played, and work going into the project.
-  const still = () => ({ crew: busy().filter((x) => x.working !== false).map((x) => x.name), runs: busy().flatMap((x) => (x.runs ?? []).map((id, n) => ({ role: x.name, id, command: x.commands?.[n] }))), merging: !!voyage?.merging?.() })
-  function ask() {
+  const unseen = () => since(busy(), confirmed ? asked : [])
+  const still = () => going(busy(), voyage)
+  // Asks about what a quit would stop. True when that can't be asked in a window, and they quit all the same.
+  async function ask() {
+    const v = [...views].find((v) => windowOf(v)?.isFocused()) ?? [...views][0]; confirmed = false
+    if (v && await answer(v, 'true') === SILENT) return force(true)
     asked = busy()
-    confirmed = false
-    const v = [...views].find((v) => windowOf(v)?.isFocused()) ?? [...views][0]
     if (v) {
       reveal?.(windowOf(v))
       v.send('menu', 'crew-quit')
     }
     return false
+  }
+  // Whether they quit though a page doesn't answer. What that stops was said then, as in the sheet.
+  async function force(last) {
+    const now = busy()
+    if (!(await lost?.(last ? still() : going([])))) return false
+    asked = now
+    return confirmed = left = true
   }
   async function close(list, quit, wish = 'asked') {
     const how = phase.closes(wish)
@@ -92,18 +114,19 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
   }
   async function run(list, quit) {
     const last = quit || list.length === views.size, quiet = () => phase.at !== 'asked'
-    let exiting = false, began = false
+    let exiting = false, began = silent = left = false
     try {
-      if (last && !confirmed && busy().length) return !quiet() && ask()
+      if (last && !confirmed && busy().length && (quiet() || !(await ask()))) return false
       began = true
-      const ready = await Promise.all(
-        list.map((v) => v.executeJavaScript('window.prepareClose()').catch(() => false)),
-      )
-      if (!ready.every(Boolean) && (quiet() || !(await leave?.(list)))) return false
+      const ready = await Promise.all(list.map((v) => answer(v, 'window.prepareClose()')))
+      silent = ready.includes(SILENT)
+      if (!ready.every((x) => x && x !== SILENT) && quiet()) return false
+      if (silent && !left && !(await force(last))) return false
+      if (!ready.every(Boolean) && !(await leave?.(list.filter((_, n) => !ready[n])))) return false
       // Journal work under way finishes first, the journal left open, so a
       // quit that asks again or is cancelled leaves it working.
       await voyage?.idle?.()
-      if (last && unseen().length) return !quiet() && ask()
+      while (last && unseen().length) if (quiet() || !(await ask())) return false
       // Only a person's quit stops a merge into the owner's project. An update waits for it (updates.cjs).
       if (!phase.goes() || (quiet() && voyage?.merging?.())) return false
       if (last) attention?.close()
@@ -136,7 +159,7 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
   async function outside() {
     // A quit is under way already, and has its own say.
     if (phase.at === 'outside' || phase.at === 'asked' || await close([...views], true, 'outside')) return
-    note?.(`Asked to quit from outside, and stayed open${stayed(still())}`)
+    note?.(`Asked to quit from outside, and stayed open${stayed(still(), silent)}`)
   }
   // "Stop crew and quit", pressed in the sheet: false when it didn't quit.
   function confirm() {
@@ -161,4 +184,4 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
   }
 }
 
-module.exports = { closer, Phase }
+module.exports = { closer, Phase, answer, SILENT }

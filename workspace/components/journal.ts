@@ -1,7 +1,7 @@
 import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
 import { asRead, doing, doingText, nobodyNow, ours, type Doing, type Holder as Hand } from './at-work'
 import { fold } from './fold'
-import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, restHTML, stillOwners, type Ask, type Hand as StepHand } from './hand'
+import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, restHTML, stillOwners, together, type Ask, type Hand as StepHand } from './hand'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, type Subject, type Talk } from './discussion'
@@ -1143,9 +1143,10 @@ function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing n
       if (c.told) return `<li data-need="${e(c.entry)}" data-untold>${diamond}${untoldHTML(c.told, i === lead)}</li>`
       const { collapsed, returned } = states[i], said = 'need-' + c.entry
       const note = collapsed ? (viewOnly ? 'Dismissed for now.' : 'Dismissed for now. Still needs you.') : (returned ? 'Changed since you dismissed it.' + (c.note ? ' · ' : '') : '') + c.note
+      const own = `<button type="button" id="open-${e(c.entry)}" ${c.ask ? askPress(c.ask) : `${c.open}="${e(c.entry)}"`}${!viewOnly && i === lead && !collapsed && !c.ask?.apart?.discuss ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">${c.ask ? e(askWord(c.ask)) : 'Open'}</button>`, within = together(c.ask?.apart)
       return `<li data-need="${e(c.entry)}"${collapsed ? ' data-dismissed' : ''}>${diamond}
-      <div><p id="${e(said)}">${e(firstLine(c.question))}</p>${aside(c.question)}${note ? `<p class="journey-note">${note}</p>` : ''}${c.ask?.apart ? restHTML(c.ask.apart) : ''}</div>
-      <button type="button" id="open-${e(c.entry)}" ${c.ask ? askPress(c.ask) : `${c.open}="${e(c.entry)}"`}${!viewOnly && i === lead && !collapsed && !c.ask?.apart?.discuss ? ' class="primary"' : ''}${i || viewOnly ? '' : ' aria-keyshortcuts="Meta+Shift+D"'} aria-describedby="${e(said)}">${c.ask ? e(askWord(c.ask)) : 'Open'}</button>
+      <div><p id="${e(said)}">${e(firstLine(c.question))}</p>${aside(c.question)}${note ? `<p class="journey-note">${note}</p>` : ''}${c.ask?.apart ? restHTML(c.ask.apart, within ? own : '') : ''}</div>
+      ${within ? '' : own}
       ${!c.subject ? '' : collapsed ? talkCollapsed(c.subject, said) : talkActions(c.subject, said)}
     </li>`
     }).join('')}</ul>
@@ -1375,7 +1376,7 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
 }
 
 function lostLine(v: Ready): string {
-  return v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
+  return v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing what Marlotte knew as of ${when(v.read)}.</p>`
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
 }
 
@@ -1386,7 +1387,7 @@ function voyagePage(v: Ready, view: Tab | 'step' | 'sitting', body: string, attr
   return `<section class="journey" data-journal="ready"${view === 'overview' ? '' : ` data-view="${view}"`}${attributes} tabindex="-1" aria-labelledby="journal-title">
     ${sceneOf(v)}
     <div data-voyage-head><h1 id="journal-title" tabindex="-1"${view === 'overview' ? '' : ` title="${e(v.voyage.title)}"`}>${e(v.voyage.title)}</h1>
-      ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting aria-haspopup="menu">${diamond}<span>${needing(v, n)}</span>${icon('chevd')}</button>` : ''}</div>
+      ${n ? `<button type="button" id="voyage-waiting" data-voyage-waiting${stale() ? '="then"' : ''} aria-haspopup="menu">${diamond}<span>${needing(v, n)}</span>${icon('chevd')}</button>` : ''}</div>
     ${lostLine(v)}
     ${body}
   </section>`
@@ -2163,7 +2164,7 @@ export const shortIn = (v: JournalView | null, slug: string) => v?.state === 're
 // How a listed Voyage stands, the same everywhere it is named: the rail, its card, its page and Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
 // A plan the owner can approve now is called that everywhere, whatever else First mate is still doing.
-export const planToApprove = (v: JournalView | null, r: Listed) => r.status === 'open' && (v?.state === 'ready' && r.slug === v.voyage.slug ? planAsks(v.quiz?.approval) : r.quiz?.plan === 'approve')
+export const planToApprove = (v: JournalView | null, r: Listed) => r.status === 'open' && (v?.state === 'ready' && r.slug === v.voyage.slug ? planAsks(v.quiz?.approval) && !v.quiz!.approval!.kept : r.quiz?.plan === 'approve')
 // `calls` is also whoever has its step having stopped to ask.
 export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean; calls: boolean } {
   if (attention.now()) {
@@ -2192,7 +2193,7 @@ export function railWork(v: JournalView | null): string {
   if (attention.waits(v.voyage.slug)) return `<small data-rail-work>${attention.waits(v.voyage.slug)}</small>`
   if (v.lost) return '<small data-rail-work>Last known state</small>'
   if (!v.steps.length) return ''
-  if (planAsks(v.quiz?.approval)) return `<small data-rail-work>${v.steps.length === 1 ? '1 step' : v.steps.length + ' steps'} to approve</small>`
+  if (planAsks(v.quiz?.approval) && !v.quiz!.approval!.kept) return `<small data-rail-work>${v.steps.length === 1 ? '1 step' : v.steps.length + ' steps'} to approve</small>`
   const active = v.steps.filter(s => underway(s))
   const complete = acceptedIn(v)
   // Only the steps that someone is on now. With more than one in the same hands, which it is may not be known.

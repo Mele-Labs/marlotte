@@ -73,11 +73,16 @@ db.exec('BEGIN IMMEDIATE; CREATE TABLE a (b); INSERT INTO a VALUES (1)'); setTim
 })
 
 // By name, as a new kind of file is easily left out: then no copy has it, and the next build refuses to open beside it.
-test('each kind of file the app names with a version is known here', () => {
+test('each kind of file the app names with a version, or right in the crew’s folder, is known here', () => {
   const at = path.join(__dirname, '..'), known = fs.readFileSync(path.join(at, 'keeper.cjs'), 'utf8').replaceAll('\\', '').replace('(?:presses|merges)-v1', 'presses-v1.jsonl merges-v1')
   // A way of building, names inside a digest or a key, and what only a pilot build makes.
   const elsewhere = ['auto-v1', 'followup-v1', 'role-v1', 'review-withdrawal-v1.json', 'owner-role-v1-', 'owner-open-v1-', 'owner-message-v1-']
-  const named = fs.readdirSync(at).filter(file => file.endsWith('.cjs') && file !== 'keeper.cjs').flatMap(file => [...fs.readFileSync(path.join(at, file), 'utf8').matchAll(/['`/]([a-z-]+-v\d+(?:\.jsonl?|-(?=['`$]))?)['`/$]/g)].map(([, name]) => name))
+  const files = [at, ...['', 'claude', 'codex'].map(more => path.join(at, 'agents', more))].flatMap(dir => fs.readdirSync(dir).map(file => path.join(dir, file))).filter(file => file.endsWith('.cjs') && path.basename(file) !== 'keeper.cjs')
+  // One made from parts, as `'claim-attempts-v1-' + ship`, is known by its first.
+  const read = text => [/['`/]([a-z-]+-v\d+(?:\.jsonl?|-(?=['`$]))?)['`/$]/g, /join\(\s*hostDir\s*,\s*['"`]([^'"`$]+)/g].flatMap(names => [...text.matchAll(names)].map(([, name]) => name))
+  assert.deepEqual(read("join(hostDir, 'folders.json'); path.join(hostDir,`drafts-v2`, 'one')"), ['drafts-v2', 'folders.json', 'drafts-v2'])
+  const named = files.flatMap(file => read(fs.readFileSync(file, 'utf8')))
+  assert.ok(named.includes('sitting-'))
   assert.ok(named.includes('presses-v1.jsonl'))
   assert.deepEqual([...new Set(named)].filter(name => !elsewhere.includes(name) && !known.includes(name)), [])
 })

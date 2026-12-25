@@ -23,6 +23,7 @@ const { createHash } = require('node:crypto')
 const { execFile, execFileSync, spawnSync } = require('node:child_process')
 const setup = require('./setup.cjs')
 const startup = require('./startup.cjs')
+const { id: agent } = require('./agents/index.cjs').first.about
 
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const spec = pkg => pkg.installed
@@ -30,7 +31,7 @@ const spec = pkg => pkg.installed
 /** The programs in this app, wherever it is. */
 function inside(resources) {
   const contents = path.dirname(resources), bin = name => path.join(contents, 'MacOS', name)
-  return { engine: bin('marlotte-fleetd'), cli: bin('marlotte-cli'), update: bin('marlotte-update'), enrolment: bin('desktop-enrollment'), launcher: path.join(resources, 'launch', 'claude') }
+  return { engine: bin('marlotte-fleetd'), cli: bin('marlotte-cli'), update: bin('marlotte-update'), enrolment: bin('desktop-enrollment'), launcher: path.join(resources, 'launch', agent) }
 }
 
 let held, keeper, launch, goes, stopping
@@ -167,7 +168,7 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
     setup.project(it)
     const crew = setup.crew(it, require('./crew-state.cjs'))
     const journal = { cli: own.cli, cliHash: it.pins.cli, home: path.join(it.base, it.home), repo: it.repo, state: crew.state,
-      crew: { claude: own.launcher, ship: it.ship, ...crew, own: it.own, path: `${path.dirname(own.launcher)}:/usr/bin:/bin` } }
+      crew: { [agent]: own.launcher, ship: it.ship, ...crew, own: it.own, path: `${path.dirname(own.launcher)}:/usr/bin:/bin` } }
     pkg.buildPlan = { version: 1, journal }
     doing('crew')
     return {

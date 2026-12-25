@@ -434,7 +434,7 @@ test('a lost Engine keeps the last journal with its time, then recovers', async 
   const lost = read().journal
   assert.equal(lost.lost, 'unreachable')
   assert.equal(lost.voyage.title, 'Build Marlotte')
-  assert.match(journalHTML(lost), /Connection lost\.<\/strong> Showing the journal as of /)
+  assert.match(journalHTML(lost), /Connection lost\.<\/strong> Showing what Marlotte knew as of /)
   assert.match(journalStatus(lost), /^Connection lost · As of /)
   // An unreadable reply is not a lost connection.
   mode('swapped')

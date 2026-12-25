@@ -66,7 +66,7 @@ for (const file of Object.keys(signed)) {
 }
 const resources = path.join(c, 'Resources')
 fs.mkdirSync(path.join(resources, 'launch'), { mode: 0o755 })
-fs.writeFileSync(path.join(resources, 'launch/claude'), launcher, { mode: 0o755, flag: 'wx' })
+fs.writeFileSync(path.join(resources, 'launch', createRequire(import.meta.url)('./agents/index.cjs').first.about.id), launcher, { mode: 0o755, flag: 'wx' })
 // Signing the bridge would change its digest. The app's own seal covers the file.
 fs.copyFileSync(bridge, path.join(resources, BRIDGE), fs.constants.COPYFILE_EXCL)
 fs.chmodSync(path.join(resources, BRIDGE), 0o500)

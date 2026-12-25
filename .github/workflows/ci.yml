@@ -34,7 +34,7 @@ jobs:
           scripts/check-limits --at HEAD --base "$BASE"
       # A change to docs and guidance alone still reports `ci`, passed, without the four-minute gpui build.
       # Guidance: AGENTS.md and its CLAUDE.md link, docs/, scripts/check-guidance, scripts/check-engine-deps, scripts/heavy, .gitignore,
-      # and the limits: limits.json, scripts/check-limits, scripts/measure-size, scripts/lizard.txt and scripts/limitslib/.
+      # and the limits: limits.json, scripts/check-limits, scripts/measure-size, scripts/measure-names, scripts/lizard.txt and scripts/limitslib/.
       - name: Does the change touch code
         id: code
         env:
@@ -42,7 +42,7 @@ jobs:
         run: |
           if ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$files" | grep -qvE '^(docs/.*|.*\.md|scripts/check-guidance|scripts/check-engine-deps|scripts/check-limits|scripts/measure-size|scripts/limitslib/.*|scripts/lizard\.txt|limits\.json|scripts/heavy|\.gitignore)$'; then
+          elif printf '%s\n' "$files" | grep -qvE '^(docs/.*|.*\.md|scripts/check-guidance|scripts/check-engine-deps|scripts/check-limits|scripts/measure-size|scripts/measure-names|scripts/limitslib/.*|scripts/lizard\.txt|limits\.json|scripts/heavy|\.gitignore)$'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only docs and guidance changed; skipping the build"

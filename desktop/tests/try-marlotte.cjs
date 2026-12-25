@@ -15,7 +15,7 @@ const { DatabaseSync } = require('node:sqlite')
 const { TRY_PACKAGING, D3_INPUTS } = process.env
 if (!TRY_PACKAGING && !D3_INPUTS) {
   console.error('\nNOT RUN: every test of scripts/try-marlotte. Set TRY_PACKAGING or D3_INPUTS. The top of this file says to what.\n')
-  return test('try-marlotte: NOT RUN', { skip: 'needs TRY_PACKAGING or D3_INPUTS' })
+  return test('try-marlotte: NOT RUN', { skip: 'not run: needs TRY_PACKAGING or D3_INPUTS' })
 }
 
 const name = 'trytest' + String(process.pid).padStart(6, '0'), root = path.join(__dirname, '../..') // always as long, so no other run's name begins with it

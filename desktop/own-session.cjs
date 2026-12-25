@@ -1,13 +1,20 @@
 'use strict'
-// The owner's own Claude Code sessions, one for each crew member they talk to. Each is what they get
-// from `claude` in a terminal: their program, login, settings, instructions, skills, plugins, servers,
-// hooks and permission rules, in the Ship's folder. Marlotte takes nothing away and adds no question
-// of its own (docs/DECISIONS.md, "First mate can do everything a Claude Code session can").
+// The conversations the owner has with their crew, one for each crew member. Each runs on an agent of theirs: Claude
+// Code, Codex or a third (docs/DECISIONS.md, "Marlotte is multi provider and multi harness"). What belongs to one of
+// them goes in its folder in agents/, and this file goes by agents/index.cjs and agents/shape.cjs alone. Build nothing
+// here for one agent.
+//
+// It isn't there yet. Only Claude Code can be used, and only how it is started has moved. What is still here of how it
+// speaks moves next (docs/design/any-agent/claude-moves.md).
+//
+// A session is what the owner gets from the agent's own program in a terminal, in the Ship's folder: their login,
+// settings, instructions, skills, servers and permission rules. Marlotte takes away only what the agent's folder names
+// (docs/DECISIONS.md, "First mate can do everything a Claude Code session can").
 //
 // It holds its crew role in the Engine under a binding of its own (own-role.cjs), so what it says and
-// does there is recorded as that role's. That adds an identity and takes nothing away. The one rule
-// passed to Claude Code keeps its file tools off the Engine's owner key, which is how the Engine tells
-// the owner from crew (A-011).
+// does there is recorded as that role's. That adds an identity and takes nothing away. The agent's
+// file tools are kept out of the Engine's folder: the owner's key and each role's are
+// there, which is how the Engine tells the owner from crew (A-011).
 //
 // A hosted crew child is a different thing with a different launch: crew-supervisor.cjs.
 //
@@ -19,7 +26,7 @@
 // reply, the owner's words, or how a command the owner ran from a message ended (command-run.cjs).
 const fs = require('node:fs')
 const os = require('node:os')
-const { join, isAbsolute, basename } = require('node:path')
+const { join, isAbsolute, basename, dirname } = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 const records = require('./private-files.cjs')
@@ -29,12 +36,13 @@ const { said, heard, passage } = require('./own-engine.cjs')
 const { commands } = require('./command-run.cjs')
 const { commentsOf } = require('./comments.cjs')
 const { commandsOf, afterMessages, runIds, recordOf, terminalEnv, played } = require('./own-runs.cjs')
-const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs')
+const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs'), { turnOver } = require('./own-turns.cjs')
 const messages = require('./own-messages.cjs')
 const { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
 const { TOOL, voyageOf } = require('./quiz.cjs')
 const kept = require('./work.cjs')
+const { agents, first: agent } = require('./agents/index.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Said to a message or a start for someone still in the old folder. His words stay in the box.
@@ -62,38 +70,12 @@ const need = (ok, why = 'Unavailable') => { if (!ok) throw Error(why) }
 const ASKED = 200_000 // of what a permission request would do, which the owner has to be able to read
 const cut = (s, most = SHOWN) => s.length > most ? s.slice(0, most) + `\n… ${s.length - most} more characters` : s
 
-// The owner's rule is their Claude subscription and nothing billed apart from it. Claude Code would take
-// any of these before it, so they are left out of what a session is given. A project's settings can name them
-// too, and are read again while it runs, so its own settings, which come first, have each of them empty.
-const PAID = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID',
-  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_GATEWAY']
-const HANDED = ['CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR', 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR']
-// Where a session sends what is said, by which proxy, with which headers, and whose certificate it takes for
-// the server's. The login goes along, so these are the owner's own, from their settings and then their shell
-// as in a terminal, and never a project's. These are the ones that Claude Code 2.1.351 follows from a project.
-const PROXIES = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()])
-const WAY = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', ...PROXIES, 'NODE_EXTRA_CA_CERTS', 'NODE_TLS_REJECT_UNAUTHORIZED']
-function way(env, home) {
-  let own
-  try { own = JSON.parse(fs.readFileSync(join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json'), 'utf8').replace(/^\uFEFF/, '')).env } catch { /* none, or Claude Code can't read it either */ }
-  const his = Object.fromEntries(WAY.map(name => [name, own?.[name] ?? env[name] ?? '']))
-  // A command that Claude Code runs can take an empty https_proxy to mean none, whatever HTTPS_PROXY says.
-  for (const name of PROXIES) his[name] ||= his[name.toUpperCase()] || his[name.toLowerCase()]
-  return his
-}
 // The first thing Claude Code said, without its own lead-in or what to press in its own window. A bare
 // error code says nothing to the owner.
 const brief = words => {
   const said = words.replace(/^Failed to authenticate[.:]\s*/, '').split(/ · |\n|(?<=[.!?])\s/)[0].replace(/\.$/, '').slice(0, 160)
   return /^(API Error|Please run)/.test(said) ? undefined : said
 }
-function onPath(env, home) {
-  for (const dir of [...(env.PATH ?? '').split(':'), join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin']) {
-    const file = join(dir, 'claude')
-    try { fs.accessSync(file, fs.constants.X_OK); if (isAbsolute(file)) return file } catch { /* next */ }
-  }
-}
-
 // What "Always allow" would save, from Claude Code's own suggestions: `words` for the button, and in `keeps` what each
 // one lets it do, its exact rule and how long it lasts. `updates` is what is sent back, and never holds anything that
 // isn't said there. Where each `destination` is kept was read from Claude Code 2.1.351: a rule for the project goes in the
@@ -148,11 +130,7 @@ function companions(r, asked) {
   return r.thread.filter(x => ['you', 'run'].includes(x.kind) && !chain.includes(x.id) && book.where(recordOf(x)) === 'unanswered' && chain.includes(book.owner(book.last(recordOf(x))[0]))).sort((a, b) => a.seq - b.seq)
 }
 
-// Claude Code starts the programs these files name with nobody asked. In the mode that judges for itself, this makes its
-// file tools ask before they change one. A command that writes one still isn't asked about (2.1.351), and neither is a
-// change to a script that they name already.
-const NAMES_PROGRAMS = ['.mcp.json', '.claude/settings*.json'].map(file => `Edit(//**/${file})`)
-// cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key).
+// cfg: dir, ship, program ('claude', or the path of a stand-in), key (the folder with the owner key, in the Engine's).
 // The Ship's work is in one folder, for the whole crew: `own-project.json`. scripts/try-marlotte writes the
 // first one for its own app. o.pick(win) resolves to a folder or undefined. o.engine is own-engine.cjs and o.roles own-role.cjs.
 // o.moved starts nobody, as the owner's work goes on in another Marlotte.
@@ -173,13 +151,10 @@ function open(cfg, o) {
   let quiz
   // What the owner decided elsewhere in the Voyage (rulings.cjs), and who does each step (handover.cjs), joined with it.
   let rulings, handover
-  // What each session is started with, while it runs. The owner's headers can hold a secret, and what is on
-  // a command line can be read by any program. One that is here now was left by an app that was killed.
-  const given = join(cfg.dir, 'own-settings')
-  fs.rmSync(given, { recursive: true, force: true })
   let env, closed = false, revision = 0, painting, project
   try { ({ project } = records.readJson(shared)) } catch { /* none yet */ }
 
+  for (const each of Object.values(agents)) each.sweep(cfg.dir)
   function changed() { painting ??= setTimeout(() => { painting = undefined; if (!closed) { o.changed(); quiz?.look(); rulings?.look(); handover?.look() } }, 50) }
   const touch = (r, i) => { i.rev = r.rev = ++revision; changed(); return i }
   const hooks = hooksOf({ config: () => env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), touch, save, bounded })
@@ -411,7 +386,7 @@ function open(cfg, o) {
   function weave(r, items, { rows, helper }) {
     const yours = new Map(items.flatMap(i => i.kind === 'you' ? r.book.own(i.id).map(uuid => [uuid, i]) : [])), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.filter(o => o.who === 'role').map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...owing(r).filter(p => !r.going.has(p.id)).map(p => ({ ...stuck(p), ...shotsOf(p) }))], tools = new Map()
     // Rows can share a time. Their order in the record decides then.
-    const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1) }
+    const turn = new Map(), turns = agent.turnsIn(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1); return turns.told(i) }
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
     const next = (list, test) => { const n = list.findIndex(test); return n < 0 ? undefined : list.splice(0, n + 1).at(-1) }
     const whole = new Set(rows.flatMap(x => x.type === 'assistant' ? x.message.content.map(b => b.text?.trim()) : []))
@@ -432,7 +407,7 @@ function open(cfg, o) {
       if (row.type === 'assistant' && !(row.isApiErrorMessage && row.error === 'authentication_failed') && !parent) fresh = false
       if (row.type === 'system' && row.subtype === 'local_command') {
         const text = printed(words), i = text && next(theirs, i => i.text === text)
-        if (i) stand(row, i)
+        if (i) stand(row, i).ends = true // a turn of its own
         else if (text) add(row, { kind: 'note', text: cut(text) })
       } else if (row.type === 'assistant') {
         for (const b of blocks) {
@@ -449,7 +424,7 @@ function open(cfg, o) {
           }
         }
       } else if (row.type === 'user' && blocks.some(b => b.type === 'tool_result')) {
-        for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult)
+        for (const b of blocks) if (tools.has(b.tool_use_id)) outcome(r, tools.get(b.tool_use_id), b, row.toolUseResult, row.timestamp)
         const by = row.toolUseResult?.agentId
         if (by) for (const x of helper(by)) each(x, blocks[0].tool_use_id)
       } else if ((row.origin ?? row.attachment?.origin)?.kind === 'task-notification') {
@@ -469,7 +444,7 @@ function open(cfg, o) {
         if (mine) stand(row, i)
       }
     }
-    for (const row of rows) each(row)
+    for (const row of rows) turns.over(row) || each(row)
     // A change that was finished after its session ended has no result in the record. The next message said so.
     for (const { type, message } of rows) if (type === 'user') for (const text of typeof message?.content === 'string' ? [message.content] : (message?.content ?? []).map(b => b.text ?? '')) for (const [, tool, title] of outside(text).matchAll(ENDED)) {
       const i = unheard([...tools.values()], { tool, text: title && JSON.parse(title) })
@@ -561,42 +536,29 @@ function open(cfg, o) {
     if (r.session && !fs.existsSync(r.folder ?? '')) { r.session = r.folder = r.tree = undefined; r.recall = true }
     // This start's own from here on: another one that fails, or Try again, clears the shared one meanwhile.
     const mine = env ??= await terminalEnv({ ...process.env, HOME: home })
-    const program = sample ? cfg.program : onPath(mine, home)
+    const program = sample ? cfg.program : agent.find(mine, home)
     if (!program) { env = undefined; return failed('no-claude') }
     // A new session works in its own copy of a git project, as Claude Code's desktop app does, unless the
     // owner chose the project itself. Marlotte never removes a copy: what is in it is work.
     r.git = await git(r.project, 'rev-parse', '--verify', 'HEAD') !== undefined
     const tree = !r.session && r.git && !r.direct
     r.stale = false
-    const ignored = [...PAID, ...HANDED].filter(name => mine[name])
-    // With its login expired, Claude Code would go on by itself with a Claude Console sign-in and say
-    // nothing of it. That is kept in the folder this names, and there is none here.
-    const noConsole = { ANTHROPIC_CONFIG_DIR: join(cfg.dir, 'no-console') }, plan = { ...mine, ...noConsole }
-    for (const name of ignored) delete plan[name]
     // One copy until a session of its own is asked for: opened and never used, or lost by Claude Code, it
     // is the same copy next time.
     if (tree && !r.tree) { r.tree = `${r.name}-${randomUUID().slice(0, 8)}`; await save(r) }
-    const settings = join(given, randomUUID() + '.json'), forget = () => fs.rmSync(settings, { force: true })
+    let how
     try {
-      fs.mkdirSync(given, { recursive: true, mode: 0o700 })
-      await records.saveJson(settings, { apiKeyHelper: '', env: { ...Object.fromEntries(PAID.map(name => [name, ''])), ...way(mine, home), ...noConsole }, permissions: { ask: NAMES_PROGRAMS, deny: ['Read', 'Edit'].flatMap(tool => [cfg.key, given].map(dir => `${tool}(/${dir}/**)`)) } })
-    } catch { return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
+      how = await agent.launch({ env: mine, home, dir: cfg.dir, keep: [dirname(cfg.key), cfg.key], session: r.session, copy: tree ? r.tree : undefined, instructions: instructions(r.name, r.title), mode: r.asked.mode, model: r.asked.model, thinking: r.asked.effort })
+    } catch (error) { console.error(error); return failed('didnt-start', { said: 'Marlotte couldn’t write its settings on this Mac.' }) }
     const seat = await o.roles.take(r.name, { win, held: r.held, keep: held => { r.held = held; return save(r) }, readying: r.readying, mark: on => { r.readying = on || undefined; return save(r) } })
-    if (seat.refused) { forget(); return failed(seat.refused) }
+    if (seat.refused) { how.forget(); return failed(seat.refused) }
     // A reply offered under the claim before this one may have said so meanwhile.
     r.lost = r.toolless = false
     r.trouble = undefined
     const tools = r.tools = o.tools?.(seat.claim)
-    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--replay-user-messages',
-      '--permission-prompt-tool', 'stdio', '--append-system-prompt', instructions(r.name, r.title),
-      '--settings', settings,
-      ...(r.session ? ['--resume', r.session] : tree ? ['--worktree', r.tree] : []),
-      // Beside the owner's own servers, never instead of them.
-      ...(tools ? ['--mcp-config', JSON.stringify({ mcpServers: tools.mcpServers })] : []),
-      ...(r.asked.mode ? ['--permission-mode', r.asked.mode] : []), ...(r.asked.model ? ['--model', r.asked.model] : []), ...(r.asked.effort ? ['--effort', r.asked.effort] : [])]
     // It waits for a word on its fourth pipe, so nothing of Claude Code runs before the session holds its
     // role. If the app is gone by then the pipe closes, and it ends instead.
-    const child = r.child = spawn('/bin/sh', ['-c', 'read -r _ <&3 || exit 0; exec 3<&-; exec "$@"', 'sh', program, ...args], { cwd: r.session ? r.folder : r.project, env: plan, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
+    const child = r.child = spawn('/bin/sh', ['-c', 'read -r _ <&3 || exit 0; exec 3<&-; exec "$@"', 'sh', program, ...how.args, ...(tools ? how.toolArgs(tools) : [])], { cwd: r.session ? r.folder : r.project, env: how.env, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
     child.stdio[3].on('error', () => {})
     const resumed = notes.resumes(r)
     let said = ''
@@ -606,7 +568,7 @@ function open(cfg, o) {
     const end = Promise.withResolvers()
     r.ended = end.promise
     const over = async () => {
-      forget()
+      how.forget()
       await seat.end().catch(error => console.error('Crew role not settled:', error.message))
       end.resolve(ended(r, child, said))
     }
@@ -642,7 +604,7 @@ function open(cfg, o) {
         env = undefined
         return closed ? false : failed(from ? 'no-plan' : 'signed-out', from ? { said: from } : {})
       }
-      if (ignored.length && r.ignored !== ignored.join()) { r.ignored = ignored.join(); event(r, 'ignored', { text: new Intl.ListFormat('en-GB').format(ignored) }) }
+      if (how.ignored.length && r.ignored !== how.ignored.join()) { r.ignored = how.ignored.join(); event(r, 'ignored', { text: new Intl.ListFormat('en-GB').format(how.ignored) }) }
       r.modes = [...new Set([...MODES, about.current_permission_mode].filter(Boolean))]
       r.mode = about.current_permission_mode ?? r.asked.mode
       r.models = (about.models ?? []).map(m => ({ value: m.value, name: m.displayName ?? m.value, about: m.description, real: m.resolvedModel, more: m.overflow === true, auto: m.supportsAutoMode === true,
@@ -904,9 +866,9 @@ function open(cfg, o) {
   }
   // As 2.1.351 says that a call was not made, and as Marlotte does.
   const REFUSED = /^(<tool_use_error>|PreToolUse:\S+ hook error|Permission to use \S+ .*has been denied|The owner said no to this\.$)/s
-  function outcome(r, i, b, more) {
+  function outcome(r, i, b, more, at = now().toISOString()) {
     delete i.running
-    i.ended = now().toISOString()
+    i.ended = at
     called.delete(i)
     if (b.is_error) i.error = true
     i.output = cut(typeof b.content === 'string' ? b.content : (b.content ?? []).map(x => x.type === 'text' ? x.text : `[${x.type}]`).join('\n'))
@@ -970,9 +932,8 @@ function open(cfg, o) {
     r.begun.clear()
     over(r, { ...is(taken, cutting ? 'stopped' : signIn && !undone.length ? 'ended' : failed ? 'unanswered' : 'answered'), ...is(undone, 'refused') }, cutting ? 'cut' : failed ? 'failed' : 'done')
     if (cutting) event(r, 'cut')
-    else if (failed) {
-      if (!signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
-    }
+    else if (failed && !signIn) event(r, 'failed', words ? { text: words.slice(0, 600) } : {})
+    for (const i of turnOver(r.thread)) touch(r, i)
     state(r, 'idle')
     void gather(r)
     r.passed = !cutting && !failed
@@ -1529,7 +1490,7 @@ function open(cfg, o) {
     const r = role(name)
     const lines = i => {
       const { last, seq, keys, read, stands, ended, lost, ...rest } = i, card = quiz?.card(i), given = quiz?.given(i)
-      return { ...rest, ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...given, ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
+      return { ...rest, ...(i.kind === 'tool' ? { action: i.action ?? agent.seen(i) } : {}), ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...given, ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
     }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting,
       ...(working(r) ? { began: r.turnBegan, heard: r.heard, on: on(r), ...(r.making ? { making: r.making } : {}) } : {}), ...(r.lastTurn ? { ended: r.lastTurn } : {}), sample, project: r.project, works: runs.where(r), read: notes.read(r), name_of_project: r.project && basename(r.project), folder: r.folder,

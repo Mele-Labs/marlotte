@@ -16,8 +16,8 @@ export type UpdateView = {
   // Why the last check or press came to nothing.
   problem: Problem | null
   progress: { bytes: number; total: number } | null
-  /** `runs`: the commands the owner played that still run, and in whose conversation. */
-  held: { crew: string[]; runs?: { role: string; id: string; command: string }[]; merging?: boolean; words: boolean } | null
+  /** `silent`: a page doesn't answer, so nothing says whether it has words unsaved. `runs`: the commands the owner played that still run, and in whose conversation. */
+  held: { crew: string[]; runs?: { role: string; id: string; command: string }[]; merging?: boolean; words: boolean; silent?: boolean } | null
   // What it waits to do, while `waiting`.
   waitingFor?: 'restart' | 'count' | null
   // That count is for data set aside, which would be brought back.
@@ -130,7 +130,7 @@ export function waitingFor(held: UpdateView['held'], title: (name: string) => st
   const finish = !crew.length && runs + (held?.merging ? 1 : 0) === 1 ? 'it finishes' : 'they finish'
   if (counting) return [`${going.join(' ') || 'Your crew is still working.'} When ${finish}, you’ll see what would be set aside.`]
   if (going.length && held?.words) return [...going, words, `Marlotte restarts when ${going.length > 1 ? 'all of that is' : 'both are'} done.`]
-  return going.length ? [`${going.join(' ')} Marlotte restarts when ${finish}.`] : held?.words ? [words + ' Marlotte restarts when they are.'] : []
+  return going.length ? [`${going.join(' ')} Marlotte restarts when ${finish}.`] : held?.words ? [words + ' Marlotte restarts when they are.'] : held?.silent ? ['This window isn’t answering. Marlotte restarts when it does.'] : []
 }
 
 // Beside a command that runs, “Cancel” would read as ending that.

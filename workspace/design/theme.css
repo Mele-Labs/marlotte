@@ -3405,7 +3405,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-note-here] { position:fixed; z-index:6; pointer-events:none; border:var(--pref-ring) solid var(--attention); border-radius:var(--r-md); }
 .development [data-note-here][hidden] { display:none; }
 .development header [data-note-replies] { gap:var(--talk-space-4); color:var(--primary); font-size:max(.86em,var(--desk-min-type)); white-space:nowrap; }
-.development header [data-note-replies][hidden] { display:none; }
+.development header :is([data-note-replies][hidden], [data-note-replies] > svg) { display:none; }
 /* The page's own heading says where he is. The reply says itself in full. */
 @media (max-width: 47.99em) {
   .development header:has([data-note-replies]:not([hidden])) :is(.current, span:has(+ .current), span:has(+ [data-crumb-mission]), .ship > svg:last-child) { display:none; }
@@ -3743,8 +3743,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-quiz-track] [data-given] { background: var(--primary); }
 .development [data-quiz-track] [data-now] { background: var(--canvas); box-shadow: inset 0 0 0 var(--talk-rule) var(--primary); }
 .development .journey [data-quiz] h2 { margin: 0 0 var(--talk-space-6); font-size: 1.45em; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
-.development [data-quiz] h2:focus { outline: 0; }
-.development [data-quiz] [data-quiz-why] { margin: 0; color: var(--ink-2); }
+.development :is([data-quiz] h2, [data-own-quiz] [data-quiz]):focus { outline: 0; }
+.development [data-quiz] :is([data-quiz-why], [data-quiz-reason]) { margin: 0; color: var(--ink-2); }
 .development [data-quiz-form] { display: grid; gap: var(--talk-space-12); margin-top: var(--talk-space-24); }
 .development [data-quiz-form] fieldset { display: grid; gap: var(--talk-space-8); min-width: 0; margin: 0; padding: 0; border: 0; }
 .development [data-quiz-form] legend:not(.visually-hidden) { margin-bottom: var(--talk-space-8); padding: 0; color: var(--ink-2); font-size: .91em; }
@@ -3755,17 +3755,17 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-keys] [data-quiz-choice]:has(:focus-visible) { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 .development [data-quiz-choice] input { font: inherit; width: 1.15em; height: 1.15em; min-height: 0; margin: calc((1lh - 1.15em) / 2) 0 0; accent-color: var(--primary); }
 .development [data-quiz-choice] input:focus-visible { outline: 0; }
-.development [data-quiz-name] { font-weight: 600; }
+.development :is([data-quiz-name], [data-quiz-reason] strong) { font-weight: 600; }
 .development :is([data-journal], [data-own-card]) [data-quiz-name] [data-recommended] { color: var(--primary); }
-.development [data-quiz-about] { display: block; color: var(--ink-2); }
-.development [data-quiz] [data-quiz-reason] { margin: 0; color: var(--ink-2); }
-.development [data-quiz-reason] strong { font-weight: 600; }
+.development :is([data-quiz-about], [data-quiz-state]) { display: block; color: var(--ink-2); }
 .development [data-quiz-label] { margin: var(--talk-space-4) 0 calc(-1 * var(--talk-space-6)); color: var(--ink); font-weight: 600; }
 .development [data-quiz-form] textarea { width: 100%; min-height: var(--desk-target); max-height: 14em; padding: var(--talk-space-10) var(--talk-space-12); color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); font: inherit; resize: none; field-sizing: content; }
 .development [data-quiz-form] textarea:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 .development [data-quiz-foot] { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-8) var(--talk-space-12); margin-top: var(--talk-space-24); padding-block: var(--talk-space-12); background: var(--elevated); border-top: var(--talk-rule) solid var(--divider); }
-.development [data-quiz] [id$=quiz-said] { flex-basis: 100%; margin: 0; color: var(--ink-2); }
-.development [data-quiz] [id$=quiz-said]:empty { display: none; }
+/* What is said comes and goes under their hand, so on a question it has room of its own: beside the buttons, or a line above. */
+.development [data-quiz] [id$=quiz-said] { flex-basis: 100%; min-height: 1lh; margin: 0; color: var(--ink-2); }
+.development :is([data-quiz]:not([data-question]) [id$=quiz-said], [data-ways], [data-approve-said]):empty { display: none; }
+@container (min-width: 36em) { .development [data-quiz][data-question] [id$=quiz-said]:not([data-problem]) { order: 1; flex: 1 1 0; min-height: 0; } }
 .development :is([data-quiz] [id$=quiz-said], [data-kept-words] p)[data-problem] { color: var(--attention); }
 .development [data-quiz] :is([id$=quiz-said], [data-quiz-heard]) button { min-height: 0; padding: 0; background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
 .development [data-quiz-foot] button { min-height: calc(2 * var(--talk-space-16)); }
@@ -3774,7 +3774,6 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development :is([data-journal], [data-own-card]) [data-quiz-heard] li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 0 var(--talk-space-16); align-items: baseline; margin: 0; padding-block: var(--talk-space-8); border-bottom: var(--talk-rule) solid var(--divider); overflow-wrap: anywhere; }
 .development [data-quiz-asked] { color: var(--ink-2); }
 .development [data-quiz-said] { white-space: pre-line; }
-.development [data-quiz-state] { display: block; color: var(--ink-2); }
 .development [data-quiz-state=refused] { color: var(--attention); }
 .development [data-quiz-group] { margin-top: var(--talk-space-24); }
 .development [data-quiz] [data-quiz-note] { margin: 0 0 var(--talk-space-16); color: var(--ink-2); }
@@ -3783,11 +3782,10 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-quiz-settled] [data-quiz-state] { font-weight: 400; }
 .development [data-quiz-mark] { display: grid; align-self: start; height: 1lh; place-items: center; color: var(--primary); }
 .development [data-quiz-line] { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-16); max-width: var(--desk-width); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
-.development [data-quiz-line] p { margin: 0; overflow-wrap: anywhere; }
+.development :is([data-quiz-line] p, [data-approve] :is(p, ul)) { margin: 0; overflow-wrap: anywhere; }
 .development [data-quiz-line] button { flex: none; padding-inline: var(--talk-space-12); }
 .development :is([data-quiz-line], [data-ways]) button:not(.primary), .development [data-journal] [data-ask-plan]:not(.primary) { border: var(--talk-rule) solid var(--control-border); }
 .development [data-ways] { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: var(--talk-space-8); }
-.development [data-ways]:empty { display: none; }
 .development [data-untold] { flex-wrap: wrap; }
 .development [data-untold] > :first-child { flex: 1 1 18em; min-width: 0; }
 .development :is([data-quiz-line], [data-both], [data-ruling], [data-unplanned], [data-kept-words]) button:not(.primary) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
@@ -3798,14 +3796,12 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-journal] :is([data-step-outcome], [data-step-needs]) { margin: var(--talk-space-2) 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .development [data-quiz] [data-quiz-next] { margin: 0 0 var(--talk-space-16); font-weight: 600; }
 .development [data-approve] { scroll-margin-block: var(--talk-space-24); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--talk-space-12) var(--talk-space-16); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
-.development [data-approve] :is(p, ul) { margin: 0; overflow-wrap: anywhere; }
 .development [data-approve][data-open] > div:first-child:not([data-approve-says]) { flex-basis: 100%; }
 .development [data-approve] ul[data-approve-changes] { display: grid; gap: var(--talk-space-6); padding: var(--talk-space-8) 0; list-style: none; }
 .development [data-approve-changes] li strong { margin-inline-end: var(--talk-space-6); }
 .development [data-approve-changes] small { display: block; color: var(--ink-2); }
 .development [data-approve-form] { display: grid; flex-basis: 100%; gap: var(--talk-space-6); }
 .development [data-approve-form] textarea { width: 100%; }
-.development [data-approve-said]:empty { display: none; }
 .development [data-approve-foot] { display: flex; gap: var(--talk-space-8); }
 :is(.development [data-approve] button:not(.primary), .development [data-journal] article[data-step] button[data-quiz-press=start]) { min-height: var(--desk-row); padding: 0 var(--talk-space-10); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-md); background: none; color: var(--ink); }
 :is(.development [data-approve] button:not(.primary), .development [data-journal] article[data-step] button[data-quiz-press=start]):hover { text-decoration: none; background: var(--selection); }
@@ -4086,8 +4082,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-voyage-views][data-cut~=end]::after { margin-inline: calc(-1 * (var(--talk-space-24) + var(--talk-space-4))) 0; inset-inline: auto 0; background: linear-gradient(to left, var(--canvas), transparent); }
 .development [data-voyage-views] [aria-current]::after { content: ''; position: absolute; inset: auto var(--talk-space-8) 0; height: var(--talk-space-2); border-radius: var(--talk-space-2) var(--talk-space-2) 0 0; background: var(--primary); }
 @media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development .journey [data-voyage-head] h1 { font-size: 1.6em; }
-  /* A long name has the row to itself, and takes two lines. The Overview has all of it. */
-  .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
+  /* “Needed you when last checked” is too long to stand beside a name, and goes under it. A long name takes two lines. The Overview has all of it. */
+  .development [data-voyage-head]:has([data-voyage-waiting=then]) { grid-template-columns: minmax(0, 1fr); } .development [data-voyage-head] [data-voyage-waiting=then] { justify-self: start; } .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 .development [data-pick] { position: relative; display: grid; }
 .development [data-pick] select { appearance: none; padding-inline-end: var(--talk-space-24); }
 .development [data-pick] svg { position: absolute; inset-inline-end: var(--talk-space-8); align-self: center; pointer-events: none; color: var(--ink-2); }
@@ -4330,16 +4326,16 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
   .development header:has([data-beside-switch]:not([hidden])) .ship > span:not(.mark) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .development header:has([data-beside-switch]:not([hidden])) > [aria-hidden=true], .development header:has([data-beside-switch]:not([hidden])) > .current { display: none; }
 }
-/* On a phone the switch leaves room for the Ship's mark, what waits and Settings. The page has the way back, and Below Deck its keys. */
+/* On a phone the switch leaves room for the Ship's mark, the replies' number, what waits and Settings. The page has the way back, and Below Deck and Leave notes their keys, ⌘K and right click. */
 @media (max-width: 33.99em) {
-  .development header [data-beside-switch] button { position: relative; padding-inline: var(--talk-space-6); }
-  .development header [data-beside-switch] button[data-waits] { padding-inline-end: var(--talk-space-14); }
+  .development header [data-beside-switch] button { position: relative; padding-inline: var(--talk-space-6); } .development header [data-beside-switch] button[data-waits] { padding-inline-end: var(--talk-space-14); }
   .development [data-beside-switch] [data-waits]::after { position: absolute; inset-inline-end: var(--talk-space-4); margin: 0; }
-  .development header:has([data-beside-switch]:not([hidden])) .ship { flex: none; padding-inline: var(--talk-space-2); }
+  .development header:has([data-beside-switch]:not([hidden])) .ship { flex: none; padding-inline: var(--talk-space-2); } .development header:has([data-beside-switch]:not([hidden])) [data-note-replies]:not([hidden]) { min-width: var(--desk-target); min-height: var(--desk-target); justify-content: center; padding-inline: 0; } .development header:has([data-beside-switch]:not([hidden])) [data-note-replies] > svg { display: block; }
   .development header:has([data-beside-switch]:not([hidden])) .ship > span:not(.mark) { position: absolute; width: var(--talk-rule); clip-path: inset(50%); }
-  .development header:has([data-beside-switch]:not([hidden])) :is(.ship > svg, [data-deck-start]) { display: none; }
+  .development header:has([data-beside-switch]:not([hidden])) :is(.ship > svg, [data-note-start], [data-deck-start], [data-note-replies] > span) { display: none; }
   .development:has(.journey:not([hidden]) > [data-view=step]) header:has([data-beside-switch]:not([hidden])) [data-crumb]:not([hidden]) { display: none; }
 }
+@media (max-width: 23.99em) { .development header [data-beside-switch] button { padding-inline: var(--talk-space-4); } }
 /* Over the rules by which a scene places it. */
 .development[data-beside-only] main { position: absolute !important; inset: 0; visibility: hidden; }
 .development[data-beside-only] [data-beside] { flex: 1; width: auto; max-width: none; border: 0; }
@@ -4413,7 +4409,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own] :is(summary, [data-own-line]) { display: flex; align-items: center; gap: var(--talk-space-8); min-width: 0; color: var(--ink-2); }
 .development [data-own] summary { width: fit-content; max-width: 100%; min-height: var(--desk-target); list-style: none; cursor: pointer; border-radius: var(--r-sm); }
 /* Steps stand together, a press apart. Below 768 pt each is a finger's height. */
-@media (min-width: 48em) { .development [data-own-item=tool] :is(p[data-own-line], details > summary) { min-height: var(--talk-space-24); padding-block: var(--talk-space-2); } }
+@media (min-width: 48em) { .development :is([data-own-item=tool], [data-own-item=work]) :is(p[data-own-line], details > summary) { min-height: var(--talk-space-24); padding-block: var(--talk-space-2); } }
 .development [data-own] summary::-webkit-details-marker { display: none; }
 .development [data-own] summary:hover { color: var(--ink); }
 .development [data-own] :is(summary, [data-own-line]) svg { flex: none; }
@@ -4472,7 +4468,6 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* Gone to by the keyboard, a button stands clear of the head that stays above it. */
 .development :is(.crew, [data-view=beside]) [data-own-thread] :where(button, summary, a) { scroll-margin-top: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)); }
 .development [data-own-quiz] [data-quiz] { scroll-margin-block: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)) var(--talk-space-16); }
-.development [data-own-quiz] [data-quiz]:focus { outline: 0; }
 .development [data-own-quiz] [data-quiz-step] { padding-top: 0; }
 .development [data-own-quiz] :is(h2, h3) { margin: 0; overflow-wrap: anywhere; }
 .development [data-own-quiz] h2 { margin-bottom: var(--talk-space-4); font-size: 1.22em; line-height: 1.3; text-wrap: balance; }
@@ -4627,8 +4622,6 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development :is([data-work-at], [data-own-work]) > [data-work] p { margin: var(--talk-space-4) 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .development :is([data-work-at], [data-own-work]) > [data-work] p:empty { display: none; }
 .development :is([data-work-at], [data-own-work]) > [data-work] :is(ul, ol) { display: grid; gap: var(--talk-space-4); margin: var(--talk-space-10) 0 0; padding: 0; list-style-position: inside; }
-.development [data-work-did] { list-style: none; color: var(--ink-2); }
-.development [data-work-did] li { display: flex; align-items: center; gap: var(--talk-space-8); overflow-wrap: anywhere; }
 .development :is([data-work-at], [data-own-work]) > [data-work=over] { grid-template-columns: auto minmax(0, 1fr) auto; border-color: var(--attention); background: var(--elevated); }
 .development :is([data-work-at], [data-own-work]) > [data-work=over] > [data-work-face] { grid-row: 1; }
 .development :is([data-work-at], [data-own-work]) > [data-work=over] > div { grid-column: 2; align-self: center; }
@@ -4644,7 +4637,12 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 }
 .development > [data-work-said] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); }
 /* With First mate beside it, a Voyage's page leaves the talking to the conversation. */
-.development[data-beside-on] .journey :is([data-quiz-line], [data-voyage-ask]) { display: none; }
+.development[data-beside-on] .journey :is([data-quiz-line], [data-voyage-ask], [data-work-at]:empty) { display: none; }
+/* But for a quiz while there is no plan: the box says nothing of one. It stands next to the plan's own button, or under it. The rest are named by element: a bare :not() has the whole page styled again at every change. */
+.development[data-beside-on] .journey section[data-now]:has(> [data-quiz-line]):has([data-ask-plan]) { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--talk-space-24); }
+.development[data-beside-on] .journey section[data-now]:has([data-ask-plan]) > :is(h2, p, div):not([data-work-else], [data-quiz-line]) { flex: 1 0 100%; }
+.development[data-beside-on] .journey section[data-now]:has(> [data-quiz-line]) [data-ask-plan] { min-height: var(--desk-row); }
+.development[data-beside-on] .journey section[data-now]:has([data-ask-plan]) > [data-work-at]:not(:has(> [data-work]:not([data-work=over]))) ~ [data-quiz-line] { display: grid; justify-items: start; gap: var(--talk-space-12); margin: 0; padding: 0; border: 0; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
 /* Beside First mate a long name keeps to two lines on the other tabs, as on a narrow window: the Overview has all of it. */
 .development[data-beside-on] .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

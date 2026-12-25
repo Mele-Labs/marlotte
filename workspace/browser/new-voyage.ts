@@ -29,7 +29,7 @@ export interface Desk {
   keeps: boolean // whether unsent words are kept on this Mac
   place: Place
   readonly view: JournalView | null
-  readonly crew?: { own(name: string): unknown; work?: ReturnType<typeof watchWork>; write(text?: string, still?: boolean): void; start(name?: string, given?: { text?: string }): Promise<void>; worked(): void; voyages(): void }
+  readonly crew?: { own(name: string): unknown; work?: ReturnType<typeof watchWork>; write(text?: string, still?: boolean): void; showWork(): void; start(name?: string, given?: { text?: string }): Promise<void>; worked(): void; voyages(): void }
   slug(): string
   go(next: Place, focus?: string): Promise<unknown>
   show(place: Place): void // the Voyage just read, from its top
@@ -375,6 +375,7 @@ function workPresses(d: Desk, card: ReturnType<typeof workCard>, host: StartHost
     if (button.hasAttribute('data-work-stop')) { button.disabled = true; void d.crew?.work?.stop().then(out => { if (!out || !out.ok) button.disabled = false }) }
     else if (button.dataset.workAgain) { button.disabled = true; void d.crew?.work?.again(button.dataset.workAgain).then(out => { if (!out || !out.ok) button.disabled = false }) }
     else if (button.hasAttribute('data-work-talk')) d.crew?.write()
+    else if (button.hasAttribute('data-work-all-of')) d.crew?.showWork()
     else if (button.dataset.goalOpen) {
       const mine = s.starting
       void opener.follow(button.dataset.goalOpen, () => s.starting === mine && host.awaited()).then(open => { if (!open && s.starting === mine) d.say('It can’t be opened yet. Try again.', { failed: true }) })

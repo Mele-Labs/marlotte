@@ -305,7 +305,7 @@ These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` 
 | `node desktop/tests/profile.cjs` | Node and `tsc`, which it runs itself | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
 | `node desktop/tests/markdown.cjs` | Node and `tsc`, which it runs itself | Verified on Linux, same versions |
 
-`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: six run only inside a packaged test build, which `desktop/package.mjs` makes on macOS only, and seven need a built Engine or example, `scripts/check-pages-desktop`, `scripts/check-conversation`, or for `try-marlotte.cjs` the packaging seed it names.
+`node --test 'desktop/tests/*.cjs'` runs the rest, with `tsc` on `PATH` and macOS for the sandbox tests. Files that need more than the source say so and are reported as skipped, which means not run, never passed: `scripts/check-walks` runs them. A file that needs a built Engine or app has to say "not run: needs ... that [WALK=<name>] scripts/check-<name> builds", and one that names no command makes that script fail. The few it leaves out, and why, are listed at its top.
 
 ### The owner's notes and reports
 
@@ -380,7 +380,7 @@ Local `main` is the branch in this Mac's repository. Every worktree shares it, s
 4. Run `git push . HEAD:main` in your worktree. The `.` means this repository, so nothing leaves the Mac. Git refuses if `main` moved meanwhile; go back to step 1. Never force it.
 5. First mate tells the running agents, who merge `main` at their next safe point.
 
-`scripts/check-limits` in step 3 holds files and functions to [limits.json](../limits.json). It takes a few seconds and names each file or function, the limit and what to do. Nothing makes anyone run it, so a landing that skips the step is caught only by CI, when `main` is next published.
+`scripts/check-limits` in step 3 holds files and functions to [limits.json](../limits.json). It takes a few seconds and names each file or function, the limit and what to do. A third rule counts how often product files outside `desktop/agents/<agent>/` name a provider, which starts at what was there on 24 Dec 2026 and may only go down (`scripts/measure-names`). Nothing makes anyone run it, so a landing that skips the step is caught only by CI, when `main` is next published.
 
 - It needs Lizard at the version in `scripts/lizard.txt`: `uv tool install "$(cat scripts/lizard.txt)"`. Without it, or with another version, the check exits 2 and says "could not check". That is never a pass, so don't land on it.
 - After making something smaller, run it with `--record FILE...` and commit the lower cap. A renamed file, or a function moved to another file, carries its cap the same way; name both files at once for a move, even if one is gone. Without files, `--record` lowers every cap in the repository, including room that open branches still need.
@@ -403,6 +403,7 @@ Nothing starts these by itself, and CI runs none of them. Whoever lands runs tho
 | `scripts/check-opener-native` | When the addon, the enrollment or `desktop/crew-startup.cjs` changed, and before a release |
 | `scripts/check-dialogue-addon` | When the addon or the bridge changed |
 | `scripts/check-crew-offline` | When the offline crew list changed |
+| `scripts/check-walks` | Before a release, and when the real app's behaviour changed. It runs every walk of the real app side by side, and the two below too |
 | `scripts/check-pages-desktop` | When Pages, the bridge or an upgrade changed, and before a release |
 | `scripts/check-blocks-packaged` | Before a release. It is the only one that opens the signed app |
 

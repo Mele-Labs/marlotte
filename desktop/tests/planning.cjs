@@ -93,9 +93,9 @@ test('planning', { timeout: 240_000 }, async t => {
   await heading(quiz[1].question)
   await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
   await heading(quiz[2].question)
-  await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
+  const hold = path.join(base, 'plan.hold'); fs.writeFileSync(hold, ''); await me.click('[data-quiz-choice]'); await me.click('[data-quiz-answer]')
   await heading('That’s settled')
-  await both('5-settled')
+  await both('5-settled'); fs.rmSync(hold)
   // Staying there, he is taken to the plan when it comes.
   await me.says('Approve this plan?'); await me.shot('5b-plan-ready')
   await said('The plan has two steps.'); await idle()
@@ -191,9 +191,11 @@ test('planning in the conversation', { timeout: 400_000 * (process.env.PLANNING_
     for (const i of [0, 1, 2]) {
       // Only the one that waits has a question open.
       const on = '[data-own-thread] [data-own-quiz] [data-question]', focus = x => me.evaluate(`document.querySelector('${on} ${x}').focus()`)
-      const press = async x => { await wait(700); if (!keys) return me.click(`${on} ${x}`); await focus(x); await me.run('key', ['Space']) }
+      // Next and Skip take no press until the last answer is saved and read back, and look it.
+      const ready = x => me.until(`document.querySelector('${on} ${x}:not([aria-disabled])')`, x + ' to take a press')
+      const press = async x => { await wait(700); await ready(x); if (!keys) return me.click(`${on} ${x}`); await focus(x); await me.run('key', ['Space']) }
       if (i === 2 && skips) await press('[data-quiz-skip]')
-      else if (keys) { await focus('[data-quiz-choice] input'); await me.run('key', ['Space']); await wait(700); await me.run('key', ['Return', 'meta']) }
+      else if (keys) { await focus('[data-quiz-choice] input'); await me.run('key', ['Space']); await wait(700); await ready('[data-quiz-answer]'); await me.run('key', ['Return', 'meta']) }
       else { await me.click(on + ' [data-quiz-choice]'); await press('[data-quiz-answer]') }
       if (i < 2) await heading(quiz[i + 1].question)
     }

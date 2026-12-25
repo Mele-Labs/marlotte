@@ -479,6 +479,15 @@ async function run(browser,width,theme){
 }
 // The Plan put on the overview, where notes are left on it.
 const planned=async what=>what==='list' ? {state:'ok',layouts:[{number:1,layout:{v:1,blocks:[{id:'plan',kind:'plan',shows:{},column:0,order:0,width:12,height:0}]}}]} : {state:'unavailable'}
+// On a phone a Voyage's title bar has no room for Leave notes. The other ways to it.
+async function leaving(page,item){
+  await page.locator('[data-beside-toggle]:visible').click(); await page.locator('[data-beside-switch] [data-side=page]:visible').click(); assert.equal(await page.locator('header [data-note-start]:visible').count(),0) // The switch is there once First mate is beside it
+  const bar=page.locator('[data-note-bar]'), over=async()=>{ await bar.waitFor(); await page.keyboard.press('Escape'); await bar.waitFor({state:'detached'}) }
+  await page.evaluate(()=>window.__press.menu('search')); await page.locator('#palette-field').fill('Leave notes'); const row=page.locator('#palette-list [role=option]').first(); assert.match(await row.innerText(),/^Leave notes/); await row.click(); await over()
+  await page.locator('main section[data-now] h2:visible').first().click({button:'right'}); await item(/^Leave several notes/).click(); await over()
+  await page.evaluate(()=>window.__press.menu('do:note')); await over()
+}
+
 // What a menu does where something covers the window: Search closes first, and so does the sidebar at 390.
 async function menus(browser,width,theme){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-menus-'))), crew=reportsEngine(), engine=pagesEngine()
@@ -526,7 +535,7 @@ async function menus(browser,width,theme){
       await find('Chart the harbor'); await item(/^Report an issue/).click(); await page.locator('dialog[data-panel]').waitFor()
       assert.equal(await searching(),1)
     })
-    if (width<768) {
+    if (width<768) { await part('In a Voyage Leave notes is off the title bar, and search, a right click and its keys still start it',async()=>{ await voyage(); await leaving(page,item) })
       for (const [name,row,where] of [['Open','[data-slug=later]','main'],['Discuss with First mate','[data-slug=later]','message'],['Open','[data-rail-page]','main'],['Discuss with First mate','[data-rail-page][data-page]','message'],['Rename','[data-rail-page]','main']])
         await part(`From the sidebar, ${name} on ${row} closes the sidebar first`,async()=>{
           await page.locator('[data-rail-toggle]').click(); await page.locator('nav '+row).first().click({button:'right'}); await item(name).click(); await settle()
@@ -714,7 +723,7 @@ async function placing(browser,width,theme){
     await store.hear(); await page.evaluate(()=>window.__press.tell('reports-changed'))
     await page.locator('[data-note-replies]').waitFor()
     await page.waitForTimeout(200); await shoot('top-bar')
-    { const all=page.locator('[data-note-replies]'); assert.match(await all.innerText(),/^\d+\s+replies$/); assert.ok(await all.evaluate(b=>b.scrollWidth<=b.clientWidth+1)); assert.equal(await page.locator('main-host > header .current').isVisible(),width>=768) }
+    { const all=page.locator('[data-note-replies]'); assert.match(await all.innerText(),width>=768?/^\d+\s+replies$/:/^\d+$/); assert.match(await all.getAttribute('aria-label'),/^\d+ replies$/); if (width<768) assert.ok(await all.locator('svg').isVisible()); assert.ok(await all.evaluate(b=>b.scrollWidth<=b.clientWidth+1)); assert.equal(await page.locator('main-host > header .current').isVisible(),width>=768) }
     { const r=await page.locator('main-host > header > button:visible').evaluateAll(all=>all.map(b=>b.getBoundingClientRect()).map(b=>[b.left,b.right])); assert.ok(r.every(([a,b],i)=>a>=0 && b<=width && (!i || a>=r[i-1][1]-1)),JSON.stringify(r)) }
     // On a thing the menu ends with what is about it. What is about the app is on empty space.
     if (width>=768) { await page.locator('nav [data-place=home]').first().click({button:'right'})

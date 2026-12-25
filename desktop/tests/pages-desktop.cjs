@@ -31,7 +31,7 @@ if (own) {
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const note = x => { if (shots) console.log(x) }
-let engine, app
+let engine, app; require('./fixtures/known.cjs').leftIn(base)
 const gone = child => child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(go => child.once('exit', go))
 async function stop(signal = 'SIGTERM') { const ended = gone(engine); engine.kill(signal); await ended }
 function ask(body, headers = {}) {

@@ -7,7 +7,7 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path')
 const { open, crew, pw, EXE } = require('./mission-press.cjs')
-const { buttons, low, waits } = require('./composer-measures.cjs')
+const { buttons, low, refused, waits } = require('./composer-measures.cjs')
 const shots = process.argv[2]
 if (shots) fs.mkdirSync(shots, { recursive: true })
 const pieces = require('./pieces.cjs')
@@ -47,7 +47,7 @@ const standIn = ({ models }) => {
   }
   p.tell('own')
 }
-;pieces(4, 808, process.env.COMPOSER_ONLY, async takes => {
+;pieces(4, 872, process.env.COMPOSER_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
@@ -202,10 +202,7 @@ const standIn = ({ models }) => {
       await s.page.evaluate(() => { Object.assign(window.__press.mate, { trouble: { why: 'ended' } }); window.__press.now('off') }); await s.rest()
       check(`and that it isn't running is shown, ${s.at}`, /Not running/.test((await middle())[2]), await middle())
       await s.page.evaluate(() => { delete window.__press.mate.trouble; window.__press.now('idle') })
-      const never = [['Bash', { command: 'rm -rf build' }], ['Edit', { file_path: '/example/harbor/src/a.ts', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '/example/harbor/src/b.ts', content: 'b' }], ['WebFetch', { url: 'https://example.invalid/tides' }], ['mcp__marlotte__page_make', { title: 'Tides' }], ['Read', { file_path: '/example/harbor/c.txt' }]]
-      for (const state of ['denied', 'withdrawn']) for (const [name, input] of never) await s.add({ kind: 'tool', use: state + name, name, input, error: state === 'denied', ask: { state } })
-      await s.rest(); const told = await s.page.locator('[data-own-item=tool]').allInnerTexts()
-      check(`a request he refused, or that went away, never reads as done, ${s.at}`, told.length === 12 && told.every(t => /Wanted to (run|edit|write|open|make|read)/.test(t) && !/Ran|Edited|Wrote|Opened|Made|[+−]\d/.test(t)), told); await s.shot('refused')
+      await refused(s, check)
       await s.half('Half a thought')
       const gone = await s.add(question); await s.state('waiting'); await s.rest(); await s.box.locator('[data-own-words]').click(); await s.page.keyboard.type('Use ')
       await s.withdraw(gone); await s.state('working'); await s.page.keyboard.type('UTC'); await s.page.keyboard.press('Enter'); await s.rest()
@@ -337,8 +334,8 @@ const standIn = ({ models }) => {
       s = await start({ width, theme })
       for (const [ask, more] of [[{ state: 'hooked' }, { did: 'unsure', output: 'ok' }], [{ state: 'denied', said: 'use yarn instead, and say what you changed in the lock file' }, { did: 'no', error: true, output: 'no' }]]) await s.add({ kind: 'tool', use: 'h' + ask.state, name: 'Bash', input: { command: 'git push origin main --force-with-lease' }, ask, ...more })
       await s.rest()
-      const rows = await s.page.evaluate(() => [...document.querySelectorAll('[data-own-item=tool] summary')].slice(-2).map(x => { const [words, note] = [x.querySelector(':scope > span'), x.querySelector(':scope > small')]; return [words.innerText, words.offsetWidth, note.innerText, x.scrollWidth - x.clientWidth] }))
-      check(`its row says what may have run, and doesn't run past the column, ${s.at}`, /^May have run git push/.test(rows[0][0]) && rows[0][2] === 'A hook allowed it' && rows.every(r => r[1] > 110 && r[3] <= 0), rows)
+      const rows = await s.page.evaluate(() => [...document.querySelectorAll('[data-own-item=tool] summary')].slice(-2).map(x => { const [words, note] = [x.querySelector('[data-did-words]'), x.querySelector(':scope > small')]; return [words.textContent, words.offsetWidth, note.innerText, x.scrollWidth - x.clientWidth] }))
+      check(`its row says what may have run, and doesn't run past the column, ${s.at}`, /^May have run: git push/.test(rows[0][0]) && rows[0][2] === 'A hook allowed it' && rows.every(r => r[1] > 110 && r[3] <= 0), rows)
       await s.page.locator('[data-own-item=tool] summary').nth(-2).click(); await s.rest()
       check(`and the whole of it is inside, ${s.at}`, /A hook of yours allowed this, and may have changed it\./.test(await s.page.locator('[data-own-item=tool] details[open]').innerText()))
       await s.shot('hooked'); await s.close()
@@ -391,6 +388,46 @@ const standIn = ({ models }) => {
       s = await start({ width, theme })
       await s.field.evaluate(f => { for (let n = 0; n < 22; n++) { const d = new DataTransfer(); d.setData('text/plain', 'x'.repeat(601) + n); f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) } }); await s.rest()
       check(`the box stops at 20 and says so, ${s.at}`, await s.seen('[data-own-piece]') === 20 && /can carry 20/.test(await s.box.locator('[data-own-feedback]').innerText()), await s.seen('[data-own-piece]')); await s.close()
+
+      // ---- A picture shows once it is kept ----
+      const paste = () => s.field.evaluate(f => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c => c.charCodeAt(0))], 'sketch.png', { type: 'image/png' })); f.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })
+      const pictured = async kept => { s = await start({ width, theme })
+        await s.page.evaluate(kept => { window.offlineVoyage.crew.own.draft.picture = async () => 'a'.repeat(64) + '.png'; window.unsentHost = async what => { if (what !== 'keep') return; await window.held; return kept } }, kept)
+        await s.field.fill('Like this one'); await s.rest(); await s.page.evaluate(() => { window.held = new Promise(go => { window.release = go }) }); await paste(); await s.rest(); await s.rest() }
+      const sends = async () => (await s.own()).filter(r => r.action === 'send'), shown = () => s.seen('[data-own-piece=picture]')
+      await pictured(true)
+      check(`a picture isn't shown before the box's record names it, ${s.at}`, await shown() === 0 && await s.page.evaluate(() => window.__press.drafted.pictures?.length === 1), await shown())
+      await s.field.press('Enter'); await s.rest()
+      const early = (await sends()).length; await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
+      const late = await sends(); check(`Return pressed before it shows waits, and takes it along, ${s.at}`, early === 0 && late.length === 1 && late[0].text === 'Like this one' && late[0].pictures?.[0]?.name === 'sketch.png' && await shown() === 0 && await s.field.inputValue() === '', [early, late, await shown()]); await s.close()
+      await pictured(true); await s.field.press('Enter'); await s.field.press('Enter'); await s.page.keyboard.type(' and more'); await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
+      check(`pressed twice it goes once, and words typed meanwhile stay, ${s.at}`, (await sends()).length === 1 && /and more/.test(await s.field.inputValue()), [await sends(), await s.field.inputValue()]); await s.close()
+      await pictured(true); await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
+      check(`kept, it is shown and says nothing more, ${s.at}`, await shown() === 1 && await s.box.locator('[data-own-piece=picture]').innerText() === '', await shown()); await s.close()
+      // What isn't on this Mac is said once: beside the picture while the words are safe, and under the box for the whole of it.
+      const beside = async () => await shown() ? s.box.locator('[data-own-piece=picture]').innerText() : 'none', under = () => s.box.locator('[data-own-feedback]').innerText(), quits = () => s.page.evaluate(async () => [await window.prepareClose(), JSON.stringify(window.unkept())].join())
+      const disk = on => s.page.evaluate(on => { window.offlineVoyage.crew.own.draft.picture = async () => on.file ? 'a'.repeat(64) + '.png' : false; window.unsentHost = async what => what === 'keep' ? on.box : undefined }, on), WHOLE = 'Marlotte can’t keep this message on this Mac. Copy it somewhere else before you quit.', ALONE = 'This one can’t be kept. Send it before you quit.'
+      s = await start({ width, theme }); await disk({ file: false, box: true }); await s.field.fill('Like this one'); await paste(); await s.rest(); await s.rest()
+      check(`only the picture's file fails: it says so beside itself, and nothing does under the box, ${s.at}`, await beside() === ALONE && await under() === '', [await beside(), await under()]); await s.shot('picture-unkept')
+      await disk({ file: false, box: false }); await s.field.press('End'); await s.page.keyboard.type('!'); await s.rest()
+      check(`then the whole box: only the line under it speaks, ${s.at}`, await beside() === '' && await under() === WHOLE, [await beside(), await under()])
+      await disk({ file: false, box: true }); await s.page.keyboard.type('!'); await s.rest()
+      check(`saved again, that line goes and the picture's own is back, ${s.at}`, await beside() === ALONE && await under() === '', [await beside(), await under()])
+      check(`and a quit asks, about the picture alone, as the words are on this Mac, ${s.at}`, await quits() === 'false,{"pictures":1,"of":"First mate"}', await quits())
+      await s.field.press('Enter'); await s.rest()
+      check(`and it can still be sent, ${s.at}`, (await sends())[0]?.pictures?.[0]?.src?.startsWith('data:image/png'), await sends()); await s.close()
+      s = await start({ width, theme }); await disk({ file: true, box: false }); await s.field.fill('Like this one'); await s.rest()
+      check(`words that can't be saved are said so, ${s.at}`, await under() === 'Marlotte can’t keep these words on this Mac. Copy them before you quit.', await under())
+      await paste(); await s.rest(); await s.rest()
+      check(`with a picture in it, it is the message that can't, and the picture says nothing, ${s.at}`, await beside() === '' && await under() === WHOLE, [await beside(), await under()]); await s.shot('message-unkept')
+      check(`and a quit asks first, ${s.at}`, await quits() === 'false,true')
+      await disk({ file: true, box: true })
+      check(`once it can be saved, a quit saves it and doesn't ask, ${s.at}`, await quits() === 'true,false' && await under() === '' && await beside() === '', [await under(), await beside()]); await s.close()
+      s = await start({ width, theme }); await disk({ file: true, box: false }); await s.field.fill('Like this one'); await s.rest(); await s.field.fill(''); await s.rest()
+      check(`emptied, there is nothing to say or to ask, ${s.at}`, await under() === '' && await quits() === 'true,false', await under()); await s.close()
+      s = await start({ width, theme }); await s.field.fill('Like this one')
+      await s.page.evaluate(() => { FileReader.prototype.readAsDataURL = function () { setTimeout(() => this.onerror(), 200) } }); await paste(); await s.field.press('Enter'); await s.page.waitForTimeout(400)
+      check(`with one that can't be read nothing goes, and the box says why, ${s.at}`, !(await sends()).length && await s.field.inputValue() === 'Like this one' && /^Not sent: a picture couldn’t be attached/.test(await s.box.locator('[data-own-feedback]').innerText()), await s.box.innerText()); await s.close()
 
       // ---- Pieces ----
       s = await start({ width, theme })

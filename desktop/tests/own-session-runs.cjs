@@ -3,6 +3,10 @@
 // The other tests of it are in own-session.cjs. What runs one is in command-run.cjs.
 const { test } = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+// The list of what runs, which comes this many ms late on a Mac that has too much to do.
+let late = 0
+const programs = require('node:child_process'), { execFile } = programs
+programs.execFile = Object.defineProperties((file, ...a) => file === '/bin/ps' && late ? void setTimeout(() => execFile(file, ...a), late) : execFile(file, ...a), Object.getOwnPropertyDescriptors(execFile))
 const world = require('./fakes/own-world.cjs'), { real, home, project, wait, session, waits, saved, killed, part, lines } = world
 const { drawing, plain } = require('./fixtures/drawn.cjs')
 const runsOf = me => me.order().filter(i => i.kind === 'run')
@@ -95,6 +99,28 @@ test('a command the app closed on says so, and one that was never recorded never
   assert.deepEqual(await back.act('halt', { id: live.id }), { ok: true })
   const last = await ended(back)
   assert.deepEqual([last.stopped, last.unsent], [true, true])
+})
+test('a command that Marlotte can’t see end before it closes keeps what it printed', played, async () => {
+  const me = await session('run-slow-close')
+  await me.act('project')
+  await me.say('show me the commands')
+  await me.idle()
+  const { id } = me.page().items.findLast(i => i.kind === 'role')
+  await me.act('run', { id, block: 1, folder: me.page().works })
+  await me.until('some output', () => runsOf(me)[0]?.output === 'start')
+  me.crew.offline = true
+  late = 2000
+  try { await me.s.close() } finally { late = 0 }
+  me.crew.offline = false
+  const back = await session('run-slow-close')
+  await back.read()
+  const [run, ...more] = runsOf(back)
+  assert.deepEqual([more.length, run.running, run.closed, run.output, run.left], [0, undefined, true, 'start', 1])
+  await back.act('open'); await back.say('what have I said?'); await back.idle()
+  assert.match(back.last(), /Marlotte closed while it ran\. It may still be running\. It had printed:\nstart/)
+  // How it ended in the end is told once.
+  await wait(3000)
+  assert.equal(back.crew.messages.filter(m => m.reply_to === run.id).length, 1)
 })
 test('a command First mate never got to read goes again with the next message, and then not twice', { ...played, timeout: 120_000 }, async () => {
   const out = path.join(home, 'signed-out'), me = await session('run-unread'), gave = who => (who.last().match(/pressed play on/g) ?? []).length

@@ -7,7 +7,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { closer, Phase } = require('../closing.cjs')
 
-function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal, notes, leave } = {}) {
+function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal, notes, leave, lost } = {}) {
   const log = []
   const views = new Set()
   const crew = {
@@ -22,6 +22,7 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, rev
       name, menu: [],
       send: (channel, what) => { if (channel === 'menu') v.menu.push(what) },
       executeJavaScript: async (code) => {
+        if (code === 'true') return true
         assert.equal(code, 'window.prepareClose()')
         log.push(`prepare ${name}`)
         return ready(name, crew)
@@ -34,7 +35,7 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, rev
   const a = { exit: (code) => log.push(`exit ${code}`) }
   const phase = new Phase()
   phase.takes = () => {}
-  const c = closer({ app: a, phase, leave: leave && (() => { log.push('leave?'); return leave(crew) }), views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')), note: (line) => notes?.push(line) })
+  const c = closer({ app: a, phase, leave: leave && (() => { log.push('leave?'); return leave(crew) }), lost: lost && ((what) => { log.push('lost? ' + [...what.crew, what.merging && 'merging'].filter(Boolean)); return lost() }), views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')), note: (line) => notes?.push(line) })
   return { c, log, views, crew, made, phase }
 }
 
@@ -227,7 +228,8 @@ test('words that can’t be kept never shut the owner in, with a command or the 
 
 test('a window that fails to answer counts as not ready', async () => {
   const { c, log, made } = app({ busy: ['architecture'] })
-  made[0].executeJavaScript = async () => { log.push('prepare a'); throw new Error('gone') }
+  // It can still show the sheet, and goes after that.
+  made[0].executeJavaScript = async (code) => { if (code === 'true') return true; log.push('prepare a'); throw new Error('gone') }
   await c.close([...made], true)
   assert.equal(await c.confirm(), false)
   assert.deepEqual(log, ['prepare a'])
@@ -401,4 +403,29 @@ test('closing one window of several drains and closes the journal as before, and
   assert.equal(await done, true)
   assert.deepEqual(log, ['prepare a', 'voyage.idle', 'voyage.close', 'destroy a'])
   assert.deepEqual(made[1].menu, ['resume'])
+})
+
+test('a page that is gone or hangs can’t hold a quit: it asks outside the window, and goes when they say so', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const soon = async doing => { for (let n = 0; n < 5; n++) { await new Promise(setImmediate); t.mock.timers.tick(5000) } return doing }
+  for (const silent of [() => Promise.reject(Error('gone')), () => new Promise(() => {})]) {
+    let answer = false
+    const notes = [], { c, log, made, crew } = app({ ready: silent, notes, lost: () => answer })
+    assert.equal(await soon(c.close([...made], true)), false)
+    assert.deepEqual([log, c.closing], [['prepare a', 'lost? '], false])
+    // An update, or a quit from outside, waits and doesn't ask. The log says why.
+    log.length = 0
+    assert.equal(await soon(c.close([...made], true, 'update')), false)
+    await soon(c.outside())
+    assert.deepEqual([log, notes], [['prepare a', 'prepare a'], ['Asked to quit from outside, and stayed open: the window doesn’t answer']])
+    // With the crew at work the sheet can't be shown either, so this one question is for both.
+    made[0].executeJavaScript = silent
+    crew.roles = ['engineer']
+    log.length = 0
+    assert.equal(await soon(c.close([...made], true)), false)
+    assert.deepEqual([log, made[0].menu.includes('crew-quit')], [['lost? engineer'], false])
+    answer = true
+    assert.equal(await soon(c.close([...made], true)), true)
+    assert.deepEqual(log.slice(1), ['lost? engineer', 'crew.quit', 'destroy a', 'chat.close', 'exit 0'])
+  }
 })

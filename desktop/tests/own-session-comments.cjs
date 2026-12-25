@@ -69,7 +69,7 @@ test('one that went with a message that had no answer goes again with that messa
 })
 test('asked again with later ones after it, a comment still stands right before the message it went with', only, async () => {
   const c = comment(1, 'Which ones?'), me = await started('comments-asked-between', c)
-  await me.say('One, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued))
+  await me.say('One, stay busy'); await me.until('it to be read', p => p.state === 'working' && !p.items.some(i => i.queued)); await named(me)
   await killed(me)
   await me.crew.engine.tell('first-mate', 'elsewhere', 'Two'); await me.crew.engine.tell('first-mate', 'elsewhere too', 'Three'); await me.act('open')
   assert.deepEqual(went(await me.act('repeat', { id: me.order().find(i => i.unanswered === 'no').id })), { ok: true }); await me.idle()
@@ -234,7 +234,7 @@ test('his own message that only went along with another goes with it again in a 
     let me = await started(name)
     // Said elsewhere, so Claude Code never had it under an id of its own.
     await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.act('open')
-    await me.say('Four, stay busy'); await me.until('it to be read', () => waits(me).every(x => x.endsWith('read'))); await named(me)
+    await me.say('Four, stay busy'); await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read'))); await named(me)
     await killed(me)
     assert.deepEqual(waits(me), ['Three read', 'Four, stay busy no'])
     if (name === 'comments-none') assert.deepEqual(await me.act('new'), { ok: true })

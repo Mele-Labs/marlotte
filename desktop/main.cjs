@@ -1,5 +1,8 @@
-const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu, screen, session, protocol, dialog, shell } = require('electron')
 const { join } = require('node:path')
+
+// Wide enough for the sidebar, a Voyage and First mate side by side, where the screen is. On a smaller one they fold.
+const opens = room => ({ width: Math.min(1400, room.width), height: Math.min(880, room.height) })
 
 process.umask(0o077)
 const { desktop } = require('./profile.cjs')
@@ -381,8 +384,7 @@ async function start(root) {
       paintWhenInitiallyHidden: true,
       titleBarStyle: 'hiddenInset',
       trafficLightPosition: { x: 15, y: 19 },
-      width: 1180,
-      height: 800,
+      ...opens(screen.getPrimaryDisplay().workAreaSize),
       minWidth: 360,
       minHeight: 420,
       webPreferences: {

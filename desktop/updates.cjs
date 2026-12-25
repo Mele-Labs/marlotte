@@ -79,7 +79,7 @@ const going = now => now.crew.length + (now.runs?.length ?? 0) > 0 || !!now.merg
 /** Waits until nothing is going, and says what is each time that changes. `gone` ends it early. */
 async function finished({ held, gone, says, pause }) {
   for (let was; ;) {
-    const { words, ...now } = await held()
+    const { words, silent, ...now } = await held()
     if (gone() || !going(now)) return
     if (JSON.stringify(now) !== was) says(now)
     was = JSON.stringify(now)
@@ -188,9 +188,9 @@ function updates({ installed, held, quit, relaunch, phase, changed, say, front =
     if (gone()) return
     // Closing already, it takes the update along. If it stays open after all, this looks again.
     if (phase.closing) return again()
-    if (going(now) || now.words) return wait(now)
+    if (going(now) || now.words || now.silent) return wait(now)
     // Refused before with nothing to say why, it is tried again quietly.
-    const said = state === 'waiting' && !going(waits) && !waits.words, closes = quit()
+    const said = state === 'waiting' && !going(waits) && !waits.words && !waits.silent, closes = quit()
     if (!said && phase.closing) set('closing')
     if (await closes || gone()) return
     // It did not close, so something came up at the last moment. The updater still waits.
@@ -199,7 +199,7 @@ function updates({ installed, held, quit, relaunch, phase, changed, say, front =
   }
   function again() { clearTimeout(timer); timer = setTimeout(() => void leave(), NEXT) }
   function wait(now) {
-    again()
+    again(); if (now.silent && !waits?.silent) say('The update waits, as the window doesn’t answer')
     if (state !== 'waiting' || JSON.stringify(now) !== JSON.stringify(waits)) set('waiting', { held: now })
   }
 

@@ -28,7 +28,7 @@ test('a wait is only for the Voyage the message, or what was done about it, is a
   assert.equal(workOn(undefined, [], mine), undefined)
 })
 
-test('it counts from the owner’s press, and ticks only what worked', () => {
+test('it counts from the owner’s press, ticks what worked, and says what failed', () => {
   const w = workOn(page(), [you('a', 1),
     tool('t1', 2, 'Read', { input: { file_path: '/x/one.ts' }, output: 'ok' }),
     tool('t2', 3, 'Read', { input: { file_path: '/x/two.ts' }, output: 'no', error: true }),
@@ -37,9 +37,16 @@ test('it counts from the owner’s press, and ticks only what worked', () => {
   assert.equal(w.from, at(1))
   assert.equal(workOn(page({ state: 'idle', on: undefined }), [you('a', 1, { sending: true })], mine).from, at(1))
   assert.equal(workOn(page(), [you('a', 1)], 'any').from, at(5))
-  assert.equal(w.did.length, 1)
-  assert.match(w.did[0], /one\.ts/)
+  assert.deepEqual(w.did.map(d => [d.subject, !!d.failed]), [['/x/one.ts', false], ['/x/two.ts', true]])
+  assert.equal(w.count, 3)
   assert.match(w.doing, /three\.ts/)
+})
+
+test('what it does now comes first, the count last, and the line for now is never taken away', () => {
+  const four = more => [you('a', 1), ...[1, 2, 3, 4].map(k => tool('t' + k, 1 + k, 'Read', { input: { file_path: `/x/${k}.ts` }, ...(k === 4 ? more : {}) }))]
+  const on = workHTML(workOn(page(), four({ running: true, output: undefined }), 'any'), 'reply', Date.parse(at(90))), between = workHTML(workOn(page(), four({}), 'any'), 'reply', Date.parse(at(90)))
+  for (const html of [on, between]) assert.deepEqual([...html.matchAll(/data-work-(doing|did|count)/g)].map(m => m[1]), ['doing', 'did', 'count'])
+  assert.match(on, /4\.ts/); assert.match(between, /<button type="button" data-work-all-of>4 actions/)
 })
 
 test('a message it has not begun on is not called work on it', () => {

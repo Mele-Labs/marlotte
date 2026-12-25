@@ -81,8 +81,8 @@ test('a message is left to the decision or the quiz it carries only where that s
   assert.deepEqual([ask([], 'maps'), ask(['a:b'], 'maps'), ask(['a:b', 'c:d'], 'maps'), ask(['c:d'], 'maps')], [false, true, false, false])
   from(view({ voyages: [{ ...row, quiz: { left: 0, total: 1, unsent: true } }] }), own)
   assert.deepEqual([ask(['c:d'], 'maps'), ask(['c:d'], 'tides'), ask([], 'maps')], [true, false, false])
-  from(view({ voyages: [{ ...row, quiz: { left: 1, total: 1 } }] }), own)
-  assert.equal(ask(['c:d'], 'maps'), false)
+  const says = plan => from(view({ voyages: [{ ...row, quiz: { left: 1, total: 1, plan } }] }), own).needs[0].title
+  assert.deepEqual([says('approved'), says('changes'), ask(['c:d'], 'maps')], ['You approved this plan, but it wasn’t sent', 'You asked for changes, but it wasn’t sent', false])
 })
 
 test('a Voyage only the owner can move on is always in the list, once, with one number everywhere', () => {

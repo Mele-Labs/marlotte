@@ -66,11 +66,13 @@ const untold = v => (v.unsent ?? []).map(t => ({ id: 'unsent:' + t.key, key: 'vo
 // The record of what First mate was sent is missing, which is one thing to know, until the owner has read it.
 const gone = ({ gone: g }) => !g ? [] : [{ id: 'gone:' + g.at, key: 'screen:home', title: `${g.count === 1 ? 'An earlier answer' : g.count + ' earlier answers'} may not have reached First mate`, kind: 'unsent', stuck: [], before: g.at,
   more: [...g.of.map(x => `“${x.name}” in ${x.voyage}`), ...(g.count > g.of.length ? [`${g.count - g.of.length} more`] : [])].join(' · ') }]
-// A quiz is one thing to do and a plan to approve another, in whichever Voyage they are.
+// A quiz is one thing to do and a plan to approve another, in whichever Voyage they are. What the owner said of a plan and
+// the journal never got is told in the plan's own words (plan-approval.ts), never as a plan they haven't answered.
+const PLAN = { approve: 'Approve First mate’s plan', approved: 'You approved this plan, but it wasn’t sent', changes: 'You asked for changes, but it wasn’t sent', unsent: 'First mate doesn’t have your answer about the plan' }
 function quiz(r) {
   const q = r.quiz, its = { kind: 'question', voyage: r.slug, name: named(r), stuck: [] }
   if (!q || q.none) return []
-  const plan = q.plan ? [{ id: 'plan:' + r.slug, key: 'voyage:' + r.slug, title: q.plan === 'approve' ? 'Approve First mate’s plan' : 'First mate doesn’t have your answer about the plan', ...its }] : []
+  const plan = q.plan ? [{ id: 'plan:' + r.slug, key: 'voyage:' + r.slug, title: PLAN[q.plan], ...its }] : []
   if (!q.left && !q.unsent) return plan
   const has = n => `First mate has ${n === 1 ? 'a question' : n + ' questions'}`, next = !q.unsent && line(q.next)
   const title = next ? next : q.unsent ? 'First mate doesn’t have all your answers' : q.left < q.total ? `${q.left} question${q.left === 1 ? '' : 's'} left from First mate` : has(q.left)

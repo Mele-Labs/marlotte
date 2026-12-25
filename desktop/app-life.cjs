@@ -58,25 +58,31 @@ async function open(views) {
 }
 // Closing, with the updates that wait for it. `crew`, `attention` and the rest are what main.cjs opened.
 function closes({ views, crew, attention, voyage, work, chat, reveal, handle, broadcast }) {
-  const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : v.executeJavaScript('window.unkept()').catch(() => false)))).filter(Boolean)
-  const phase = new (require('./closing.cjs').Phase)({ say: note, relaunch: () => app.relaunch() })
+  const { answer, SILENT, Phase, closer } = require('./closing.cjs')
+  const unkept = async (list) => (await Promise.all(list.map((v) => v.isDestroyed() ? false : answer(v, 'window.unkept()')))).filter(Boolean)
+  const phase = new Phase({ say: note, relaunch: () => app.relaunch() })
   const update = mine && require('./updates.cjs').serve({ installed: mine, say: note, handle, broadcast, front: () => app.isActive(), away: () => ![...views].some((v) => BrowserWindow.fromWebContents(v)?.isVisible()),
-    held: async () => ({ ...closing.still(), words: (await unkept([...views])).length > 0 }), quit: () => closing.close([...views], true, 'update'), relaunch: () => app.relaunch(), phase })
+    async held() { const left = await unkept([...views]); return { ...closing.still(), words: left.some((u) => u !== SILENT), ...(left.includes(SILENT) ? { silent: true } : {}) } }, quit: () => closing.close([...views], true, 'update'), relaunch: () => app.relaunch(), phase })
+  // One that nobody can see is answered by who stands in for it, or else with Cancel, so no box is ever put up.
+  const ask = async (said) => (!silent || dialog.recorded) && (await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0, ...said })).response === 1
   // Words that can't be kept stop a quit. Only the owner, asked here, can leave them behind.
   async function leave(list) {
     const left = await unkept(list)
+    // It answered a moment ago.
+    if (left.includes(SILENT)) return lost(closing.still())
     if (!left.length) return false
-    // Only how something is arranged, when no words are at stake.
-    const words = left.some(u => !Array.isArray(u)), arranged = [...new Set(left.flatMap(u => Array.isArray(u) ? u : []))]
-    const { response } = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
-      message: words ? 'Quit without your latest words?' : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
-      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : 'What isn’t saved opens as it was saved last.' })
-    return response === 1
+    // Only pictures in a message box, or how something is arranged, when no words are at stake.
+    const words = left.includes(true), shots = !words && left.find(u => u.pictures), one = shots?.pictures === 1, arranged = [...new Set(left.flatMap(u => Array.isArray(u) ? u : []))]
+    return ask({
+      message: words ? 'Quit without your latest words?' : shots ? `Quit without your ${one ? 'picture' : 'pictures'}?` : `Quit without saving how you arranged ${new Intl.ListFormat('en').format(arranged)}?`,
+      detail: words ? 'Marlotte can’t save them. Copy them out first, or they are lost.' : shots ? `${one ? 'It’s' : 'They’re'} in ${shots.of}’s message box and ${one ? 'wasn’t' : 'weren’t'} sent. Marlotte can’t save ${one ? 'it' : 'them'}.` : 'What isn’t saved opens as it was saved last.' })
   }
+  // The page is gone or hangs, so nothing can be asked in the window, or read from it.
+  const lost = ({ crew: at, runs, merging }) => ask({ message: 'Marlotte isn’t answering. Quit anyway?', detail: 'Something you just wrote may not be saved.' + (at.length || runs.length || merging ? ' What’s still running will stop.' : '') })
   // Nothing writes any more: the Engine stops, the last copy is made, and an update that waits goes on.
   const end = mine && (async () => { await mine.stop(); await phase.end() })
-  const closing = require('./closing.cjs').closer({
-    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew, attention, voyage, work, chat, why, note, reveal, leave, end, phase,
+  const closing = closer({
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew, attention, voyage, work, chat, why, note, reveal, leave, lost, end, phase,
   })
   return { closing, update }
 }
