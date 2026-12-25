@@ -666,4 +666,10 @@ First mate's reading: it comes after the version the owner will install and does
 - No new separate Marlotte is set up for the crew's work or for the owner to try. An update goes into the one app and keeps its data.
 - First mate's reading: automated tests still use their own throwaway data, so that a test can't touch the owner's work. First mate's own tries of a new build happen in the one app, as real work.
 
+**This session's First mate holds the role in the app, then hands over.** Owner, 25 December: "So you will hold the first mate role in the ship in the app. Once we're ready to start using the app full time from my Mac and phone you can resign and we will start a new first mate."
+
+- One First mate for the Ship at a time. Until the handover, the First mate who works from the Claude Code session holds it, on the app's own Engine.
+- First mate's reading of when it hands over: the owner says so, once they can do their whole day's work with the crew from the Mac and from the phone.
+- The successor starts from what the Ship holds: Missions, Voyages, plans, decisions, follow-ups and Pages. What it would need from the old conversation is a gap to close before the handover.
+
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)
