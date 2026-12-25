@@ -23,6 +23,7 @@ const P = {
   send: '<path d="M8 13V3.5M4 7.2 8 3.2l4 4"/>',
   close: '<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>',
   chevd: '<path d="m4 6 4 4 4-4"/>',
+  chevu: '<path d="m4 10 4-4 4 4"/>',
   chev: '<path d="m6 4 4 4-4 4"/>',
   back: '<path d="M10 3.5 5.5 8l4.5 4.5"/>',
   file: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
