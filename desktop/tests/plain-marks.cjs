@@ -104,7 +104,7 @@ test('a goal written where a name goes is drawn cut at a word, and kept whole', 
 
 test('a command’s row has the whole command in one piece', () => {
   const { commandHTML } = require('../../workspace/components/actions.ts')
-  assert.equal(commandHTML('git log --oneline -4 $B; git worktree remove --force "$d" 2>&1 | tail -4'), '<code>git log --oneline -4 $B; git worktree remove --force &quot;$d&quot;</code>')
+  assert.equal(commandHTML('git log --oneline -4 $B; git worktree remove --force "$d" 2>&1 | tail -4'), '<code data-cmd>git log --oneline -4 $B; git worktree remove --force &quot;$d&quot;</code>')
 })
 
 test('the host is told to keep a Voyage as the owner goes into it, once, and again if it couldn’t', async () => {

@@ -36,7 +36,7 @@
 .development :is([data-ship-text] button:not([aria-disabled=true]):hover > span, [data-ship-foot] [data-work-bad]:hover, [data-ship-hand]:hover b, [data-ship-told]:hover) { text-decoration: underline; text-underline-offset: .2em; }
 .development [data-ship-text] button > small { flex: none; }
 /* A command's own face takes no more height than words do. */
-.development [data-ship-text] code { line-height: 1; }
+.development [data-ship-text] code:not([data-cmd]) { line-height: 1; }
 .development [data-own-item=work] [data-past] { color: var(--ink-2); }
 .development [data-own-item] [data-say=fail] { color: var(--failure); }
 .development [data-own-item] :is([data-say=wait], [data-say=unknown], [data-late]) { color: var(--attention); }
@@ -57,6 +57,9 @@
 .development [data-ship-foot] svg { flex: none; }
 .development [data-work-count][aria-expanded=true] > svg { transform: rotate(var(--own-open)); }
 .development [data-own-item=work] [data-ship-foot] > [data-work-bad] { flex: none; color: var(--failure); }
+
+/* A command that is all its row says is cut once, at its end. One with words before it is cut by the row. */
+.development [data-cmd] { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: inherit; }
 
 /* A part of it that is over is one line, level with the words around it. */
 .development [data-own-item=work] :is(ul, ol) { list-style: none; margin: 0; padding: 0; }

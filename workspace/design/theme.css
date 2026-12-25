@@ -4647,7 +4647,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development[data-beside-on] .journey section[data-now]:has([data-ask-plan]) > [data-work-at]:not(:has(> [data-work]:not([data-work=over]))) ~ [data-quiz-line] { display: grid; justify-items: start; gap: var(--talk-space-12); margin: 0; padding: 0; border: 0; }
 .development[data-beside-on] .journey #journal-title { font-size: calc(var(--home-title) * var(--scale)); line-height: 1.1; }
 /* Beside First mate a long name keeps to two lines on the other tabs, as on a narrow window: the Overview has all of it. */
-.development[data-beside-on] .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .development .journey:not([data-view]) [data-voyage-head] h1[title] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.development[data-beside-on] .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .development :where(.journey) [data-voyage-head] h1[title] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .development [data-now]:not(section) { display: inline-flex; align-items: center; gap: var(--talk-space-6); }
 .development :is(button, a, [data-home-continue], [data-voyage-row]):has(> [data-now]) > :is([data-rail-work], [data-home-report], [data-voyage-state], .visually-hidden):not([data-now]),
 .development :is(.home-brief, .journey, [data-own-card]) [data-home-work] li > button:has(> [data-now]) > :is([data-voyage-state], [data-home-report]) { display: none; }

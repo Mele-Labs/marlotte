@@ -65,8 +65,8 @@ const SAY: Record<string, Said> = {
 }
 // A command on one line: without what only sets the scene for it or passes its output on. The row cuts it once, at its end.
 const TAIL = /(?: 2>&1| 2>\/dev\/null| \| (?:tee|tail|head)(?: [^|]*)?)+$/
-export function commandHTML(command: string): string {
-  return code(gist(command).split('\n')[0].trim().replace(TAIL, '') || command)
+export function commandHTML(command: string, alone = true): string {
+  return `<code${alone ? ' data-cmd' : ''}>${e(gist(command).split('\n')[0].trim().replace(TAIL, '') || command)}</code>`
 }
 const code = (s: string) => `<code>${e(s)}</code>`
 function commanded(i: OwnTool, command: string, about: string | undefined, s: State): string {
@@ -77,7 +77,7 @@ function commanded(i: OwnTool, command: string, about: string | undefined, s: St
   if (plain && !before) return e([plain[on || s === 'fail' && !plain[2] ? 0 : 1], plain[2]].filter(Boolean).join(' '))
   // Called the same as another beside it, by what tells them apart.
   if (i.part) { const l = differs(command, { on, left, broke: s === 'fail', part: i.part }); return e([l.verb, l.subject].filter(Boolean).join(' ')) }
-  return before + (whole ? (before ? '' : on ? 'Running ' : 'Ran ') + e(whole) : commandHTML(command))
+  return before + (whole ? (before ? '' : on ? 'Running ' : 'Ran ') + e(whole) : commandHTML(command, !before))
 }
 // A hook that let it through can have changed it, and an error can be half of it done. One that was turned away never began.
 function known(i: OwnTool, s: State): State {

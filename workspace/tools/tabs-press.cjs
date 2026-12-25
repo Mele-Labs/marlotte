@@ -382,10 +382,12 @@ part('A long name and two questions', async browser => {
   const line = await w.page.locator('[data-decision=ve_7]').evaluate(c => ['[data-sitting-action=answer]', '[data-talk=discuss]'].map(s => c.querySelector(s).getBoundingClientRect()).map(r => (r.top + r.bottom) / 2))
   check('Discuss stands on the same line as Record answer', Math.abs(line[0] - line[1]) < 2, line)
   await w.close()
-  // The name has the row to itself here, so this one is long enough for three lines of it.
+  // A name of up to 80 characters stands whole on the Overview. A longer one is a goal in a name's place, and is cut to three lines.
+  const n = await voyage(browser, { width: 390, theme: 'midnight', journal: long }), tallest = await n.page.locator('#journal-title').evaluate(h => [h.textContent, h.scrollHeight <= h.clientHeight + 1, Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight))])
+  check('At 390 the Overview has the whole of a long name', tallest[0] === long.voyage.title && tallest[1] && tallest[2] > 2, tallest); await n.close()
   const longer = { ...long, voyage: { ...long.voyage, title: long.voyage.title + ', and say which of them are out of date' } }
   const s = await voyage(browser, { width: 390, theme: 'midnight', journal: longer }), { page } = s, lines = () => page.locator('#journal-title').evaluate(h => Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight)))
-  check('At 390 the Overview has the whole of a long name', await page.locator('#journal-title').evaluate(h => h.scrollHeight <= h.clientHeight + 1) && await lines() > 2, await lines())
+  check('and three lines of a name that is longer still, with all of it a hover away', await lines() === 3 && await page.locator('#journal-title').getAttribute('title') === longer.voyage.title, await lines())
   await s.tab('results')
   check('and the other tabs two lines of it', await lines() === 2, await lines())
   const who = 'Engineer’s result, passed on by First mate', card = await s.text('[data-result]')
