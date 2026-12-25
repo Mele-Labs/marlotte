@@ -2163,7 +2163,7 @@ export const shortIn = (v: JournalView | null, slug: string) => v?.state === 're
 // How a listed Voyage stands, the same everywhere it is named: the rail, its card, its page and Search. The Voyage read whole says what waits
 // from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
 // A plan the owner can approve now is called that everywhere, whatever else First mate is still doing.
-export const planToApprove = (v: JournalView | null, r: Listed) => r.status === 'open' && (v?.state === 'ready' && r.slug === v.voyage.slug ? planAsks(v.quiz?.approval) : r.quiz?.plan === 'approve')
+export const planToApprove = (v: JournalView | null, r: Listed) => r.status === 'open' && (v?.state === 'ready' && r.slug === v.voyage.slug ? planAsks(v.quiz?.approval) && !v.quiz!.approval!.kept : r.quiz?.plan === 'approve')
 // `calls` is also whoever has its step having stopped to ask.
 export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean; calls: boolean } {
   if (attention.now()) {
@@ -2192,7 +2192,7 @@ export function railWork(v: JournalView | null): string {
   if (attention.waits(v.voyage.slug)) return `<small data-rail-work>${attention.waits(v.voyage.slug)}</small>`
   if (v.lost) return '<small data-rail-work>Last known state</small>'
   if (!v.steps.length) return ''
-  if (planAsks(v.quiz?.approval)) return `<small data-rail-work>${v.steps.length === 1 ? '1 step' : v.steps.length + ' steps'} to approve</small>`
+  if (planAsks(v.quiz?.approval) && !v.quiz!.approval!.kept) return `<small data-rail-work>${v.steps.length === 1 ? '1 step' : v.steps.length + ' steps'} to approve</small>`
   const active = v.steps.filter(s => underway(s))
   const complete = acceptedIn(v)
   // Only the steps that someone is on now. With more than one in the same hands, which it is may not be known.

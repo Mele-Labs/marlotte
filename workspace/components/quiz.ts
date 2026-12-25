@@ -85,14 +85,16 @@ const has = (n: number) => `First mate has ${n === 1 ? 'a question' : n + ' ques
 
 // One quiz as one row of Home's Needs you, whichever Voyage it is in: what it wants, under it the next question,
 // and the way to that question.
-export type QuizNeed = { left: number; total: number; next?: string; unsent?: true; plan?: 'approve' | 'unsent' }
+export type QuizNeed = { left: number; total: number; next?: string; unsent?: true; plan?: 'approve' | 'approved' | 'changes' | 'unsent' }
 export function quizNeed(q?: Quiz): QuizNeed | undefined {
-  const z = askedQuiz(q), plan = planWaits(q?.approval) ? { plan: q!.approval!.open ? 'approve' as const : 'unsent' as const } : {}
+  const z = askedQuiz(q), plan = planWaits(q?.approval) ? { plan: planStands(q!.approval!) } : {}
   if (!z || !quizWaits(q)) return planWaits(q?.approval) ? { left: 0, total: 0, ...plan } : undefined
   const left = z.answers.filter(open).length
   return { ...plan, left, total: z.questions.length, ...(left ? { next: z.questions[firstWaiting(z)].question } : {}), ...(q!.unsent ? { unsent: true as const } : {}) }
 }
-export const quizNeedName = (q: QuizNeed) => q.plan ? q.plan === 'approve' ? 'A plan to approve' : 'First mate doesn’t have your answer about the plan'
+const planStands = (a: Approval): keyof typeof PLAN => a.kept ? a.kept.choice === 'Approve' ? 'approved' : 'changes' : a.open ? 'approve' : 'unsent'
+const PLAN = { approve: 'A plan to approve', approved: 'You approved this plan, but it wasn’t sent', changes: 'You asked for changes, but it wasn’t sent', unsent: 'First mate doesn’t have your answer about the plan' }
+export const quizNeedName = (q: QuizNeed) => q.plan ? PLAN[q.plan]
   : q.unsent ? 'First mate doesn’t have all your answers' : q.left < q.total ? `${q.left} question${q.left === 1 ? '' : 's'} left from First mate` : has(q.left)
 export function quizNeedHTML(q: QuizNeed, slug: string, where: string, primary: boolean): string {
   // The Voyage's one row. A plan to approve comes first: it is what First mate waits for.
