@@ -126,7 +126,7 @@ const ours: Record<string, [Icon, (x: Input, name: string | undefined, i: OwnToo
   page_move: ['page', (x, n) => { const [doing, did] = x.archive === true ? ['Archiving', 'Archived'] : x.archive === false ? ['Bringing back', 'Brought back'] : ['Moving', 'Moved']
     return n ? [`${doing} the Page`, `${did} the Page`, n] : [`${doing} a Page`, `${did} a Page`] }],
   reports: ['doc', () => ['Looking at your notes and issues', 'Looked at your notes and issues']],
-  report_read: ['doc', x => ['Reading note', 'Read note', String(x.report)]],
+  report_read: ['doc', x => ['Reading note', 'Read note', String(x.report)]], playbook: ['doc', x => str(x.name) ? ['Opening the playbook', 'Opened the playbook', str(x.name)] : ['Looking at the playbooks', 'Looked at the playbooks']],
   report_reply: ['doc', x => ['Replying to note', 'Replied to note', String(x.report)]],
 }
 const mine = (i: OwnTool) => i.action?.kind === 'ours' ? i.action.tool : /^mcp__marlotte__(.+)$/.exec(i.name)?.[1]

@@ -26,11 +26,11 @@ export function lasting(since: string, now = clock.now()): string {
 export const doingHTML = (role: string, d: NonNullable<ReturnType<typeof seenDoing>>) => `${crewLamp(d.lamp, role, 'on')}<span>${e(d.words)}</span><time>${lasting(d.since)}</time>`
 
 /** What journal.ts knows of a step. `does` is what is seen of whoever holds it, `back` what the owner said when they sent
- * its result back, `now` its changes and checks, and `moves` the buttons that move it on. */
+ * its result back, `again` that its result no longer stands, `now` its changes and checks, and `moves` the buttons that move it on. */
 export type Known = {
   step: { id: string; status: string; title: string; role?: string; outcome?: string; hold?: string; hand?: Hand; lacks?: { of?: string[]; lost?: true; told: boolean }; assignment?: { entry?: string; holder: { role: string } } }
   title: string; face: (role: string, atWork?: boolean) => string; does?: Doing; act: boolean; asked: boolean
-  moves: string; now: string; back?: string | true; problem?: { issue: string; words: string }
+  moves: string; now: string; back?: string | true; again?: string; problem?: { issue: string; words: string }
   // What its result says, and who acts next on one that is held or failed.
   came?: string; then?: string
   // What the owner is asked about it: to look at its result, to answer whoever does it, or to move on one that stands still.
@@ -74,7 +74,7 @@ export function stepCard(k: Known): string {
   const s = k.step, ask = k.ask, foot = band(k), line = (words: string, attr: string) => words && `<p ${attr}>${words}</p>`, result = ask?.about === 'result'
   const main = result ? short(k.came ?? '') : ask?.about === 'answer' && ask.says ? worded(ask.says) : worded(s.outcome ?? '')
   return shell(`<div data-now-face>${cardFace(faceOf(k, k.act && k.does === 'work'))}</div>
-    <div data-now-says><button type="button" ${result ? ask.does : `data-open-step="${e(s.id)}"`}${ask ? ` id="${e(ask.said)}"` : ''}>${k.title}</button>${line(main, ask?.about === 'answer' ? 'data-now-asks' : 'data-step-outcome')}${line(ask?.note ?? '', 'data-now-note')}${line(sentBack(k.back), 'data-now-back')}${stopped(s) || result ? '' : handHTML(s)}${result ? '' : line(worded(lacksWords(s)), 'data-lacks')}${k.problem ? line(k.problem.words, `data-verification data-problem="${e(k.problem.issue)}"`) : ''}${k.now}${foot.includes('data-doing') ? k.moves : ''}</div><div data-now-live>${foot}${result || ask?.about === 'answer' ? `<div data-now-foot>${press(k, result ? 'Look at it' : 'Answer', true)}${ask!.talk ?? ''}</div>` : ''}</div>`,
+    <div data-now-says><button type="button" ${result ? ask.does : `data-open-step="${e(s.id)}"`}${ask ? ` id="${e(ask.said)}"` : ''}>${k.title}</button>${line(main, ask?.about === 'answer' ? 'data-now-asks' : 'data-step-outcome')}${line(ask?.note ?? '', 'data-now-note')}${line(sentBack(k.back), 'data-now-back')}${line(result ? '' : k.again ?? '', 'data-now-again')}${stopped(s) || result ? '' : handHTML(s)}${result ? '' : line(worded(lacksWords(s)), 'data-lacks')}${k.problem ? line(k.problem.words, `data-verification data-problem="${e(k.problem.issue)}"`) : ''}${k.now}${foot.includes('data-doing') ? k.moves : ''}</div><div data-now-live>${foot}${result || ask?.about === 'answer' ? `<div data-now-foot>${press(k, result ? 'Look at it' : 'Answer', true)}${ask!.talk ?? ''}</div>` : ''}</div>`,
   ` data-step="${e(s.id)}" data-status="${e(s.status)}"${s.status === 'running' && !result ? ` data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}"` : ''}`)
 }
 /** First mate's own card, where there is no step to speak of. */
@@ -87,5 +87,5 @@ export const doneCard = (face: string, yours: boolean, left: number, at: string[
 export function nextStep(k: Known): string {
   const s = k.step, who = whose(s)
   return '<h2>Next</h2>' + (k.moves || k.ask || stillOwners(s) ? stepCard(k)
-    : `<ul>${faceRow({ face: faceOf(k), title: k.title, line: sentBack(k.back) || worded(s.outcome ?? ''), side: who ? e(person(who)) : '', attrs: `data-open-step="${e(s.id)}"` })}</ul>`)
+    : `<ul>${faceRow({ face: faceOf(k), title: k.title, line: sentBack(k.back) || k.again || worded(s.outcome ?? ''), side: who ? e(person(who)) : '', attrs: `data-open-step="${e(s.id)}"` })}</ul>`)
 }

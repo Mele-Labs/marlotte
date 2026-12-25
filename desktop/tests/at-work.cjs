@@ -196,3 +196,12 @@ test('a crew member’s own row follows their session, wherever their steps are'
   assert.doesNotMatch(unread, /data-lamp=/)
   assert.match(unread, /Activity unknown/)
 })
+
+test('a step that is to be done again says so in Now and Next, and asks the owner for nothing', () => {
+  const again = (status, redo) => { const s = step('a', ENGINEER, status); s.outcome = 'It rings.'; Object.assign(s.assignment, { redo, handback: { entry: 'h', level: 'recorded', at, outcome: 'Done once.', refs: [], commits: [], claims: [] } }); return s }
+  for (const [status, redo, words] of [['queued', 'now', 'This will be done again, as the step changed.'], ['queued', 'again', 'This is to be done again.'], ['held', 'plan', 'Once you approve the plan, this will be done again.']]) {
+    const html = journalHTML(read([again(status, redo)], [], { sitting: {} }))
+    assert.ok(html.includes(words), redo)
+    assert.doesNotMatch(html, /finished this|Look at it|data-need=/, redo)
+  }
+})

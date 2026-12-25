@@ -30,7 +30,7 @@ export function stateOf(i: OwnTool, cut = false): State {
 // ---- What kind of work it was ----
 export type Kind = 'run' | 'edit' | 'helper' | 'read' | 'search' | 'web' | 'page' | 'voyage' | 'looked' | 'asked' | 'todo' | 'other'
 const OURS: Record<string, Kind> = { page_make: 'page', page_save: 'page', page_move: 'page', voyage_create: 'voyage', voyage_brief: 'voyage', voyage_plan: 'voyage', voyage_step: 'voyage', voyage_report: 'voyage', voyage_handoff: 'voyage', quiz_ask: 'asked',
-  voyages: 'looked', voyage_read: 'looked', quiz_answers: 'looked', pages: 'looked', page_read: 'looked', reports: 'looked', report_read: 'looked' }
+  voyages: 'looked', voyage_read: 'looked', quiz_answers: 'looked', pages: 'looked', page_read: 'looked', playbook: 'looked', reports: 'looked', report_read: 'looked' }
 export function kindOf(i: OwnTool): Kind {
   const a = actionOf(i)
   switch (a.kind) {

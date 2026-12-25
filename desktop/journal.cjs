@@ -15,7 +15,7 @@ const { join, isAbsolute, sep } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
-const { planPage } = require('./ship-search.cjs')
+const { planPage } = require('./ship-search.cjs'), lines = require('./plan-lines.cjs')
 const { inForce } = require('./quiz.cjs'), { between } = require('./moved.cjs')
 const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
@@ -212,10 +212,10 @@ function fold(voyage, brief, journal, check) {
     const got = work.of(id), back = work.newest(id)
     if (got) need(text(got.record.body.accepted_by, 128) && text(got.record.body.judgment))
     // Accepted for what the step no longer says, so it waits for them again.
-    const old = step && !journal.partial ? work.reworded(step, id) : undefined, claim = work.claimed(id)
+    const old = step && !journal.partial ? work.reworded(step, id) : undefined, claim = work.claimed(id), { why, reworded } = step && planEntry && !journal.partial ? work.result(step) : {}, redo = why && work.redo(step)
     // What was accepted before this: an earlier result of the same work, even one corrected since, or of the step's work before it.
     const prior = got || !step ? undefined : live.filter(a => a.body.step === b.step && a.seq < x.seq).map(a => work.of(a.id)).findLast(g => g?.on)
-    const past = got ? got.covers && !old ? undefined : got : prior
+    const past = got ? got.covers && !old && !redo ? undefined : got : prior
     const backs = journal.all.filter(h => h.kind === 'handback' && h !== back && (h === past?.on || (!superseded.has(h.id) && h.body.assignment === id)))
     const checks = journal.all.filter(v => v.kind === 'verification' && v.body.assignment === id && !superseded.has(v.id))
       .map(v => {
@@ -236,13 +236,13 @@ function fold(voyage, brief, journal, check) {
       // What came before it for the same work, oldest first.
       ...(backs.length ? { before: backs.map(handed) } : {}),
       checks,
-      accepted: got?.covers && !old ? taken(got) : undefined,
+      accepted: got?.covers && !old && !redo ? taken(got) : undefined,
       // Who says the owner accepted this, with no press of theirs here.
       ...(claim && !(got?.own && got.covers) ? { claimed: source(claim) } : {}),
       // The Engine takes no send-back of this work any more.
-      ...(back && work.final(id) ? { final: true } : {}),
+      ...(back && work.final(id) ? { final: true } : {}), ...(redo ? { redo, ...(why === 'plan' ? { stays: true } : {}) } : reworded ? { reworded: true } : {}),
       // Accepted, and reported again since, or its step reworded: `asked` is what it was accepted for.
-      ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(old ? { asked: { title: old.title, outcome: old.outcome } } : {}) } } : {}),
+      ...(back && past ? { acceptedBefore: { ...taken(past), ...(past.on ? { handback: past.on.id } : {}), ...(old ? { asked: { title: old.title, outcome: old.outcome, ...(old.lines ? { lines: old.lines } : {}) } } : {}) } } : {}),
     }
   }
 
@@ -297,7 +297,7 @@ function fold(voyage, brief, journal, check) {
   const steps = shared(planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
-    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, ...(s.needs?.length ? { needs: [...s.needs] } : {}), status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
+    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, ...(s.needs?.length ? { needs: [...s.needs] } : {}), status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...(planEntry && (its => its && { lines: its })(lines.on(planEntry, s).lines)), ...source(planEntry),
       // Nothing is called accepted from a journal read in part.
       ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
       assignment: assignment(deciding(s.id), s) }
@@ -1159,7 +1159,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     try { act(); mate?.spoke?.(); return true } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
-      if (error instanceof Sitting.Moved) return 'changed'
+      if (error instanceof Sitting.Moved) return error.message || 'changed'
       throw error
     }
   }

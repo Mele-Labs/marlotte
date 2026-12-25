@@ -78,7 +78,7 @@ module.exports = ({ known, working, carried, workingOn, on, command, changed }) 
   const SAME = { stopped: 'You stopped First mate before it changed the plan', no: 'First mate stopped before it changed the plan', done: 'First mate finished without changing the plan' }
   // One set down with others in one go, with no step, is on a list of work to come: nobody asked for its plan, and none is
   // missing. A call that only starts, words or reads one says nothing of that. One started by itself waits for its plan.
-  const LISTS = /__(voyage_(create|brief|read)|quiz_answers|work_ready|pages)$/, starts = x => /__voyage_create$/.test(x.name) && !!doneFor(x)
+  const LISTS = /__(voyage_(create|brief|read)|quiz_answers|work_ready|pages|page_move)$/, starts = x => /__voyage_create$/.test(x.name) && !!doneFor(x)
   function planless(voyage, changes = false) {
     const r = known().find(r => r.name === 'first-mate')
     if (!r?.whole) return

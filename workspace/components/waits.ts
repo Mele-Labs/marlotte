@@ -19,7 +19,7 @@ const makes: Record<string, string> = { voyage_create: 'Starting the Voyage', vo
 // One set down with others in one go, with no step, is on a list of work to come, and nobody waits for its plan: `planless`
 // in desktop/own-stopped.cjs goes by the same rule, and desktop/tests/goal-only.cjs holds the two together. Its page
 // offers to plan it.
-const LISTS = /__(voyage_(create|brief|read)|quiz_answers|work_ready|pages)$/
+const LISTS = /__(voyage_(create|brief|read)|quiz_answers|work_ready|pages|page_move)$/
 
 const wrote = (all: readonly OwnItem[]) => all.some(i => i.kind === 'role' && !!i.text.trim())
 

@@ -1,4 +1,6 @@
 // What the host says of one entry of a Voyage's journal and of the work it names (desktop/journal.cjs), for journal.ts.
+import type { PlanLine } from './plan-lines'
+
 export type ChangedLines = { path: string; added: number; deleted: number; lines: string[] }
 
 export type Level = 'external' | 'recorded' | 'supervised'
@@ -40,10 +42,15 @@ export type Assignment = Source & {
   accepted?: Accepted
   // What was accepted before it was reported again, or before its step was reworded, and which result that was.
   // `asked` is what the step said when it was accepted, when only that has changed.
-  acceptedBefore?: Accepted & { handback?: string; asked?: { title?: string; outcome?: string } }
+  acceptedBefore?: Accepted & { handback?: string; asked?: { title?: string; outcome?: string; lines?: PlanLine[] } }
   // A crew member's word that the owner accepted it. It still waits for them.
   claimed?: Source
   final?: true
+  // Its step says something else since, so it is done again and this result isn't judged: once they approve the `plan`, or `now`.
+  redo?: 'plan' | 'now' | 'again'
+  stays?: true
+  // Its step was given other words after this result came in, and it is still judged, for them.
+  reworded?: true
   // Its step has newer work, so this is history: read, and never accepted or sent back. `at` is when that was given out.
   replaced?: { at?: string }
 }

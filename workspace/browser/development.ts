@@ -1582,7 +1582,7 @@ type Port = {
   // How he arranged a Voyage's overview, kept by the Engine.
   layouts?: LayoutsPort
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
-  answer?(request: Record<string, string | number | null>): Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
+  answer?(request: Record<string, string | number | null>): Promise<boolean | 'too-long' | 'not-saved' | 'changed' | 'again'>
   quiz?(request: Record<string, unknown>): Promise<boolean | 'too-long' | 'not-saved' | 'changed'>
   // Unsent answers and reasons, kept on this Mac.
   drafts?: { read(): Promise<Unsent>; keep(words: Unsent): Promise<boolean> }
@@ -2625,7 +2625,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           text.readOnly = false
           press.innerHTML = label
           if (why === 'too-long') invalid.set(text.id, 'Too long to record. Shorten it.')
-          else failed.set(text.id, why === 'not-saved' ? 'This Mac couldn’t save your answer. Try again.' : why === 'changed' ? action === 'answer' ? 'This changed. Look again.' : 'This result just changed. Read it again first.' : 'Try again.')
+          else failed.set(text.id, why === 'not-saved' ? 'This Mac couldn’t save your answer. Try again.' : why === 'changed' ? action === 'answer' ? 'This changed. Look again.' : 'This result just changed. Read it again first.' : why === 'again' ? 'The step changed, so it will be done again.' : 'Try again.')
           // The journal may have been drawn again since the press.
           const now = document.getElementById(text.id) as HTMLTextAreaElement | null
           if (now) explain(now)

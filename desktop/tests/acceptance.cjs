@@ -218,7 +218,7 @@ real('a finished result in a Voyage that isn’t open needs them, until it is se
   assert.equal(await w.choose(w.voyage), true)
   assert.equal(words(screens.homeHTML(await w.see())).match(/Review step 2, Tell the harbour/g).length, 1)
 })
-for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 'Count A number', 'Count the words A number'], ['outcome', { outcome: 'A list' }, 'Count A number', 'Count A list']])
+for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 'Count', 'Count the words'], ['outcome', { outcome: 'A list' }, 'Count A number', 'Count A list']])
   real(`with its ${name} changed, a step they accepted waits for them again, with the old words and the new`, async () => {
     const w = await accepted(), step = v => v.steps[0]
     w.plan(change)
@@ -244,6 +244,34 @@ for (const [name, change, was, now] of [['title', { title: 'Count the words' }, 
     assert.equal(await w.press('accept', { judgment: 'Accepted.', handback: w.first }), true)
     assert.equal(said(await w.see()), true)
   })
+
+real('a result whose step changed is shown with no Accept while the change waits for them, and the plan is all that needs them', async () => {
+  const { QUESTION } = require('../plan-approval.cjs'), w = await accepted(), AGAIN = 'Once you approve the plan, this will be done again.'
+  const change = more => { const plan = w.plan({ status: 'waiting', ...more }); w.record('decision', { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested', waiting_on: 'owner' }, { by: 'agent:first-mate', refs: [{ kind: 'url', id: plan }] }) }
+  change({ title: 'Count twice' })
+  const { v, html, step, home } = await lookAt(w), results = words(screens.resultsHTML(v))
+  assert.equal(v.steps[0].assignment.redo, 'plan'); assert.equal(said(v), false)
+  for (const text of [step, results]) { assert.equal(text.split(AGAIN).length, 2, text); assert.match(text, /There are 3\./); assert.match(text, /Changed after you accepted it/) }
+  assert.doesNotMatch(html + screens.resultsHTML(v), /data-sitting-action="(accept|return)"|data-return-open/)
+  assert.doesNotMatch(home, /Review step 1, Count twice/); const row = v.voyages.find(r => r.slug === w.voyage); assert.deepEqual([row.changed, row.finished], [undefined, undefined])
+  // Pressed on a page from before that, it is refused with the reason, and nothing is recorded.
+  const count = w.entries().length
+  for (const more of [{ judgment: 'Accepted.' }, { reason: 'Shorter' }]) assert.equal(await w.press(more.reason ? 'return' : 'accept', { ...more, handback: w.first }), 'again')
+  assert.equal(w.entries().length, count)
+  // Put back as it was, it is accepted as before.
+  w.plan(); assert.equal(said(await w.see()), true)
+})
+
+real('above Accept, a step with other words than its result was made for says so once, and one done again or that will count again says that', async () => {
+  const SINCE = 'This step changed after the work was assigned.'
+  for (const change of [{ title: 'Count twice' }, { outcome: 'A list' }]) {
+    const w = await accepted(); w.plan(change); const v = await w.see()
+    for (const html of [screens.stepHTML(v, 's'), screens.resultsHTML(v)]) { assert.equal(words(html).split(SINCE).length, 2, words(html)); assert.ok(html.indexOf(SINCE) < html.indexOf('data-sitting-action="accept"')) }
+  }
+  const w = await accepted(); w.plan({ status: 'waiting' }); const v = await w.see(), as = more => words(screens.resultsHTML({ ...v, steps: [{ ...v.steps[0], assignment: { ...v.steps[0].assignment, ...more } }] }))
+  assert.equal(v.steps[0].assignment.redo, 'again'); assert.match(as({}), /This is to be done again\./); assert.match(as({ redo: 'plan', stays: true }), /Once you approve the plan, this result counts again\./)
+  assert.match(as({ redo: 'plan', stays: true, acceptedBefore: undefined }), /Once you approve the plan, this result will wait for you again\./)
+})
 
 for (const [name, change] of [
   ['the step failed', w => w.plan({ status: 'failed' })], ['the step is held', w => w.plan({ status: 'held' })], ['the step waits', w => w.plan({ status: 'waiting' })],

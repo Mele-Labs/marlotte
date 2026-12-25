@@ -40,7 +40,9 @@ Marlotte's quiz already has a reason for each question, what each choice means, 
 4. **The recommendation stays, in its own place.** A check of the plan never has one.
 5. **Only what was asked and answered is a decision.** What First mate reads into an answer is shown as its own assumption, where the owner can correct it.
 
-A program can catch a choice much longer than the others, "all of the above", and a limiting word in a question whose choices don't offer both sides. The rest is First mate's to get right.
+`quiz_ask` refuses "all of the above" and its like, and a choice more than twice as long as the next longest and over 60 characters longer. The most uneven of the practice Voyage's three questions was 1.4 times and 45 characters, so all three pass, as do the quizzes in the tests except one written to be too long.
+
+Limiting words are left to the instructions. "Only" is in a choice of one of those three questions, and in several of the tests' quizzes, and each time it is a fair choice. A check of the question's own words alone would refuse none of them, but none has such a word, so that shows nothing. The rest is First mate's to get right.
 
 ## Decided since
 

@@ -35,7 +35,7 @@ function world({ steps = [ONE], project } = {}) {
       if (!old) w.going[said.key] = [{ step: null, at: new Date(w.now()).toISOString(), n: ++w.presses }]
     },
     mark(id, status, caller = ENGINEER, slug = 'tides', why) {
-      return w.plan(planOf(slug).body.steps.map(s => s.id === id ? { ...s, status } : s), caller, slug, why ? [{ kind: 'url', id: `marlotte:hold/${id}/${encodeURIComponent(why)}` }] : undefined)
+      return w.plan(planOf(slug).body.steps.map(s => s.id === id ? { ...s, status } : s), caller, slug, [...(planOf(slug).refs ?? []).filter(r => !r.id.startsWith('marlotte:hold/')), ...(why ? [{ kind: 'url', id: `marlotte:hold/${id}/${encodeURIComponent(why)}` }] : [])])
     },
     report(id = 's1', slug = 'tides', refs) { const work = w.all[slug].findLast(x => x.kind === 'assignment' && x.body.step === id); return put(slug, ENGINEER, 'handback', { assignment: work.id, outcome: 'It arrived.' }, refs ? { refs } : {}) },
     // What a real Engineer records of a step it does: that it is running, which stays so, and the result. It ends its turn after that.

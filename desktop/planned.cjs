@@ -2,7 +2,7 @@
 // Where each step of a Voyage's plan stands in its journal, for handing steps over (handover.cjs) and for putting what
 // was accepted into the project (landing.cjs).
 const { approvalOf, approves, named, paused, same } = require('./plan-approval.cjs')
-const acceptance = require('./acceptance.cjs')
+const acceptance = require('./acceptance.cjs'), { stepsOf } = require('./plan-lines.cjs')
 
 const MATE = 'first-mate'
 const LIVE = ['waiting', 'queued', 'running']
@@ -21,7 +21,7 @@ function planned(all, pressed, saw) {
   const plans = all.filter(x => x.kind === 'plan' && Array.isArray(x.body.steps)).sort((a, b) => a.seq - b.seq)
   const work = acceptance.open(all, { pressed, saw }), ok = approves(all, pressed), { plan } = work
   const approved = approvalOf(all, pressed)?.approved, agreed = approved?.plan.body.steps ?? []
-  const stepIn = (p, id) => p.body.steps.find(s => s.id === id)
+  const stepIn = (p, id) => stepsOf(p).find(s => s.id === id)
   const one = (a, b) => !!a && !!b && same(a, b) && named(a.role) === named(b.role)
   // When each of them last recorded anything here.
   const acts = {}
@@ -29,7 +29,7 @@ function planned(all, pressed, saw) {
   // Whether a question the owner has yet to answer is open here.
   const over = new Set(all.map(x => x.supersedes)), asks = all.some(x => x.kind === 'decision' && x.body.status === 'requested' && !over.has(x.id))
   function steps() {
-    return (plan?.body.steps ?? []).map((s, i) => {
+    return (plan ? stepsOf(plan) : []).map((s, i) => {
       const role = named(s.role)
       let from, set, was
       for (const p of plans) {
@@ -41,18 +41,18 @@ function planned(all, pressed, saw) {
         } else from = undefined
         was = now
       }
-      const given = work.deciding(s.id), back = given && work.newest(given.id)
+      const { work: given, back, why, told } = work.result(s)
       // The owner's words with the step's newest result, whoever made it. They stay for as long as the step says the same and
       // has no newer result, also once it was given out again for them, or put on hold and set waiting.
       const works = all.filter(x => x.kind === 'assignment' && x.body.step === s.id).map(x => x.id), result = all.findLast(x => x.kind === 'handback' && works.includes(x.body.assignment))
       const said = result && all.findLast(x => x.kind === 'return' && x.body.handback === result.id && pressed(x)), wants = said && one(stepIn(plans.findLast(p => p.seq < said.seq) ?? plan, s.id), s) ? said : undefined
       const returned = back ? all.findLast(x => x.kind === 'return' && x.body.handback === back.id && pressed(x)) : wants
+      if (why === 'again' && from && told.seq > from.seq && who(told.caller) !== role) from = told
       if (returned && !(from?.seq > returned.seq)) from = returned
       // A report leaves the step running, so running from before the owner sent it back says nothing of now.
       const runs = s.status === 'running' && !(from === returned && returned && !(set?.seq > returned.seq))
-      const reported = back && from && back.seq > from.seq ? back : undefined
       // Sent back by another program, which is no word of the owner's, and yet there is nothing left to accept.
-      const lost = reported && all.findLast(x => x.kind === 'return' && x.body.handback === back.id && !pressed(x))
+      const lost = why === 'sent' && !returned ? all.findLast(x => x.kind === 'return' && x.body.handback === back.id) : undefined, reported = back && (!why || lost) ? back : undefined
       // Marked done with nothing reported, since the owner approved the plan: they have been shown no result.
       const bare = s.status === 'done' && !back && !(returned && returned === from && !(set?.seq > returned.seq)) && !!role && role !== MATE && set?.seq > (approved?.entry.seq ?? Infinity)
       return { n: i + 1, step: s, role, from, set, runs, given, back, returned, result, wants, reported, lost, bare, accepted: !!back && work.step(s), word: back && work.of(given.id)?.record, ok: ok(s),

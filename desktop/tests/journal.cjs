@@ -497,11 +497,11 @@ test('an unchanged Voyage costs one read a poll, and a new entry brings the whol
 })
 
 test('a Voyage with a step under way is running, given to someone or not', async () => {
-  const p = e('plan', { revision: 1, steps: [{ id: 'one', title: 'One', status: 'running' }, { id: 'two', title: 'Two', status: 'waiting' }] })
+  const p = e('plan', { revision: 1, steps: [{ id: 'one', title: 'One', status: 'running' }, { id: 'two', title: 'Two', status: 'waiting' }] }); p.refs = [['two', 'Send texts\nThey cost money.'], ['gone', 'A\nB']].map(([step, text]) => ({ kind: 'url', id: `marlotte:wont/${step}/${encodeURIComponent(text)}` }))
   fixture({ voyages: [{ ...summary, started: false }], brief: { ...brief, plan: { entry: p.id, revision: 1, steps: p.body.steps }, assignments: [], decisions: [], handbacks: [], handoff: null }, entries: [p] }); mode('')
   const state = fs.mkdtempSync(join(home, 'going-'))
   const { port, read } = await opened({ state })
-  assert.equal(read().journal.voyages[0].started, true)
+  assert.equal(read().journal.voyages[0].started, true); assert.deepEqual(read().journal.steps.map(s => s.lines), [undefined, [{ list: 'wont', what: 'Send texts', then: 'They cost money.' }]], 'a line comes with its step, and one whose step is gone isn’t shown')
   await port.close()
 })
 
