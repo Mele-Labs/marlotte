@@ -481,7 +481,8 @@ async function run(browser,width,theme){
 const planned=async what=>what==='list' ? {state:'ok',layouts:[{number:1,layout:{v:1,blocks:[{id:'plan',kind:'plan',shows:{},column:0,order:0,width:12,height:0}]}}]} : {state:'unavailable'}
 // On a phone a Voyage's title bar has no room for Leave notes. The other ways to it.
 async function leaving(page,item){
-  await page.locator('[data-beside-switch]:visible').waitFor(); assert.equal(await page.locator('header [data-note-start]:visible').count(),0)
+  // The switch is there once First mate has been opened beside it.
+  await page.locator('[data-beside-toggle]:visible').click(); await page.locator('[data-beside-switch] [data-side=page]:visible').click(); assert.equal(await page.locator('header [data-note-start]:visible').count(),0)
   const bar=page.locator('[data-note-bar]'), over=async()=>{ await bar.waitFor(); await page.keyboard.press('Escape'); await bar.waitFor({state:'detached'}) }
   await page.evaluate(()=>window.__press.menu('search')); await page.locator('#palette-field').fill('Leave notes'); const row=page.locator('#palette-list [role=option]').first(); assert.match(await row.innerText(),/^Leave notes/); await row.click(); await over()
   await page.locator('main h1:visible').first().click({button:'right'}); await item(/^Leave several notes/).click(); await over()
