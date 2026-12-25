@@ -116,7 +116,7 @@ async function counted(scene, at) {
     const bar = () => page.evaluate(() => [...document.querySelectorAll('header button, header [data-beside-switch]')].filter(b => b.checkVisibility()).map(b => { const r = b.getBoundingClientRect(); return [b.getAttribute('aria-label') || b.textContent.trim(), Math.round(r.left), Math.round(Math.max(r.right, ...[...b.querySelectorAll('svg, .mark')].filter(x => x.checkVisibility()).map(x => x.getBoundingClientRect().right))), b.parentElement.matches('header')] }))
     // The three that need a host this press has none of, as they stand there (browser/module-actions.ts).
     await page.evaluate(all => { for (const [name, svg] of all) { const b = document.createElement('button'); b.setAttribute(name, ''); b.ariaLabel = name; b.innerHTML = document.querySelector('header [data-do=settings]').innerHTML; b.querySelector('svg').innerHTML = svg; document.querySelector('[data-beside-toggle]').before(b) }
-      const b = document.createElement('button'), word = document.createElement('span'); word.textContent = ' replies'; b.dataset.noteReplies = ''; b.ariaLabel = '12 replies'; b.append('12', word); document.querySelector('[data-note-start]').before(b) }, [['data-note-start', drawing('note')], ['data-deck-start', drawing('layers')]])
+      const b = document.createElement('button'), word = document.createElement('span'); word.textContent = ' replies'; b.dataset.noteReplies = ''; b.ariaLabel = '12 replies'; b.innerHTML = document.querySelector('[data-note-start]').innerHTML; b.append('12', word); document.querySelector('[data-note-start]').before(b) }, [['data-note-start', drawing('note')], ['data-deck-start', drawing('layers')]])
     for (const where of ['the Overview', 'a step']) {
       if (where === 'a step') { await page.locator('.journey [data-open-step]').first().click(); await page.waitForTimeout(400) }
       for (const width of [560, 390, 360]) {
@@ -125,8 +125,8 @@ async function counted(scene, at) {
         await page.evaluate(() => document.querySelector('[data-side=talk]').setAttribute('data-waits', ''))
         const all = await bar(), top = all.filter(b => b[3]).sort((a, b) => a[1] - b[1])
         check(`${width}: on ${where} every button in the title bar is inside the window, and none lies over another`, top.length > 3 && all.every(b => b[1] >= 0 && b[2] <= width) && top.every((b, i) => !i || b[1] >= top[i - 1][2]), all)
-        check(`${width}: on ${where} the replies are there, by their number alone on a phone`, all.some(b => b[0] === '12 replies') && await page.locator('header [data-note-replies]').innerText() === (width < 544 ? '12' : '12 replies'), all)
-        await s.shot(`${width}-bar-${where.at(-1)}`)
+        check(`${width}: on ${where} the replies are there, by the note's sign and their number on a phone, 44 each way`, all.some(b => b[0] === '12 replies') && await page.locator('header [data-note-replies]').evaluate((b, phone) => { const r = b.getBoundingClientRect(); return b.innerText === (phone ? '12' : '12 replies') && b.querySelector('svg').checkVisibility() === phone && (!phone || r.width >= 44 && r.height >= 44) }, width < 544), all)
+        for (const theme of ['midnight', 'fieldnotes']) { await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme); await s.shot(`${width}-bar-${where.at(-1)}-${theme}`) }
       }
       await page.setViewportSize({ width: 390, height: 844 })
     }

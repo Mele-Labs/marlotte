@@ -3405,7 +3405,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-note-here] { position:fixed; z-index:6; pointer-events:none; border:var(--pref-ring) solid var(--attention); border-radius:var(--r-md); }
 .development [data-note-here][hidden] { display:none; }
 .development header [data-note-replies] { gap:var(--talk-space-4); color:var(--primary); font-size:max(.86em,var(--desk-min-type)); white-space:nowrap; }
-.development header [data-note-replies][hidden] { display:none; }
+.development header :is([data-note-replies][hidden], [data-note-replies] > svg) { display:none; }
 /* The page's own heading says where he is. The reply says itself in full. */
 @media (max-width: 47.99em) {
   .development header:has([data-note-replies]:not([hidden])) :is(.current, span:has(+ .current), span:has(+ [data-crumb-mission]), .ship > svg:last-child) { display:none; }
@@ -4292,14 +4292,14 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 }
 /* On a phone the switch leaves room for the Ship's mark, the replies' number, what waits and Settings. The page has the way back, and Below Deck and Leave notes their keys, ⌘K and right click. */
 @media (max-width: 33.99em) {
-  .development header [data-beside-switch] button { position: relative; padding-inline: var(--talk-space-6); }
-  .development header [data-beside-switch] button[data-waits] { padding-inline-end: var(--talk-space-14); }
+  .development header [data-beside-switch] button { position: relative; padding-inline: var(--talk-space-6); } .development header [data-beside-switch] button[data-waits] { padding-inline-end: var(--talk-space-14); }
   .development [data-beside-switch] [data-waits]::after { position: absolute; inset-inline-end: var(--talk-space-4); margin: 0; }
-  .development header:has([data-beside-switch]:not([hidden])) .ship { flex: none; padding-inline: var(--talk-space-2); }
+  .development header:has([data-beside-switch]:not([hidden])) .ship { flex: none; padding-inline: var(--talk-space-2); } .development header:has([data-beside-switch]:not([hidden])) [data-note-replies]:not([hidden]) { min-width: var(--desk-target); min-height: var(--desk-target); justify-content: center; padding-inline: 0; } .development header:has([data-beside-switch]:not([hidden])) [data-note-replies] > svg { display: block; }
   .development header:has([data-beside-switch]:not([hidden])) .ship > span:not(.mark) { position: absolute; width: var(--talk-rule); clip-path: inset(50%); }
   .development header:has([data-beside-switch]:not([hidden])) :is(.ship > svg, [data-note-start], [data-deck-start], [data-note-replies] > span) { display: none; }
   .development:has(.journey:not([hidden]) > [data-view=step]) header:has([data-beside-switch]:not([hidden])) [data-crumb]:not([hidden]) { display: none; }
 }
+@media (max-width: 23.99em) { .development header [data-beside-switch] button { padding-inline: var(--talk-space-4); } }
 /* Over the rules by which a scene places it. */
 .development[data-beside-only] main { position: absolute !important; inset: 0; visibility: hidden; }
 .development[data-beside-only] [data-beside] { flex: 1; width: auto; max-width: none; border: 0; }

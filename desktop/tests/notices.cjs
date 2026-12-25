@@ -68,7 +68,7 @@ async function open() {
 async function narrow(me, panel) {
   // At a phone's width every button in the header stays on it, with the one for replies to notes there too.
   await me.run('size', [390, 800])
-  await me.evaluate(`{ const b = document.querySelector('header [data-note-replies]'); b.hidden = false; const word = document.createElement('span'); word.textContent = ' replies'; b.replaceChildren('2', word); b.ariaLabel = '2 replies' }`)
+  await me.evaluate(`{ const b = document.querySelector('header [data-note-replies]'); b.hidden = false; const word = document.createElement('span'); word.textContent = ' replies'; b.innerHTML = document.querySelector('header [data-note-start]').innerHTML; b.append('2', word); b.ariaLabel = '2 replies' }`)
   const fits = async (where, own = ['noteStart', 'deckStart']) => {
     await wait(200); await me.shot('7-header-' + where); await wait(300); await me.shot('7-header-' + where)
     const all = await me.evaluate(`[...document.querySelectorAll('header > button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
