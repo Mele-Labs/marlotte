@@ -21,8 +21,8 @@ const OWNER = 'person:owner'
 // From this line on, the app gives First mate what was decided.
 const TOLD = ['told']
 const fileIn = folder => join(folder, 'presses-v1.jsonl')
-const proof = ({ key, body }) => JSON.stringify([key, createHash('sha256').update(String(body.resolution ?? body.judgment ?? body.reason)).digest('hex')])
-const targetOf = x => x.kind + ' ' + (x.kind === 'decision' ? x.supersedes : x.body.handback ?? x.body.assignment)
+const proof = ({ key, body }) => JSON.stringify([key, createHash('sha256').update(String(body.resolution ?? body.judgment ?? body.reason ?? body.status)).digest('hex')])
+const targetOf = x => x.kind + ' ' + (['decision', 'voyage'].includes(x.kind) ? x.supersedes : x.body.handback ?? x.body.assignment)
 
 // What the file's text says. `add` takes one more of its lines, as the app writes it.
 function parse(text) {

@@ -462,7 +462,7 @@ test('the package carries every module the crew app requires', () => {
   const list = pkg.match(/for \(const name of (\[[^\]]*'crew-host'[^\]]*\])\) emit/)
   assert.ok(list, 'package.mjs names the crew modules in one list')
   const packed = new Set(JSON.parse(list[1].replace(/'/g, '"')).map(n => n + '.cjs'))
-  for (const name of ['after-stop.cjs', 'journal.cjs', 'sitting.cjs', 'acceptance.cjs', 'quiz.cjs', 'moved.cjs', 'rulings.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-lines.cjs', 'playbooks.cjs', 'mission-names.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs', 'work.cjs', 'work-git.cjs', 'work-share.cjs', 'marks.cjs', 'handover.cjs', 'merge.cjs', 'landing.cjs', 'planned.cjs']) {
+  for (const name of ['after-stop.cjs', 'journal.cjs', 'sitting.cjs', 'voyage-close.cjs', 'acceptance.cjs', 'quiz.cjs', 'moved.cjs', 'rulings.cjs', 'voyage-drafts.cjs', 'private-files.cjs', 'past-voyages.cjs', 'decision-text.cjs', 'plan-hold.cjs', 'plan-lines.cjs', 'playbooks.cjs', 'mission-names.cjs', 'plan-approval.cjs', 'presses.cjs', 'ship-search.cjs', 'result-media.cjs', 'evidence-files.cjs', 'work.cjs', 'work-git.cjs', 'work-share.cjs', 'marks.cjs', 'handover.cjs', 'merge.cjs', 'landing.cjs', 'planned.cjs']) {
     assert.ok(pkg.includes(`emit('${name}'`), name)
     // They are packed without a crew too, so none may open with a file from the crew list.
     for (const [, need] of fs.readFileSync(join(desktop, name), 'utf8').matchAll(/^const .*require\('\.\/([\w-]+)\.cjs'\)/gm)) assert.ok(!packed.has(need + '.cjs') || pkg.includes(`emit('${need}.cjs'`), `${name} needs ${need}`)

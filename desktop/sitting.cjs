@@ -5,7 +5,8 @@
 //
 // The renderer names only what it answers and the owner's words. This host
 // builds the whole input from the record it read, and refuses anything that is
-// not one of the three shapes below, whatever asks for it. The caller is
+// not one of the three shapes below, whatever asks for it. (Closing a
+// Voyage and opening it again is recorded by voyage-close.cjs.) The caller is
 // person:owner, asserted: the Engine takes this app's word for who it is (K6).
 //
 // Commit before acknowledging. Each action gets its idempotency key and is
@@ -476,7 +477,7 @@ function open(binding, { read, changed }) {
     // Whether this entry is a press made in this app, word for word, and what was on show at it. Any program on this
     // Mac can record as the owner.
     pressed: book.pressed, saw: book.saw,
-    lets, blank,
+    lets, blank, prove,
     told: book.told, // whether it was made in a build that would have told First mate
     // What the renderer shows beside `view`, the journal read of one Voyage. Not recorded is never said
     // of a send that journal may hold, until it has been looked up.
