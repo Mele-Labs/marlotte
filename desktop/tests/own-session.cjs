@@ -2192,7 +2192,7 @@ test('what goes to Claude Code is what the record says, after a kill and when a 
     // As the kill leaves it: written down, and nowhere in Claude Code's own record.
     me = await session('exact-kill'); await me.read()
     await me.say('M2x, stay busy')
-    await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+    await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read')))
     await killed(me); await me.s.close()
     const now = saved(bookOf(me)), M2 = one(me, 'M2x, stay busy')
     for (const id of [M1.id, M2]) { const at = Object.keys(now.messages[id].ids).at(-1); now.messages[id].ids[at] = 'unsure' }
@@ -2259,7 +2259,7 @@ test('Ask again sends what went along with it too, also after Marlotte opens aga
       for (const text of ['One', 'Two']) { await me.say(text); await me.idle() }
       fs.rmSync(out)
       await me.say('Three, stay busy')
-      await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+      await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read')))
       await killed(me)
       if (name === 'along-reopened') { await me.s.close(); me = await session(name); await me.read() }
       assert.deepEqual(waits(me), ['One read', 'Two read', 'Three, stay busy no'])
@@ -2309,7 +2309,7 @@ test('First mate is told it hasn’t seen a message only of those it never had',
     await me.say('One'); await me.idle()
     fs.rmSync(out)
     await me.say('Two, stay busy')
-    await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+    await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read')))
     await killed(me)
     // It had the first with the second. Two more were said elsewhere since, and the last of them is what the owner says now.
     await me.crew.engine.tell('first-mate', 'elsewhere', 'Three'); await me.crew.engine.tell('first-mate', 'elsewhere too', 'Four'); await me.act('open')
@@ -2331,7 +2331,7 @@ test('what went along stays as it was when the message it goes with again never 
     await me.say('M1x', { pictures: [{ name: 'a.png', src: png }] }); await me.idle()
     fs.rmSync(out)
     await me.say('M2x, stay busy')
-    await me.until('it to be read', () => waits(me).every(x => x.endsWith('read')))
+    await me.until('it to be read', p => !p.items.some(i => i.queued) && waits(me).every(x => x.endsWith('read')))
     await killed(me)
     // Signed out again, the new press does nothing. Only that waits, and it still takes along what went before.
     fs.writeFileSync(out, '')
