@@ -68,13 +68,13 @@ function git(dir, args, { index, encoding = 'utf8', limit = 64 * 1024 * 1024, at
 // Whether `commit` is in the history of `tip`. Neither when one of them isn't there.
 const holds = (dir, commit, tip) => git(dir, ['merge-base', '--is-ancestor', commit, tip]).then(() => true, () => false)
 // Two commits put together, in no folder: the tree, and the files that clash, by name. A merge program that the project's own
-// settings name isn't started. Git's own takes its place.
+// settings name isn't started. Git's own takes its place. What Git left out without a clash clashes too, and is `quiet` as well.
 async function mergeTree(dir, a, b) {
   const names = (await git(dir, ['config', '--null', '--name-only', '--get-regexp', '^merge\\..*\\.driver$']).catch(() => '')).split('\0').filter(Boolean)
   const read = out => { const [tree, ...clash] = out.split('\0'); return { tree, clash: [...new Set(clash.filter(Boolean))] } }
   // It ends with 1 when files clash, and still names the tree and the files.
   return git(dir, ['merge-tree', '--write-tree', '--no-messages', '--name-only', '-z', a, b], { set: [...new Set(names)].map(name => [name, '/usr/bin/git merge-file --marker-size=%L %A %O %B']) })
-    .then(read, error => { if (error.code !== 1 || !error.stdout) throw error; return read(error.stdout) })
+    .then(async out => { const { tree } = read(out); const quiet = await dropped(dir, a, b, tree); return { tree, clash: [...quiet.keys()], quiet } }, error => { if (error.code !== 1 || !error.stdout) throw error; return read(error.stdout) })
 }
 // What was last kept with the project's work put into it, as the project has it wherever the two meet.
 async function together(folder, last, from, index, at) {
@@ -120,6 +120,46 @@ async function lines(dir, a, b) {
   return { gone, come }
 }
 const text = mode => mode.startsWith('100')
+// The files that one side changed and a merge without a clash left out: Git can take a file that the other side moved as it was, and
+// say nothing. Such a file is gone from `tree`, and what was changed isn't where the other side moved it. With more than one
+// commit to compare with, it is left out only by all of them. Each comes with where it was moved, `to`, and which `side` changed it.
+async function dropped(dir, a, b, tree) {
+  let found
+  for (const base of (await git(dir, ['merge-base', '--all', a, b]).catch(() => '')).split('\n').filter(Boolean)) {
+    const now = await changes(dir, base, tree), sides = [await changes(dir, base, a), await changes(dir, base, b)], out = new Map()
+    for (const [n, one] of sides.entries()) {
+      const other = sides[1 - n], gone = [...one].filter(([path, f]) => !NONE.test(f.id) && (NONE.test(f.old) ? !now.has(path) : NONE.test(now.get(path)?.id ?? '')))
+      if (!gone.length) continue
+      const moved = (await git(dir, ['diff-tree', '-r', '-z', '--name-status', '-M', '-l0', '--diff-filter=R', '--no-commit-id', base, n ? a : b])).split('\0'), to = new Map()
+      for (let i = 0; i + 2 < moved.length; i += 3) to.set(moved[i + 1], moved[i + 2])
+      for (const [path, f] of gone) {
+        // Where Git may have put it: where the other side moved it, or else a new file that isn't as the side that changed it has it.
+        const places = [...now].filter(([q, r]) => NONE.test(r.old) && !NONE.test(r.id) && (q === to.get(path) || r.id !== one.get(q)?.id))
+        out.set(path, { to: to.get(path), side: n })
+        for (const [q, r] of places) if (await carried(dir, f, other.get(q), r, q === to.get(path))) { out.delete(path); break }
+      }
+    }
+    found = new Map([...out].filter(([path]) => !found || found.has(path)))
+    if (!found.size) break
+  }
+  return found ?? new Map()
+}
+// Whether `r`, a file of a merge, has what one side changed in `f`, when the other side has it there as `s`. Each line it wrote or
+// took out counts, as many times as it did, but for what the other side did to the same line.
+async function carried(dir, f, s, r, moved) {
+  if (f.was !== f.now && !NONE.test(f.old) && r.now !== f.now) return false
+  if (r.id === f.id) return true
+  if (NONE.test(f.old) || !s || NONE.test(s.id) || r.id === s.id && !moved || ![f.was, f.now, s.now, r.now].every(text)) return false
+  const count = async id => { const all = new Map(); for (const l of (await git(dir, ['cat-file', 'blob', id], { encoding: 'latin1' })).split('\n')) { const x = l.replace(/\r$/, ''); all.set(x, (all.get(x) ?? 0) + 1) } return all }
+  const [was, made, theirs, now] = await Promise.all([f.old, f.id, s.id, r.id].map(count)), of = (all, l) => all.get(l) ?? 0
+  let any = f.old === f.id || r.id !== s.id
+  for (const l of new Set([...was.keys(), ...made.keys()])) {
+    const did = of(made, l) - of(was, l), too = of(theirs, l) - of(was, l), left = of(now, l) - of(was, l)
+    if (did) any = true
+    if (did > 0 && left < did + Math.min(0, too) || did < 0 && left > did + Math.max(0, too)) return false
+  }
+  return any
+}
 // Whether `tree` has all that `kept` changed since `base`: each file is as it made it, or has every line it wrote, in place, and
 // none of those it took out. Lines put between are no matter. Anything less isn't proof.
 async function all(dir, base, kept, tree) {
@@ -276,6 +316,23 @@ async function lost(dir, sha, tip) {
     if (last && (last === sha || await holds(dir, sha, last)) && !(await goesOn(dir, last, ownOf(it), one, redo)).follows && !(await goesOn(dir, sha, ownOf(it), one, redo)).follows) return true
   }
   return false
+}
+// The `files` in which a merge since left out what `sha` did there, as Git had it and without a word (dropped), and that nobody has put
+// back. A merge that someone changed in those files is their own doing.
+async function leftOut(dir, sha, tip, files) {
+  const mine = new Set(files), some = new Set(), out = new Set(); let at
+  for (const x of (await git(dir, ['log', '-z', '--merges', '--diff-merges=separate', '--diff-filter=D', '--name-only', '--no-renames', '--ancestry-path', '--format=%x01%H', `${sha}..${tip}`])).split('\0').map(x => x.replace(/^\n/, ''))) if (x[0] === '\x01') at = x.slice(1); else if (mine.has(x)) some.add(at)
+  for (const one of some) {
+    const { parents } = await about(dir, one)
+    if (parents.length !== 2) continue
+    const { tree, quiet = new Map() } = await mergeTree(dir, ...parents), by = quiet.size ? await changes(dir, tree, one) : undefined
+    for (const [path, { to, side }] of quiet) {
+      if (!mine.has(path) || by.has(path) || by.has(to) || !await holds(dir, sha, parents[side]) || await holds(dir, sha, parents[1 - side])) continue
+      out.add(path)
+      for (const x of (await git(dir, ['log', '--full-history', '--format=%H', `${one}..${tip}`, '--', ...[path, to].filter(Boolean).map(f => ':(top,literal)' + f)])).split('\n').filter(Boolean)) if (!(await dropped(dir, ...parents, x)).has(path)) { out.delete(path); break }
+    }
+  }
+  return [...out]
 }
 // Whether what a kept commit says it has some of is a real part of that work, so that it brings it in. Those kept before this was
 // looked at say it of any one line, so it is looked at in the files, once.
@@ -438,4 +495,4 @@ function shared(steps, keptOf = h => workOf(h.refs)) {
   return steps
 }
 
-module.exports = { AS_NAMED, earlier, few, git, holds, keep, lost, mergeTree, reader, under, undone, refTo, shared, stopGit, trueOf, truly, workOf }
+module.exports = { AS_NAMED, dropped, earlier, few, git, holds, keep, leftOut, lost, mergeTree, reader, under, undone, refTo, shared, stopGit, trueOf, truly, workOf }
