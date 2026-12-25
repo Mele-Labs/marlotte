@@ -362,7 +362,7 @@ for (const by of [ENGINEER, 'agent:first-mate@marlotte', OWNER, 'person:sam'])
       assert.equal(!!v.steps[1].accepted, false)
       assert.equal(said(v), false)
       assert.doesNotMatch(words(html), /Changed after/)
-      if (theirs && i === 1) assert.match(words(html), RegExp((by === ENGINEER ? 'Engineer' : 'First mate') + ' says you accepted this, but you haven’t here\\. Accept it if you agree\\. Nobody else has checked it yet\\.'))
+      if (theirs && i === 1) assert.match(words(html), RegExp((by === ENGINEER ? 'Engineer' : 'First mate') + ' says you accepted this, but you haven’t here\\. Accept it if you agree\\. No separate check is recorded\\.'))
     }
     // Their own press still counts, over all of it.
     assert.equal(await w.press('accept', { judgment: 'Accepted.', target: work, handback: back }), true)

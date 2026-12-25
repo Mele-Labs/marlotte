@@ -1,9 +1,9 @@
 import { part, type Kind } from '../block'
 
-// What First mate last said comes next.
+// What First mate last told the crew comes next.
 export const update: Kind = {
-  kind: 'update', name: 'Crew update', icon: 'doc',
+  kind: 'update', name: 'Note to the crew', icon: 'doc',
   width: 3, height: { least: 80, first: 0 }, once: true, copies: true,
-  empty: 'No update from the crew yet.',
+  empty: 'No note to the crew yet.',
   show: part('handoff'),
 }

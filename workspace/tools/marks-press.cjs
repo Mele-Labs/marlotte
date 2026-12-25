@@ -41,6 +41,49 @@ const codes = (page, sel) => page.locator(sel + ' code[data-coded] >> visible=tr
 const sits = page => page.evaluate(() => [...document.querySelectorAll('code[data-coded]')].filter(x => x.checkVisibility() && !x.closest('[data-said]')).every(x => {
   const c = getComputedStyle(x), p = getComputedStyle(x.parentElement), r = x.getBoundingClientRect(); return !/flex|grid/.test(p.display) && parseFloat(c.fontSize) >= 11 && parseFloat(c.fontSize) <= parseFloat(p.fontSize) && r.right <= innerWidth + 1 && /mono|menlo/i.test(c.fontFamily) }))
 
+// The host shows whichever Voyage has the newest record until it is told which to keep, as journal.cjs does.
+const news = async browser => {
+  const other = v('warn', 'Tide warnings', 'ship', { started: true }), two = { ...base, voyages: [listed, other] }
+  const ways = { 'its row in the sidebar': 'nav [data-journey-row]', 'its card on Home': '[data-home-continue]', 'a result on Home': '[data-home-needs] li:has-text("Review step") button', 'a question on Home': '[data-home-needs] li:has-text("What should") button' }
+  for (const [name, way] of Object.entries(ways)) for (const kept of [true, false]) {
+    const w = `news elsewhere, in by ${name}${kept ? '' : ', with a first try that fails'}: `
+    try {
+      const { page, context } = await open(browser, { journal: two, crew, own: [{ kind: 'you', text: 'Hello' }] })
+      await page.evaluate(([warn, kept]) => { const p = window.__press; let wanted, tries = 0
+        window.offlineVoyage.stay = async () => { if (!kept && !tries++) return false; wanted = p.journal.voyage.slug; p.stays = (p.stays ?? 0) + 1; return true }
+        p.news = () => { if (!wanted) p.journal = { ...p.journal, voyage: { slug: warn.slug, title: warn.title, status: 'open', recorded: warn.recorded } }; p.tell('voyage-changed') } }, [other, kept])
+      await page.locator(way).first().click(); await until(page, 'journal-title').catch(() => {}); await page.waitForTimeout(150)
+      const on = () => page.locator('[data-voyage-head] h1').textContent()
+      if (!kept) await page.locator('[data-voyage-views] [data-view=plan]').click()
+      const was = await on(); await page.waitForTimeout(150); await page.evaluate(() => window.__press.news()); await page.waitForTimeout(400)
+      check(w + 'the page stays', was === 'Next high tide' && await on() === was, [was, await on()])
+      for (const t of ['results', 'overview']) await page.locator(`[data-voyage-views] [data-view=${t}]`).click()
+      check(w + 'and Marlotte is told once, not at every tab', await page.evaluate(() => window.__press.stays) === 1, await page.evaluate(() => window.__press.stays)); await context.close()
+    } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
+  }
+}
+// A goal written where the name goes.
+const named = async browser => {
+  for (const [width, theme] of [[1440, 'midnight'], [390, 'fieldnotes']]) for (const by of width > 500 ? ['Return', 'the message box', 'words already there'] : ['Return', 'the message box']) {
+    const w = `${theme} ${width}, a goal in the title, on by ${by}: `
+    try {
+      const s = await start2(browser, { width, theme }), { page } = s, side = async n => { if (width < 950) { await page.locator(`[data-side=${n}]`).click(); await page.waitForTimeout(200) } }
+      const box = page.locator('[data-beside] textarea[data-crew-composer]'), title = page.locator('[data-new-title]')
+      await s.show(); await page.evaluate(() => document.querySelector('[data-new-voyage]').click()); await page.waitForTimeout(400)
+      if (by === 'words already there') await box.fill('And it must be quick.')
+      await side('page'); await title.click(); await title.fill(LONGNAME)
+      check(w + 'the title takes all of it', await title.inputValue() === LONGNAME)
+      if (by === 'Return') await title.press('Enter'); else { await side('talk'); await box.click(); if (width < 950) await page.keyboard.type('!') }
+      await page.waitForTimeout(200); const said = await box.inputValue()
+      check(w + 'every word is in the message', said.includes(LONGNAME) && (by !== 'words already there' || said.includes('And it must be quick.')), said)
+      if (shots && by === 'Return') { await page.mouse.move(0, 0); await page.screenshot({ path: path.join(shots, `new-${width}-${theme}.png`) }) }
+      await side('page'); const called = await title.inputValue(); check(w + 'and the title is a short one', called && called.length <= 80 && LONGNAME.startsWith(called), called)
+      await side('talk'); await box.click(); await box.press('Enter'); await page.waitForTimeout(200); const sent = s.calls.filter(c => c[1]?.action === 'send').at(-1)?.[1]
+      check(w + 'and First mate gets it all, with no name to keep', sent?.text?.includes(LONGNAME) && (sent.beside ?? sent.about)?.name === 'Untitled', sent); await s.close()
+    } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
+  }
+}
+
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true })
   try {
@@ -60,7 +103,7 @@ const sits = page => page.evaluate(() => [...document.querySelectorAll('code[dat
         await plain(page, 'the menu of what waits'); await page.keyboard.press('Escape')
         await tab(page, 'results')
         const card = page.locator('[data-result]'), says = card.locator('[data-said] summary > span').first()
-        check(w + 'the result’s button says the checks are the Engineer’s own, with no tick', (await card.locator('[data-proof]').innerText()).replace(/\s+/g, ' ').trim() === 'Engineer reported 4 checks · Nobody else has checked' && await card.locator('[data-proof]').getAttribute('data-proof') === '', await card.locator('[data-proof]').innerText())
+        check(w + 'the result’s button says the checks are the Engineer’s own, with no tick', (await card.locator('[data-proof]').innerText()).replace(/\s+/g, ' ').trim() === 'Engineer reported 4 checks · No separate check is recorded' && await card.locator('[data-proof]').getAttribute('data-proof') === '', await card.locator('[data-proof]').innerText())
         const cut = await says.evaluate(x => { const c = getComputedStyle(x), l = parseFloat(c.lineHeight); return { clamp: c.webkitLineClamp, over: c.textOverflow, lines: x.getBoundingClientRect().height / l, more: x.scrollHeight > x.clientHeight } })
         check(w + 'a long result is cut at four whole lines, with no ellipsis of its own', cut.clamp === 'none' && cut.over === 'clip' && Math.abs(cut.lines - 4) < .05 && cut.more, cut)
         await plain(page, 'Results'); await card.scrollIntoViewIfNeeded(); await shot(page, 'result')
@@ -69,6 +112,12 @@ const sits = page => page.evaluate(() => [...document.querySelectorAll('code[dat
         check(w + 'what the Engineer checked is drawn with its code', (await codes(page, '[data-view=step]')).includes('npm test'), await codes(page, '[data-view=step]'))
         await plain(page, 'the step'); await shot(page, 'step')
         await context.close()
+        const n = await start({ ...planned, handoff: base.handoff }); await inside(n.page); await tab(n.page, 'plan')
+        const note = n.page.locator('[data-handoff]'), told = 'Accept the next command'
+        check(w + 'a note to the crew is one closed line on the Plan, in its writer’s name', (await note.innerText()).trim() === 'First mate’s note to the crew', await note.innerText()); await note.scrollIntoViewIfNeeded(); await shot(n.page, 'note')
+        await note.locator('summary').click(); check(w + 'and opens whole', (await note.innerText()).includes(told) && /tides\.json is being read/.test(await note.innerText()), await note.innerText())
+        await plain(n.page, 'the open note'); await shot(n.page, 'note-open'); await n.page.evaluate(() => window.__press.tell('voyage-changed')); await n.page.waitForTimeout(200)
+        check(w + 'and stays open as the page is read again', (await note.innerText()).includes(told)); await n.context.close()
         const p = await start(planned); await inside(p.page); await tab(p.page, 'plan')
         check(w + 'Approve this plan? names the step with its code', (await codes(p.page, '[data-approve]')).join() === 'tides next <harbor>', await codes(p.page, '[data-approve]'))
         await plain(p.page, 'the plan'); await shot(p.page, 'plan'); await p.context.close()
@@ -97,44 +146,7 @@ const sits = page => page.evaluate(() => [...document.querySelectorAll('code[dat
         check(w + 'a long command is cut once, at its end, and its icon keeps its size', cut2.length >= COMMANDS.length && cut2.every(x => x.icon.every(n => n >= 14) && x.icon[1] === x.icon[2]) && COMMANDS.every(c => cut2.some(x => x.says === c && x.parts === 0 && x.over && x.end === 'ellipsis')), cut2); await shot(r.page, 'commands'); await r.context.close()
       } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
     }
-    // The host shows whichever Voyage has the newest record until it is told which to keep, as journal.cjs does.
-    const other = v('warn', 'Tide warnings', 'ship', { started: true }), two = { ...base, voyages: [listed, other] }
-    const ways = { 'its row in the sidebar': 'nav [data-journey-row]', 'its card on Home': '[data-home-continue]', 'a result on Home': '[data-home-needs] li:has-text("Review step") button', 'a question on Home': '[data-home-needs] li:has-text("What should") button' }
-    for (const [name, way] of Object.entries(ways)) for (const kept of [true, false]) {
-      const w = `news elsewhere, in by ${name}${kept ? '' : ', with a first try that fails'}: `
-      try {
-        const { page, context } = await open(browser, { journal: two, crew, own: [{ kind: 'you', text: 'Hello' }] })
-        await page.evaluate(([warn, kept]) => { const p = window.__press; let wanted, tries = 0
-          window.offlineVoyage.stay = async () => { if (!kept && !tries++) return false; wanted = p.journal.voyage.slug; p.stays = (p.stays ?? 0) + 1; return true }
-          p.news = () => { if (!wanted) p.journal = { ...p.journal, voyage: { slug: warn.slug, title: warn.title, status: 'open', recorded: warn.recorded } }; p.tell('voyage-changed') } }, [other, kept])
-        await page.locator(way).first().click(); await until(page, 'journal-title').catch(() => {}); await page.waitForTimeout(150)
-        const on = () => page.locator('[data-voyage-head] h1').textContent()
-        if (!kept) await page.locator('[data-voyage-views] [data-view=plan]').click()
-        const was = await on(); await page.waitForTimeout(150); await page.evaluate(() => window.__press.news()); await page.waitForTimeout(400)
-        check(w + 'the page stays', was === 'Next high tide' && await on() === was, [was, await on()])
-        for (const t of ['results', 'overview']) await page.locator(`[data-voyage-views] [data-view=${t}]`).click()
-        check(w + 'and Marlotte is told once, not at every tab', await page.evaluate(() => window.__press.stays) === 1, await page.evaluate(() => window.__press.stays)); await context.close()
-      } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
-    }
-    // A goal written where the name goes.
-    for (const [width, theme] of [[1440, 'midnight'], [390, 'fieldnotes']]) for (const by of width > 500 ? ['Return', 'the message box', 'words already there'] : ['Return', 'the message box']) {
-      const w = `${theme} ${width}, a goal in the title, on by ${by}: `
-      try {
-        const s = await start2(browser, { width, theme }), { page } = s, side = async n => { if (width < 950) { await page.locator(`[data-side=${n}]`).click(); await page.waitForTimeout(200) } }
-        const box = page.locator('[data-beside] textarea[data-crew-composer]'), title = page.locator('[data-new-title]')
-        await s.show(); await page.evaluate(() => document.querySelector('[data-new-voyage]').click()); await page.waitForTimeout(400)
-        if (by === 'words already there') await box.fill('And it must be quick.')
-        await side('page'); await title.click(); await title.fill(LONGNAME)
-        check(w + 'the title takes all of it', await title.inputValue() === LONGNAME)
-        if (by === 'Return') await title.press('Enter'); else { await side('talk'); await box.click(); if (width < 950) await page.keyboard.type('!') }
-        await page.waitForTimeout(200); const said = await box.inputValue()
-        check(w + 'every word is in the message', said.includes(LONGNAME) && (by !== 'words already there' || said.includes('And it must be quick.')), said)
-        if (shots && by === 'Return') { await page.mouse.move(0, 0); await page.screenshot({ path: path.join(shots, `new-${width}-${theme}.png`) }) }
-        await side('page'); const called = await title.inputValue(); check(w + 'and the title is a short one', called && called.length <= 80 && LONGNAME.startsWith(called), called)
-        await side('talk'); await box.click(); await box.press('Enter'); await page.waitForTimeout(200); const sent = s.calls.filter(c => c[1]?.action === 'send').at(-1)?.[1]
-        check(w + 'and First mate gets it all, with no name to keep', sent?.text?.includes(LONGNAME) && (sent.beside ?? sent.about)?.name === 'Untitled', sent); await s.close()
-      } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
-    }
+    await news(browser); await named(browser)
   } finally { await browser.close() }
   ended(results.length, results.filter(ok => !ok).length)
 })()

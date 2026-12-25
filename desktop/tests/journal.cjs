@@ -225,7 +225,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
     checks: [{ ...r.assignment.checks[0], candidate: 'revision-b', independent: false, exit: 1 }, ...r.assignment.checks] } }] }
   const judged = stepHTML(revised, 'r1')
   assert.doesNotMatch(judged + resultsHTML(revised), /Verified by/)
-  assert.match(judged, /waiting for you\. Nobody else has checked it yet\..*1 check failed.*Other or unconfirmed revision/s)
+  assert.match(judged, /waiting for you\. No separate check is recorded\..*1 check failed.*Other or unconfirmed revision/s)
   // Results has what was asked for and reported, how the checks went and the way to them, and only then Accept.
   assert.match(resultsHTML(revised), /<dt>Asked for<\/dt>.*data-proof="bad" data-open-step="r1".*1 check failed.*data-accept=/s)
   assert.doesNotMatch(resultsHTML({ ...revised, sitting: undefined }), /<form/)
@@ -235,7 +235,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
     checks: [{ ...r.assignment.checks[0], seq: 8 }] } }] }
   for (const page of [stepHTML(delayed, 'r1')]) {
     assert.doesNotMatch(page, /Verified by|1 check passed/)
-    assert.match(page, /Nobody else has checked it yet\..*Updated report.*Other or unconfirmed revision.*b1407f4c0ffee/s)
+    assert.match(page, /No separate check is recorded\..*Updated report.*Other or unconfirmed revision.*b1407f4c0ffee/s)
   }
   const mixedChecks = stepHTML({ ...v, steps: [{ ...r, assignment: { ...r.assignment,
     checks: [...r.assignment.checks, { ...r.assignment.checks[0], exit: 1 }] } }] }, 'r1')
@@ -252,7 +252,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // Its handback waits on the owner, so its step reads Waiting on you, in attention.
   assert.match(text(actionable), /data-step="d1".*Desktop implementer · Codex<\/p>.*(?:(?!<article).)*Waiting on you/s)
   assert.doesNotMatch(text(actionable), /data-step="d1"(?:(?!<article).)*(?:Checked|Verified) by/s)
-  assert.match(text(d1html), /Nobody else has checked it yet\./)
+  assert.match(text(d1html), /No separate check is recorded\./)
   assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate/)
   assert.match(d1html, /<li data-ran="good"><details data-fold data-evidence="check-[^"]+"><summary><svg.*?<code data-command>node --test[^<]*<\/code><svg[^>]*>.*?<\/svg><\/summary><div data-fold-body><span data-check data-meta>/s)
   assert.match(mixedChecks, /<li data-ran="bad"><details[^>]*><summary>.*?<small>Failed<\/small>/s)
@@ -265,7 +265,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // The qualifier wraps as one unit, never as "(not" over "independent)".
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
-  assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
+  assert.match(html, /<details data-evidence="handoff"><summary>First mate’s note to the crew<\/summary>\s*<p><strong>Next:<\/strong> Review D1 screenshots/)
   // Only these two local discussion controls may accompany navigation and file comparisons. The one that asks First mate says so.
   const localControl = /<button type="button" id="talk-(discuss|more)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: data-ask-mate| aria-haspopup="menu" aria-label="More" title="More") aria-describedby="need-\3">/g
   // The Sitting describes the action by the selected question, not the Overview row.
@@ -307,7 +307,7 @@ test('done is only done when an independent check passed', async () => {
   const strip = (s, change) => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, ...change } } : s
   const reported = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [] })) })
   assert.doesNotMatch(text(reported), /data-step="r1"(?:(?!<article).)*(?:Checked|Verified) by/s)
-  assert.match(text(stepHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [] })) }, 'r1')), /Accepted by First mate[^<]*\. Nobody else has checked it yet\./)
+  assert.match(text(stepHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [] })) }, 'r1')), /Accepted by First mate[^<]*\. No separate check is recorded\./)
   assert.match(reported, /data-step="r1"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Reported done</s)
   const failed = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], exit: 1 }] })) })
   assert.match(text(failed), /Verification failed · Architecture reviewer · reported by First mate/)
@@ -372,7 +372,7 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
     accepted: { ...s.assignment.accepted, acceptedBy: 'ux-principal', by: 'first-mate-claude' } } } : s
   const html = whole({ ...v, steps: v.steps.map(r) })
   assert.match(text(html), /data-step="r1".*data-assignment>First mate · Claude<\/p>/s)
-  assert.match(text(html), /Accepted by UX Principal, reported by First mate \(Claude\)[^<]*\. Nobody else has checked it yet\./)
+  assert.match(text(html), /Accepted by UX Principal, reported by First mate \(Claude\)[^<]*\. No separate check is recorded\./)
   // Who accepted is said in that line; the receipts give the reason, and who reported it.
   assert.match(html, /<h3>Reason<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
   // A holder reads by its alias with the role in the title; an alias that names its provider isn't followed by it.

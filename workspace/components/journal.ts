@@ -677,7 +677,7 @@ function standsLine(a: Assignment, sitting?: Record<string, Sitting>, set = ''):
     : a.unknown ? 'Its evidence may be out of date.'
     : failed ? (failed.other ? 'Another assignment failed verification' : 'Verification failed') + ', ' + e(person(failed.ranBy)) + (failed.by && failed.by !== failed.ranBy ? ', reported by ' + e(person(failed.by)) : '') + '.'
     : check ? check.exit === 0 ? `Verified by ${who} at ${commit(check.candidate)}.` : `Verification failed, ${who}.`
-    : a.handback?.returned ? '' : a.files?.suites ? 'The independent review is still to come.' : 'Nobody else has checked it yet.'
+    : a.handback?.returned ? '' : a.files?.suites ? 'The independent review is still to come.' : 'No separate check is recorded.'
   return [set && set + '.', claim ? '' : waiting && a.acceptedBefore ? redone(a) + '.' : '', claim ? '' : waiting && a.claimed ? claimed(a) + '.' : '', claim && !a.accepted ? '' : move, seen].filter(Boolean).join(' ')
 }
 
@@ -1098,14 +1098,14 @@ function visuals(v:Ready):string {
     '<dialog data-player><form method="dialog"><button type="submit">Close</button></form><h2></h2><div></div></dialog></section>'
 }
 function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handoff']>): string {
-  const more = h.inFlight.length || h.questions.length
-  return `<section data-handoff aria-labelledby="journal-handoff"><h2 id="journal-handoff">Crew update</h2>
-    <p><strong>Next:</strong> ${worded(h.next)}</p>
-    <p class="journey-note">From ${e(person(h.from))} · ${when(h.at)}</p>
-    ${more ? `<details><summary>In flight and open questions</summary>
-      ${h.inFlight.length ? '<h3>In flight</h3><ul>' + h.inFlight.map(x => '<li>' + worded(x) + '</li>').join('') + '</ul>' : ''}
-      ${h.questions.length ? '<h3>Questions</h3><ul>' + h.questions.map(x => '<li>' + worded(x) + '</li>').join('') + '</ul>' : ''}
-    </details>` : ''}
+  const list = (title: string, all: string[]) => all.length ? `<h3>${title}</h3><ul>${all.map(x => '<li>' + worded(x) + '</li>').join('')}</ul>` : ''
+  const name = e(person(h.from)) + '’s note to the crew'
+  return `<section data-handoff aria-label="${name}">
+    <details data-evidence="handoff"><summary>${name}</summary>
+      <p><strong>Next:</strong> ${worded(h.next)}</p>
+      ${list('In flight', h.inFlight)}${list('Questions', h.questions)}
+      <p class="journey-note">${when(h.at)}</p>
+    </details>
   </section>`
 }
 
@@ -1438,7 +1438,7 @@ function resultCard(v: Ready, x: Handback): string {
     <p data-source>${meta([resultBy(a), when(h.at)])}</p>
     ${claimLine(a, v.sitting) || redone(a) ? `<p data-stands data-waits>${diamond}<span>${claimLine(a, v.sitting) || redone(a) + '.'}</span></p>` : ''}
     <dl><dt>Asked for</dt><dd>${x.step.outcome ? worded(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>What came of it</dt><dd>${says}</dd></dl>
-    <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || own || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification(a, own ? 'Nobody else has checked' : undefined)])}</span>${icon('chev')}</button>
+    <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || own || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification(a, own ? 'No separate check is recorded' : undefined)])}</span>${icon('chev')}</button>
     ${accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}
   </article>`
 }
