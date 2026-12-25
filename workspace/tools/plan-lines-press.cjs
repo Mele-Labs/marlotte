@@ -117,14 +117,14 @@ async function accepted(browser, width, theme) {
     if (width < 1024) await page.locator('[data-rail-toggle]').click()
     await page.locator('nav [data-journey-row]').click(); await until(page, 'journal-title'); await page.locator('[data-voyage-views] [data-view=results]').click()
     const card = page.locator('[data-result]'); await card.waitFor({ timeout: 5000 }); const said = await flat(card)
-    const AGAIN = 'Once you approve the plan, this will be done again.', offers = () => page.locator('.journey').getByRole('button', { name: /^(Accept|Send back)$/ }).count()
+    const AGAIN = 'Once you approve the plan, this will be done again.', offers = () => page.locator('.journey[data-journal]').getByRole('button', { name: /^(Accept|Send back)$/ }).count()
     check(w + `${name}: the card names the changed line, says the step is done again, and offers no Accept`, said.split(ROW).length === 2 && said.endsWith(AGAIN) && !await offers(), said); if (name === 'line') await shot('results-changed')
     await card.locator('[data-proof]').click(); const box = page.locator('[data-reworded]'); await box.waitFor({ timeout: 5000 }); const both = await flat(box)
     check(w + `${name}: its page has ${name === 'line' ? 'the changed line alone' : 'both titles, and the line below'}`, both === (name === 'line' ? ROW : `When you accepted it ${two.title} Now ${step.title} ${ROW}`), both)
-    const all = await flat(page.locator('.journey')); check(w + `${name}: its page says so once, and offers no Accept either`, all.split(AGAIN).length === 2 && !await offers(), all)
+    const all = await flat(page.locator('.journey[data-journal]')); check(w + `${name}: its page says so once, and offers no Accept either`, all.split(AGAIN).length === 2 && !await offers(), all)
     check(w + `${name}: and it fits`, await fits(page, '[data-reworded]') && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(name === 'line' ? 'step-changed' : 'step-retitled')
-    await page.locator('[data-step-back]').click(); await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForTimeout(300); const over = await flat(page.locator('.journey'))
-    check(w + `${name}: the plan is the one thing that waits for them`, await page.locator('[data-need]').count() + await page.locator('[data-approve-yes]').count() <= 1 && !/Review step/.test(over) && /approve/i.test(over), over); if (name === 'line') await shot('overview-changed'); await context.close()
+    await page.locator('[data-step-back]').click(); await page.locator('[data-voyage-views] [data-view=overview]').click(); await page.waitForTimeout(300); const over = await flat(page.locator('.journey[data-journal]'))
+    check(w + `${name}: the plan is the one thing that waits for them`, await page.locator('[data-need]').count() === 1 && /Needs you 1 (⌘⇧D )?A change to the plan Open/.test(over) && !/Review step/.test(over), over); if (name === 'line') await shot('overview-changed'); await context.close()
   }
 }
 
