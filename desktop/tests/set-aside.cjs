@@ -52,6 +52,26 @@ test('what was set aside and never came back is said, and what is in the result,
   put(other.copy, { 'b.js': 'b\n' }); other.g('add', '-A'); other.g('commit', '-qm', 'B'); other.g('merge', '-q', '--no-edit', 'main')
   assert.deepEqual([await found(other.project, other.copy), (await found(other.project, two)).aside], [NOTHING, ['one.js']])
 })
+// Put back in full, and then named anew and written on before the result is made: Git no longer sees that it is the same file.
+const LONG = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of it\n`).join('')
+test('what was put back and then renamed is never said to be missing, and what can’t be told is only said by its name', async () => {
+  const went = async (how, was, set, theirs, then) => {
+    const r = begun('renamed ' + how, { 'b.js': 'b\n', ...was }); r.his(theirs); put(r.copy, set); r.g('add', '-A')
+    if (how.includes('autostash')) r.g('merge', '-q', '--no-edit', '--autostash', 'main'); else { r.g('stash', '-q'); r.g('merge', '-q', '--no-edit', 'main'); r.g('stash', 'pop', '-q') }
+    put(r.copy, then); const { aside } = await without(r.project, await keep(r.copy, r.project)); return aside?.map(x => [x.path, x.gone])
+  }
+  const HELP = 'const at = when => when\nmodule.exports = { at }\n', other = { 'b.js': 'b2\n' }
+  assert.equal(await went('new', {}, { 'helper.js': HELP }, other, { 'helper.js': null, 'reminder.js': HELP + 'at()\n' }), undefined)
+  const edited = LONG.replace('line 3 of it', 'line 3 as the crew has it'), both = edited.replace('line 11 of it', 'line 11 as the owner has it')
+  assert.equal(await went('edited autostash', { 'helper.js': LONG }, { 'helper.js': edited }, other, { 'helper.js': null, 'reminder.js': edited + 'more\n' }), undefined)
+  assert.equal(await went('edited by both', { 'helper.js': LONG }, { 'helper.js': edited }, { 'helper.js': LONG.replace('line 11 of it', 'line 11 as the owner has it') }, { 'helper.js': null, 'reminder.js': both + 'more\n' }), undefined)
+  // In two files, no one of them has it. Some of it is in none. A line that was only taken out is nowhere to be found.
+  assert.deepEqual(await went('in two', {}, { 'helper.js': HELP }, other, { 'helper.js': null, 'one.js': HELP.split('\n')[0] + '\n', 'two.js': HELP.split('\n')[1] + '\n' }), [['helper.js', false]])
+  assert.deepEqual(await went('in part', {}, { 'helper.js': HELP }, other, { 'helper.js': null, 'one.js': HELP.split('\n')[0] + '\n' }), [['helper.js', true]])
+  assert.deepEqual(await went('taken out', { 'helper.js': LONG }, { 'helper.js': LONG.replace('line 3 of it\n', '') }, other, { 'helper.js': null, 'reminder.js': LONG + 'more\n' }), [['helper.js', false]])
+  // A line that any file may have doesn't make another file the same one.
+  assert.deepEqual(await went('a common line', { 'helper.js': LONG }, { 'helper.js': LONG + '}\n' }, other, { 'helper.js': null, 'far.js': 'if (x) {\n}\n' }), [['helper.js', false]])
+})
 test('a rebase that sets work aside by itself counts too, and what one result said isn’t said of the next', async () => {
   const r = begun('rebased', WAS); r.his(MOVES); put(r.copy, { 'extra.js': 'extra\n' }); r.g('add', '-A'); r.g('commit', '-qm', 'Extra'); put(r.copy, EDITS); r.g('add', '-A')
   r.g('rebase', '-q', '--autostash', 'main'); assert.equal(fs.existsSync(join(r.copy, 'one.js')), false)
@@ -70,15 +90,18 @@ test('a copy whose record of merges doesn’t reach back says that they couldn�
   const bare = dropped('no record'); fs.rmSync(git(bare.copy, 'rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD')); assert.equal((await without(bare.project, await keep(bare.copy, bare.project))).unsure, true)
 })
 test('First mate hears where to read what was set aside, the owner reads it as a fact, and accepting puts the result in all the same', async () => {
-  for (const cut of [false, true]) {
-    const { project, copy, g, his } = begun('told ' + cut, WAS), w = world({ steps: [ONE], project }), mate = w.crew['first-mate']; mate.busy = undefined
+  // It was thrown away, or its lines stand in another file between the marks of a clash, or Git's record of the copy was cut.
+  const ways = { gone: EDITS, away: EDITS, cut: {} }
+  const heard = { gone: /set aside before a merge and aren’t in the result:\n- one\.js, to read with git show [0-9a-f]{12}:<file>/, away: /aren’t in the result under those names\. Their lines may be in another file:\n- one\.js, to read with git show [0-9a-f]{12}:<file>/, cut: /couldn’t be checked/ }
+  for (const [way, edits] of Object.entries(ways)) {
+    const cut = way === 'cut', { project, copy, g, his } = begun('told ' + way, WAS), w = world({ steps: [ONE], project }), mate = w.crew['first-mate']; mate.busy = undefined
     w.approve(); await w.go(); await until(() => w.told('engineer').length); his(MOVES)
-    put(copy, cut ? { 'extra.js': 'extra\n' } : { ...EDITS, 'extra.js': 'extra\n' }); g('add', '-A'); g('stash', '-q'); g('merge', '-q', '--no-edit', 'main'); g('stash', 'pop', '-q')
+    put(copy, { ...edits, 'extra.js': 'extra\n' }); g('add', '-A'); g('stash', '-q'); g('merge', '-q', '--no-edit', 'main'); if (way === 'gone') { g('stash', 'drop', '-q'); put(copy, { 'extra.js': 'extra\n' }) } else tries(copy, 'stash', 'pop', '-q')
     if (cut) { const log = git(copy, 'rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD'); fs.writeFileSync(log, fs.readFileSync(log, 'utf8').split('\n').slice(1).join('\n')) }
     w.does('s1', [refTo(await keep(copy, project))])
-    await w.until(() => mate.thread.some(t => (cut ? /couldn’t be checked/ : /set aside before a merge and aren’t in the result:\n- one\.js, to read with git show [0-9a-f]{12}:<file>/).test(t.text)))
+    await w.until(() => mate.thread.some(t => heard[way].test(t.text)))
     assert.doesNotMatch(mate.thread.at(-1).text, /was to be built on these|own change is missing|lost/)
-    assert.deepEqual(w.hand('s1').lacks, cut ? { unsure: true, told: true } : { aside: true, told: true })
+    assert.deepEqual(w.hand('s1').lacks, { gone: { aside: true, told: true }, away: { away: ['one.js'], told: true }, cut: { unsure: true, told: true } }[way])
     w.accept('s1'); await w.until(() => w.hand('s1').hand?.placed); assert.equal(fs.existsSync(join(project, 'extra.js')), true)
   }
 })

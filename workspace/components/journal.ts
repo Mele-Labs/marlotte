@@ -26,8 +26,8 @@ type Earlier = { title: string; step?: string; retired: boolean; assignment: Ass
 // projects it only from a complete, trustworthy read.
 // `accepted` is the host's word, the only one, that the owner accepted what this step ends in (desktop/acceptance.cjs).
 // `hold` is why it is on hold, as whoever held it said.
-// `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none, `lost` that some of its own is gone, `aside` that lines set aside before a merge aren't in it, and `unsure` that its merges couldn't be checked.
-type Step = Source & { lacks?: { of?: string[]; lost?: true; aside?: true; unsure?: true; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true }
+// `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none, `lost` that some of its own is gone, `aside` that lines set aside before a merge aren't in it, `away` the files set aside that aren't in it by name, and `unsure` that its merges couldn't be checked.
+type Step = Source & { lacks?: { of?: string[]; lost?: true; aside?: true; away?: string[]; unsure?: true; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[]; plan?: AskedPlan }
 // The plan a decision names, when it names one: whether it is still in force, or isn't in the journal at all.
