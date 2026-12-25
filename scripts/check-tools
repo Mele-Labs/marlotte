@@ -35,5 +35,6 @@ node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON
 export root base out
 "$lane" walk sh -euc '
 env -i PATH="$PATH" node "$root/desktop/tests/approval-engine.cjs" "$out/marlotte" "$out/marlotte-fleetd" "$base"
+env -i PATH="$PATH" node "$root/desktop/tests/plan-lines-engine.cjs" "$out/marlotte" "$out/marlotte-fleetd" "$base"
 env -i PATH="$PATH" node "$root/desktop/tests/marlotte-tools.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/marlotte-fleetd" "$base" "$@"
 ' walk $shots

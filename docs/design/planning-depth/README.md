@@ -1,6 +1,6 @@
 # Planning for more than the happy path
 
-Status: proposed by First mate, 25 December. Tried on paper and corrected the same day, then corrected again after an independent UX review. Not built. The owner's words are in [product decisions](../../DECISIONS.md#owner-rulings-23-dec-2026).
+Status: proposed by First mate, 25 December. Tried on paper and corrected the same day, then corrected again after an independent UX review. The lists, the checks and the instructions are built (`desktop/plan-lines.cjs`). Whether plans get better with them has not been measured. The owner's words are in [product decisions](../../DECISIONS.md#owner-rulings-23-dec-2026).
 
 The owner asked what Marlotte can learn from [deep plan](https://github.com/rickykoter/seamux/blob/main/deep-plan/SKILL.md), a planning skill for coding agents. Read for this: its `SKILL.md`, and its references on the plan's shape, on decisions, contracts and risks, on loops, and on asking with pictures. Its reference on checks was read later, for the corrections below. Its scenarios and policy references were not read. Nothing was run and no code or text is taken from it.
 
@@ -111,7 +111,7 @@ The last line holds only if step 1 puts the lab in the owner's own Marlotte. An 
 
 ### On the Plan tab
 
-The lists come after the steps and before Approve. Pictures: the design lab at [1200](renders/plan-1200-midnight.png) and [390](renders/plan-390-fieldnotes.png), [Delete a Page](renders/plan-delete-1200-fieldnotes.png), and [a plan of one step](renders/plan-one-1200-midnight.png), which has no lists and gains nothing. Each is in [the folder](renders) in both themes and at both widths.
+The lists come after the steps and before Approve. Pictures: the design lab at [1200](renders/plan-1200-midnight.png) and [390](renders/plan-390-fieldnotes.png), [Delete a Page](renders/plan-delete-1200-fieldnotes.png) as the app draws it, and [a plan of one step](renders/plan-one-1200-midnight.png), which has no lists and gains nothing. Each is in [the folder](renders) in both themes and at both widths.
 
 ### On First mate's plan card
 
@@ -122,7 +122,7 @@ The lists come after the steps and before Approve. Pictures: the design lab at [
 | The plan changed | "What changed" above Approve, as on the Plan tab, with the changed steps and lines only |
 | Approved | One line, as today. The lists are inside its fold, with the steps |
 
-The lists use the card's own text sizes, with no box or rule of their own. Pictures: [390 wide](renders/card-390-midnight.png), and [beside another Voyage](renders/card-beside-340-midnight.png) at 340, the narrowest the conversation goes. The first and the last two rows are not drawn.
+The lists use the card's own text sizes, with no box or rule of their own. Pictures: [390 wide](renders/card-390-midnight.png), and [beside another Voyage](renders/card-beside-340-midnight.png) at 340, the narrowest the conversation goes. `workspace/tools/plan-lines-press.cjs` draws all four rows.
 
 ## How deep to go
 
@@ -138,12 +138,12 @@ First mate says so when it treats a goal as large. The owner can ask it to go de
 
 - `voyage_plan` takes the situations with where each one ended, and refuses a plan with one that ended nowhere or that names a step it doesn't have.
 - `voyage_handoff` refuses an unanswered question while the plan waits for approval, unless the quiz holds it or the plan shows it in the same words.
-- `voyage_plan` refuses a fourth line in a list, and a plan too big to leave room for a hold.
+- `voyage_plan` refuses a fourth line in a list, and a plan too big to leave room for a hold. One that was already that long can stay so, but not grow.
 - A program can't tell whether the situations are the right ones, or whether a line repeats a step. That is what the second look is for on large plans.
 
 ## Where it is kept
 
-The lines fit in the plan entry's references, as the reason for a hold does, with no change to the stored format. Read in the code at `53e345c28`. The two marked *run* were also tried by calling the app's own functions. No Engine was started.
+The lines fit in the plan entry's references, as the reason for a hold does, with no change to the stored format. Read in the code at `53e345c28`, and since then run against a throwaway Engine with First mate's own tools, and with an app from before the lists (`desktop/tests/plan-lines-engine.cjs`).
 
 | Question | Answer | Where |
 |---|---|---|
@@ -156,7 +156,7 @@ The lines fit in the plan entry's references, as the reason for a hold does, wit
 
 The design lab plan is about 1,300 bytes without the lists and 1,600 with them, encoded as a hold's reason is. Delete a Page, with four lines, is 1,000 and 1,700. A hold's reason may take 800 more and goes in the same entry, so two of the longest fit beside the lists and three don't. A plan so full that a step can't be put on hold is worse than a plan without lists. So `voyage_plan` keeps at least 1 KB free. Four of the longest holds overflow the design lab plan even without the lists.
 
-Four changes have to come with it:
+Four changes came with it. The file references are to the code before them:
 
 1. **Approval must cover the lines, in the same change that adds the lists.** If a line changes after an approval, the owner is asked again. Today a plan counts as the same if its steps are the same (`desktop/plan-approval.cjs:15`, `:21`), so a limit could be changed after the owner's yes without asking again (*run*). "What changed" shows the changed lines and no others (`workspace/components/plan-approval.ts:40`, `:50`).
 2. **Both places that show a whole plan draw them.** The conversation draws its own list of steps, with Approve under it (`workspace/components/own-cards.ts:63`).

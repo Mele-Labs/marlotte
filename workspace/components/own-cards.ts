@@ -4,6 +4,7 @@ import { escape as e, icon, unmarked, worded } from '../design/ui'
 import { cutOff, type OwnCard, type OwnItem, type OwnTool } from './own-session'
 import { person } from './person'
 import { approvalHTML, needsHTML, onNow, planAsks, planSettled, type ApprovalPlace } from './plan-approval'
+import { cardLinesHTML } from './plan-lines'
 import { keptHTML, quizHTML, type KeptWords, type QuizPlace } from './quiz'
 
 export type CardPart = 'voyage' | 'quiz' | 'plan' | 'page'
@@ -60,7 +61,7 @@ const named = (c: OwnCard, i: OwnTool) => c.title ?? (str(i.input.title) || unde
 // under the steps it approves.
 function plan(c: OwnCard, at: string, place?: ApprovalPlace, kept: KeptWords[] = [], on?: 'beside' | 'said'): string {
   const { steps, page, approval } = c.plan!, n = steps.length
-  const list = `<ol>${steps.map(s => `<li><span>${worded(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${worded(s.outcome)}</small>` : ''}</li>`).join('')}</ol>`
+  const list = `<ol>${steps.map(s => `<li><span>${worded(s.title)}</span><small>${[s.role ? e(person(s.role)) : 'First mate decides who does it', stands[s.status ?? ''] ?? '', needsHTML(s, steps)].filter(Boolean).join(' · ')}</small>${s.outcome ? `<small>${worded(s.outcome)}</small>` : ''}</li>`).join('')}</ol>${cardLinesHTML(steps)}`
   const link = page ? `<button type="button" data-own-link data-in-app="marlotte:page/${e(page)}">Read the plan’s Page</button>` : ''
   const head = `Plan for ${e(unmarked(c.title!))}`, count = `${n} step${n === 1 ? '' : 's'}`
   const whole = on === 'said' && !place?.seen && !approval?.kept && !approval?.missed && !approval?.refused && !place?.said

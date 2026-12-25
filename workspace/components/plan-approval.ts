@@ -2,8 +2,9 @@
 // Drawn from what the host holds (desktop/quiz.cjs and plan-approval.cjs); every word is escaped.
 import { escape as e, icon, worded } from '../design/ui'
 import { person } from './person'
+import { lineChanges, type PlanLine } from './plan-lines'
 
-export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[]; status?: string; hand?: { role: string; state: string } }
+export type PlanStep = { id: string; title: string; outcome?: string; role?: string; requires?: string[]; needs?: string[]; status?: string; hand?: { role: string; state: string }; lines?: PlanLine[] }
 type Told = 'unknown' | 'no' | 'sending' | 'waiting' | 'asking' | 'held' | 'sent' | 'changed' | 'late' | 'not-sent' | 'unsure' | 'unproved'
 // `said` is how many answers they gave to this Voyage's plans, and `words` what the last one said. `asked` while the journal has the question open. `open` names the plan they can answer, always the one in force.
 // `anyway` names it too, after they asked for changes, as they can still approve it as it is.
@@ -37,7 +38,8 @@ export function onNow(steps: Array<Pick<PlanStep, 'title' | 'hand'>>): string {
 export const planWaits = (a?: Approval) => planAsks(a) || !!a?.unsent
 
 const work = (s: PlanStep) => JSON.stringify([s.title, s.outcome ?? '', s.role ?? '', [...s.needs ?? []].sort()])
-export const samePlan = (a: PlanStep[], b: PlanStep[]) => a.length === b.length && a.every((s, i) => s.id === b[i].id && work(s) === work(b[i]))
+const lined = (s: PlanStep) => JSON.stringify((s.lines ?? []).map(l => [l.list, l.what, l.then]))
+export const samePlan = (a: PlanStep[], b: PlanStep[]) => a.length === b.length && a.every((s, i) => s.id === b[i].id && work(s) === work(b[i]) && lined(s) === lined(b[i]))
 // What a step waits for that isn't done, by number.
 export function needsHTML(s: PlanStep & { status?: string }, all: readonly (PlanStep & { status?: string })[]): string {
   if (!['waiting', undefined].includes(s.status)) return ''
@@ -59,8 +61,9 @@ function changes(from: PlanStep[], to: PlanStep[]): string[] {
       : [row('Changed', s, (old.title !== s.title ? `<small>Was: ${worded(old.title)}</small>` : '') +
         ((old.role ?? '') !== (s.role ?? '') ? `<small>${does(s.role)}</small>` : '') +
         ((old.outcome ?? '') !== (s.outcome ?? '') ? `<small>Done when: ${worded(s.outcome ?? 'not said')}</small><small>Was: ${worded(old.outcome ?? 'not said')}</small>` : '') + waits('Now waits for', s, old, to) + waits('No longer waits for', old, s, [...to, ...from]))]
-  }).concat(from.filter(s => !to.some(t => t.id === s.id)).map(s => row('Dropped', s)))
-  return out.length ? out : ['<li>The order of the steps</li>']
+  }).concat(from.filter(s => !to.some(t => t.id === s.id)).map(s => row('Dropped', s)), lineChanges(from, to))
+  // Nothing they can read changed. It is said to be the order only where that is so.
+  return out.length ? out : [from.some((s, i) => s.id !== to[i].id) ? '<li>The order of the steps</li>' : from.some((s, i) => lined(s) !== lined(to[i])) ? '<li>Which step a line belongs to</li>' : '<li>The order of what a step waits for</li>']
 }
 
 // What an approval is of, said with every press of it: how many steps and where they start, or what changed.
@@ -116,7 +119,7 @@ export function approvalHTML(a: Approval | undefined, steps: PlanStep[], slug: s
   const from = a.from ?? place.from, changed = !!a.revised && !!from
   // Everything there is to know before the press, then the press. Both stay at the foot of the page (theme.css).
   const more = `${from ? changedHTML(from, steps, a.revised) : ''}${missed ? note(missed) : ''}
-      ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(worded).join(', ')}.</p>` : a.revised && !a.redone ? `<p class="journey-note">None of this has started.${from && steps.some(s => ['running', 'queued'].includes(s.status ?? '') && from.some(f => f.id === s.id && work(f) === work(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
+      ${a.begun ? `<p class="journey-note">Already started without your approval: ${a.begun.map(worded).join(', ')}.</p>` : a.revised && !a.redone ? `<p class="journey-note">None of this has started.${from && steps.some(s => ['running', 'queued'].includes(s.status ?? '') && from.some(f => f.id === s.id && work(f) === work(s) && lined(f) === lined(s))) ? ' The other steps carry on.' : ''}</p>` : ''}
       ${a.undecided ? `<p data-approve-undecided>Still open: ${a.undecided.map(q => `“${worded(q)}”`).join(', ')} The plan was made without your answer${a.undecided.length > 1 ? 's' : ''}.</p>` : ''}
       ${a.skipped ? `<p data-approve-undecided>${a.skipped.map(q => `You skipped “${worded(q.question)}”${q.recommended ? ` First mate recommended “${worded(q.recommended)}”.` : ''}`).join(' ')}</p>` : ''}
       ${a.unsent ? `<p class="journey-note">First mate doesn’t have your last answer yet. <button type="button" data-quiz-press="tell" data-quiz-on="${e(slug)}" data-quiz-tell>Send</button></p>` : ''}${written}`.trim()

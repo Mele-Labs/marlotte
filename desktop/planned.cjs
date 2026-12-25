@@ -2,7 +2,7 @@
 // Where each step of a Voyage's plan stands in its journal, for handing steps over (handover.cjs) and for putting what
 // was accepted into the project (landing.cjs).
 const { approvalOf, approves, named, paused, same } = require('./plan-approval.cjs')
-const acceptance = require('./acceptance.cjs')
+const acceptance = require('./acceptance.cjs'), { stepsOf } = require('./plan-lines.cjs')
 
 const MATE = 'first-mate'
 const LIVE = ['waiting', 'queued', 'running']
@@ -21,7 +21,7 @@ function planned(all, pressed, saw) {
   const plans = all.filter(x => x.kind === 'plan' && Array.isArray(x.body.steps)).sort((a, b) => a.seq - b.seq)
   const work = acceptance.open(all, { pressed, saw }), ok = approves(all, pressed), { plan } = work
   const approved = approvalOf(all, pressed)?.approved, agreed = approved?.plan.body.steps ?? []
-  const stepIn = (p, id) => p.body.steps.find(s => s.id === id)
+  const stepIn = (p, id) => stepsOf(p).find(s => s.id === id)
   const one = (a, b) => !!a && !!b && same(a, b) && named(a.role) === named(b.role)
   // When each of them last recorded anything here.
   const acts = {}
@@ -29,7 +29,7 @@ function planned(all, pressed, saw) {
   // Whether a question the owner has yet to answer is open here.
   const over = new Set(all.map(x => x.supersedes)), asks = all.some(x => x.kind === 'decision' && x.body.status === 'requested' && !over.has(x.id))
   function steps() {
-    return (plan?.body.steps ?? []).map((s, i) => {
+    return (plan ? stepsOf(plan) : []).map((s, i) => {
       const role = named(s.role)
       let from, set, was
       for (const p of plans) {

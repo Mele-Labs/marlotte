@@ -54,7 +54,7 @@ The owner pasted a password into a Page and wants it gone.
 **Under the proposal:** a third question, "What has to be gone: the Page and its versions, or every copy Marlotte keeps, backups too?" Then:
 
 1. *Find every copy.* You get a short list of each place a Page's words are kept, and which of them can be cleared.
-2. *Delete a Page for good.* Marlotte asks you before it changes how it stores Pages, and makes a copy of your data first. Then, on an archived Page, you press Delete for good, see which copies will stay, and confirm. Every other copy is then gone.
+2. *Delete a Page for good.* Marlotte asks you before it changes how it stores Pages, and makes a copy of your data first. Then, on an archived Page, you press Delete for good, see which copies will stay, that one included, and confirm. Every other copy is then gone.
 3. *Nothing brings it back by accident.* Links say the Page was deleted, and an unsent draft of it can't quietly become a new Page.
 
 > **If something goes wrong**

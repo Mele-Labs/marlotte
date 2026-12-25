@@ -3206,15 +3206,6 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-holds] button { width:100%; text-align:left; display:grid; grid-template-columns:1fr auto; align-items:center; gap:var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); border-radius:0; padding:var(--talk-space-12) 0; }
 .development [data-holds] button small { display:block; color:var(--ink-2); margin-top:var(--talk-space-4); font-size:1em; }
 .development [data-holds] button svg { color:var(--primary); }
-
-/* Mission-first Home: the selected Mission, its outcome and its open Voyages as plain full-width rows.
-   Short lines first; nothing here is a toggle, grid of counts or raw ID. */
-
-@media (max-width: 47.99em) {
-}
-
-
-
 .development [data-plan-tools] {
   display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 10em);
   gap:var(--talk-space-8); align-items:center; margin-block:var(--talk-space-12);
@@ -3230,6 +3221,12 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-plan-tools] [data-plan-result] { color:var(--ink-2); }
 .development [data-journal] [data-plan-unseen]:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; column-gap:var(--talk-space-12); }
 .development [data-journal] [data-plan-unseen] button { min-height:var(--desk-target); padding:0; color:var(--primary); }
+.development [data-journal] [data-plan-lines] { padding-block: var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-journal] [data-plan-lines] h3 { margin: 0 0 var(--talk-space-8); font: 600 var(--talk-space-14)/1.43 var(--font); color: var(--ink); }
+.development [data-journal] [data-plan-lines] ul { display: grid; gap: var(--talk-space-12); margin: 0; padding: 0; padding-inline-start: calc(var(--talk-space-24) + var(--talk-space-12)); list-style: none; }
+.development [data-journal] [data-plan-lines] li { display: block; margin: 0; padding: 0; border: 0; }
+.development [data-journal] [data-plan-lines] li p { margin: 0; overflow-wrap: anywhere; color: var(--ink); }
+.development [data-journal] [data-plan-lines] li p + p { margin-top: var(--talk-space-2); font-size: var(--talk-label); line-height: 1.4; color: var(--ink-2); }
 .development [data-plan] [hidden] { display:none !important; }
 
 /* The Ship rail keeps history and diagnostics outside today's work. */
@@ -4484,6 +4481,9 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-own-plan] ol > li::before { content: counter(step); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .development [data-own-plan] ol > li > * { grid-column: 2; }
 .development [data-own-plan] ol > li > span { font-weight: 500; }
+.development [data-own-plan] [data-own-lines] { display: grid; gap: var(--talk-space-6); padding-top: var(--talk-space-4); }
+.development [data-own-plan] [data-own-lines] ul { display: grid; gap: var(--talk-space-10); padding-inline-start: 1.6em; }
+.development [data-own-plan] [data-own-lines] li { display: grid; overflow-wrap: anywhere; }
 .development [data-own-plan] [data-own-link] { justify-self: start; }
 .development [data-own-brief] > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--talk-space-2) var(--talk-space-12); }
 .development [data-own-brief] small { color: var(--ink-2); }

@@ -15,7 +15,7 @@ const { join, isAbsolute, sep } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
-const { planPage } = require('./ship-search.cjs')
+const { planPage } = require('./ship-search.cjs'), lines = require('./plan-lines.cjs')
 const { inForce } = require('./quiz.cjs'), { between } = require('./moved.cjs')
 const { asks, begun, still } = require('./plan-approval.cjs')
 const decision = require('./decision-text.cjs')
@@ -297,7 +297,7 @@ function fold(voyage, brief, journal, check) {
   const steps = shared(planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
-    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, ...(s.needs?.length ? { needs: [...s.needs] } : {}), status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...source(planEntry),
+    return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, ...(s.needs?.length ? { needs: [...s.needs] } : {}), status: s.status, ...(work.again(s) ? { again: true } : {}), ...(s.status === 'held' && hold.why(planEntry, s.id) ? { hold: hold.why(planEntry, s.id) } : {}), ...(planEntry && (its => its && { lines: its })(lines.on(planEntry, s).lines)), ...source(planEntry),
       // Nothing is called accepted from a journal read in part.
       ...(planEntry && !journal.partial && work.step(s) ? { accepted: true } : {}),
       assignment: assignment(deciding(s.id), s) }

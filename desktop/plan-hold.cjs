@@ -59,4 +59,4 @@ function reports({ me, all }, id, by) {
 // Only First mate writes a plan. Any other crew member marks its own steps in it.
 const writes = (me, Said) => { if (me !== MATE) throw new Said('Only First mate writes the plan. Tell First mate what should change. Nothing was recorded.') }
 
-module.exports = { carry, has, refuses, reports, why, writes }
+module.exports = { carry, has, reads: read, refuses, reports, why, writes }

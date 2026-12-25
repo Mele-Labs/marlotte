@@ -10,6 +10,7 @@ import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, qu
 import { hashText, isBack, type ChangedLines, type Source, type Ref, type Holder, type Check, type SuiteResult, type ChangeFile, type ReplayInputs, type Replay, type Reported, type Assignment, type Accepted } from './journal-record'
 import { person, providers } from './person'
 import { approvalHTML, askedWords, needsHTML, planAsks, planGist, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
+import { planLinesHTML, type PlanLine } from './plan-lines'
 import { attention, type Need as ListedNeed } from '../application/attention'
 import { homeNeeds, inListOrder, needNote, stale } from './needs'
 import { diamond } from './diamond'
@@ -27,7 +28,7 @@ type Earlier = { title: string; step?: string; retired: boolean; assignment: Ass
 // `accepted` is the host's word, the only one, that the owner accepted what this step ends in (desktop/acceptance.cjs).
 // `hold` is why it is on hold, as whoever held it said.
 // `lacks` is what a result was made without: the accepted steps by title, or what was committed in the project when there are none.
-type Step = Source & { lacks?: { of: string[]; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true }
+type Step = Source & { lacks?: { of: string[]; told: boolean }; hand?: StepHand; accepted?: true; checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment; needs?: string[]; requires?: string[]; hold?: string; again?: true; lines?: PlanLine[] }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[]; plan?: AskedPlan }
 // The plan a decision names, when it names one: whether it is still in force, or isn't in the journal at all.
@@ -1941,7 +1942,7 @@ function planColumn(v: Ready, approving?: ApprovalPlace): string {
           ${complete && v.quiz?.told === 'sent' && v.quiz.behind ? '<p class="journey-note" data-plan-behind>First mate has the answer you changed, and hasn’t changed the plan since.</p>' : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + worded(v.holdNote!) + '</p>' : '') +
-            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!v.sitting && freshRead(v) && (!s.assignment || standing(s.assignment, v.sitting).open), now(s), freshRead(v), asked(s), !!v.quiz?.approval?.open && !v.quiz.approval.revised, (after => after && `<p data-step-needs>${after}</p>`)(needsHTML(s, v.steps)), move(s))).join('') : noPlan(v)}
+            row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '', !!v.sitting && freshRead(v) && (!s.assignment || standing(s.assignment, v.sitting).open), now(s), freshRead(v), asked(s), !!v.quiz?.approval?.open && !v.quiz.approval.revised, (after => after && `<p data-step-needs>${after}</p>`)(needsHTML(s, v.steps)), move(s))).join('') + planLinesHTML(v.steps) : noPlan(v)}
           ${v.dropped?.length ? `<section data-dropped aria-labelledby="journal-dropped"><h3 id="journal-dropped">No longer in the plan</h3>${v.dropped.map(d => `<div><p>${worded(d.title)}</p>${handHTML(d)}${moveHTML(d, true)}</div>`).join('')}</section>` : ''}
           ${v.voyage.status === 'open' && steps ? `<div data-plan-dock>${steps > 6 ? '<p data-plan-unseen role="status" hidden><span></span> <button type="button">Show every step</button></p>' : ''}${complete ? approvalHTML(v.quiz?.approval, v.steps, v.voyage.slug, approving) : ''}<div data-work-at="changes"></div></div>` : ''}
         </section>

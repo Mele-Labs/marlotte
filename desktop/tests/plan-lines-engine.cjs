@@ -1,0 +1,134 @@
+'use strict'
+// Run by scripts/check-tools: CLI FLEETD BASE [OLDER].
+// The lines under a plan's steps, written by First mate's own tools into a real Engine: that it takes them, that a
+// change to one is put to the owner again, and that a plan with lines still takes a hold. OLDER is the desktop folder of
+// an app from before the lines, whose tools then change the same plan.
+const test = require('node:test'), assert = require('node:assert/strict')
+const fs = require('node:fs'), { join } = require('node:path')
+const { spawn, execFileSync } = require('node:child_process'), { createHash, randomUUID } = require('node:crypto')
+if (!process.argv[2]) return test('plan lines against the Engine', { skip: 'not run: needs the Engine that scripts/check-tools builds' })
+const [cli, fleetd, base, older] = process.argv.slice(2)
+const home = join(base, 'lines'), host = join(base, 'lines-host'), env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
+const wait = ms => new Promise(go => setTimeout(go, ms))
+const lines = require('../plan-lines.cjs')
+const LATE = { step: 's2', what: 'It fails halfway', then: 'Those already sent stay sent.' }, NO = { step: 's1', what: 'Send “it” by post / fax', then: 'Email only for now: 100 % é 日本.' }
+const STEPS = [{ id: 's1', title: 'Write it', outcome: 'You can read it.', role: 'first-mate' }, { id: 's2', title: 'Send it', outcome: 'It arrives.', role: 'first-mate', needs: ['s1'] }]
+const run = (...args) => JSON.parse(execFileSync(cli, ['--json', ...args], { env, encoding: 'utf8', maxBuffer: 16e6 })).result
+const journal = voyage => run('call', 'voyage.entries', '--op-version', '2', '--input', JSON.stringify({ voyage, limit: 500 })).entries
+const plan = voyage => journal(voyage).filter(x => x.kind === 'plan').at(-1)
+const kept = voyage => lines.all(plan(voyage)).map(l => [l.list, l.step, l.what, l.then]), as = (list, l) => [list, l.step, l.what, l.then]
+let engine
+const stops = [], sessions = []
+
+async function owner(op, input) {
+  const data = JSON.stringify({ op, v: 1, input, idempotency_key: randomUUID() })
+  const reply = await new Promise((resolve, reject) => require('node:http').request({ socketPath: join(home, 'fleet.sock'), path: '/v1/call', method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), 'marlotte-owner': fs.readFileSync(join(home, 'private', 'owner.token'), 'utf8').trim() } }, async res => {
+    const parts = []; for await (const part of res) parts.push(part); resolve(JSON.parse(Buffer.concat(parts)))
+  }).on('error', reject).end(data))
+  assert.ok(reply.ok, JSON.stringify(reply.error))
+}
+async function session(tools, at, claim) {
+  const own = tools.session(at, join(home, 'bindings', claim + '.token')); sessions.push(own)
+  let last = 0
+  const rpc = (method, params) => own.answer({ jsonrpc: '2.0', id: ++last, method, params })
+  const call = async (name, input) => { const { result, error } = await rpc('tools/call', { name, arguments: input }); return error ? { failed: true, text: error.message } : { failed: !!result.isError, text: result.content[0].text } }
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+  return { rpc,
+    async use(name, input) { const r = await call(name, input); assert.equal(r.failed, false, name + ': ' + r.text); return JSON.parse(r.text) },
+    async refused(name, input, said) { const r = await call(name, input); assert.equal(r.failed, true, name + ' went through: ' + r.text); assert.match(r.text, said) } }
+}
+// The owner's side: the quiz over the journal, and their own press on the plan in front of them.
+function app() {
+  const binding = { cli, cliHash: createHash('sha256').update(fs.readFileSync(cli)).digest('hex'), home, state: host }, shown = new Map()
+  const look = voyage => { const all = journal(voyage), p = plan(voyage); shown.set(voyage, { all, view: { state: 'ready', voyage: { slug: voyage, title: voyage, status: 'open', through: all.length }, steps: p?.body.steps ?? [], revision: p?.body.revision, earlier: [], decisions: [], decided: [] } }) }
+  const sitting = require('../sitting.cjs').open(binding, { read: async voyage => ({ all: journal(voyage), partial: false }), changed() {} })
+  const quiz = require('../quiz.cjs').open({ sitting, now: v => shown.get(v), voyages: () => [...shown.keys()], changed() {} })
+  require('./fixtures/quiz-journal.cjs').conversation(quiz)
+  const approval = voyage => { look(voyage); return quiz.view(voyage)?.approval }
+  return { approval, async approve(voyage) { const { open } = approval(voyage); assert.ok(open); quiz.act({ action: 'approve', question: open }, voyage); await sitting.idle(); look(voyage); quiz.follow(); await wait(5); assert.equal(approval(voyage).open, undefined) } }
+}
+
+test('plan lines against the Engine', { timeout: 300_000 }, async t => {
+  t.after(async () => { for (const stop of stops) stop(); await Promise.all(sessions.map(s => s.close())); engine?.kill('SIGKILL') })
+  for (const d of [home, host]) fs.mkdirSync(d, { mode: 0o700 })
+  engine = spawn(fleetd, { env, stdio: 'ignore' })
+  for (let n = 0; !fs.existsSync(join(home, 'private', 'owner.token')); n++) { assert.ok(n < 300 && engine.exitCode === null, 'the Engine did not start'); await wait(100) }
+  await wait(500)
+  const tools = require('../tools-main.cjs'), at = { cli, home, crew: { hostDir: host } }, claims = {}
+  stops.push(tools.serve(at, { refresh: async () => {} }))
+  for (const [role, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) {
+    await owner('crew.register', { scope: { ship: 'marlotte' }, role, title })
+    const { claim, code } = run('crew', 'claim', '--ship', 'marlotte', '--role', role, '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
+    await owner('crew.bind', { claim, code }); claims[role] = claim
+  }
+  const fm = await session(tools, at, claims['first-mate']), eng = await session(tools, at, claims.engineer), me = app()
+  let n = 0
+  const voyage = async () => (await fm.use('voyage_create', { title: 'Route ' + ++n, brief: 'One route.' })).voyage
+  const write = (v, more) => fm.use('voyage_plan', { voyage: v, steps: STEPS, ...more })
+
+  await t.test('the Engine keeps the lines, and the crew read them with their step', async () => {
+    const v = await voyage(); await write(v, { wrong: [LATE], wont: [NO], situations: [{ what: 'It fails', ended: 'step', step: 's2' }, { what: 'Post', ended: 'wont' }] })
+    assert.deepEqual(kept(v), [as('wrong', LATE), as('wont', NO)])
+    const { plan: p } = await eng.use('voyage_read', { voyage: v })
+    assert.deepEqual(p.steps.map(s => [s.wrong, s.wont]), [[undefined, [{ what: NO.what, then: NO.then }]], [[{ what: LATE.what, then: LATE.then }], undefined]])
+  })
+  await t.test('a plan with nothing to say is the same call as before, and keeps nothing more', async () => {
+    const v = await voyage(); await write(v)
+    assert.equal(plan(v).refs?.length ?? 0, 0); assert.ok(!JSON.stringify((await eng.use('voyage_read', { voyage: v })).plan).includes('lines'))
+  })
+  await t.test('what isn’t settled is refused, and nothing is recorded', async () => {
+    const v = await voyage(), count = journal(v).length, no = (more, said) => fm.refused('voyage_plan', { voyage: v, steps: STEPS, ...more }, said)
+    await no({ situations: [{ what: 'It fails' }] }, /needs ended/)
+    await no({ situations: [{ what: 'It fails', ended: 'step', step: 's9' }] }, /isn’t a step of this plan/)
+    await no({ situations: [{ what: 'It fails', ended: 'question' }] }, /you asked none/)
+    await no({ wrong: [{ ...LATE, step: 's9' }] }, /isn’t a step of this plan/)
+    await no({ wont: [1, 2, 3, 4].map(i => ({ ...NO, what: 'No ' + i })) }, /must hold 0 to 3/)
+    await no({ steps: [{ ...STEPS[0], outcome: 'x'.repeat(3200) }] }, /bytes too long/)
+    assert.equal(journal(v).length, count)
+  })
+  await t.test('one changed line is put to the owner again, and only its step waits', async () => {
+    const v = await voyage(); await write(v, { wrong: [LATE], wont: [NO] }); await me.approve(v)
+    await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
+    // Marking a step, and the same plan again with the lists left out, ask nothing.
+    assert.equal((await write(v)).approval, undefined); assert.deepEqual(kept(v), [as('wrong', LATE), as('wont', NO)])
+    const said = await fm.use('voyage_plan', { voyage: v, wrong: [{ ...LATE, then: 'Nothing is kept.' }] })
+    assert.match(said.approval, /asked to approve/); assert.equal(said.stopped, undefined)
+    assert.deepEqual(plan(v).body.steps.map(s => s.status), ['running', 'waiting'])
+    assert.ok(me.approval(v).open); assert.equal(me.approval(v).from[1].lines[0].then, LATE.then)
+    await fm.use('voyage_step', { voyage: v, step: 's1', state: 'done' })
+    await fm.refused('voyage_step', { voyage: v, step: 's2', state: 'running' }, /hasn’t approved/)
+    await me.approve(v); await fm.use('voyage_step', { voyage: v, step: 's2', state: 'running' })
+    // Of a step that had started, it stops the work.
+    const stopped = await fm.use('voyage_plan', { voyage: v, wrong: [] })
+    assert.deepEqual([stopped.stopped, plan(v).body.steps[1].status, kept(v)], [['Send it'], 'waiting', [as('wont', NO)]])
+  })
+  await t.test('a line goes with its step, and First mate is told', async () => {
+    const v = await voyage(); await write(v, { wrong: [LATE], wont: [NO] })
+    const said = await write(v, { steps: [STEPS[0]] })
+    assert.deepEqual([said.lines_dropped.map(l => l.what), kept(v)], [[LATE.what], [as('wont', NO)]])
+  })
+  await t.test('a plan as long as voyage_plan takes can still be put on hold with the longest reason', async () => {
+    const v = await voyage()
+    let long = 3000
+    for (; ; long -= 20) { try { await write(v, { steps: [{ ...STEPS[0], outcome: 'x'.repeat(long) }, STEPS[1]], wrong: [LATE], wont: [NO] }); break } catch (error) { assert.match(error.message, /bytes too long/) } }
+    await fm.use('voyage_step', { voyage: v, step: 's2', state: 'held', why: 'y'.repeat(800) })
+    assert.deepEqual([plan(v).body.steps[1].status, kept(v).length], ['held', 2])
+  })
+  await t.test('a question put off is refused while the plan waits, until the owner is shown it', async () => {
+    const v = await voyage(), note = { voyage: v, next: 'Wait for the answer.', questions: ['Who may open it?'] }
+    await write(v); await fm.refused('voyage_handoff', note, /The owner isn’t shown “Who may open it\?”/)
+    await eng.use('voyage_handoff', note)
+    await fm.use('quiz_ask', { voyage: v, questions: [{ question: 'Who may open it?', choices: [{ choice: 'Only you' }, { choice: 'The crew too' }] }] })
+    await fm.use('voyage_handoff', note)
+  })
+  await t.test('an app from before this keeps the lines, and one left without its step is hidden', { skip: !older && 'no older app was given' }, async () => {
+    const then = require(join(older, 'tools-main.cjs')); stops.push(then.serve(at, { refresh: async () => {} }))
+    const was = await session(then, at, claims['first-mate']), v = await voyage(); await write(v, { wrong: [LATE], wont: [NO] })
+    await was.use('voyage_step', { voyage: v, step: 's1', state: 'held', why: 'It waits.' }); assert.equal(kept(v).length, 2)
+    await was.use('voyage_plan', { voyage: v, steps: [{ ...STEPS[0], state: 'waiting' }] }); assert.equal(kept(v).length, 2)
+    const { plan: p } = await fm.use('voyage_read', { voyage: v })
+    assert.deepEqual([p.lines_without_a_step.map(l => l.what), p.steps[0].wont[0].what, 'wrong' in p.steps[0]], [[LATE.what], NO.what, false])
+    assert.deepEqual((await fm.use('voyage_plan', { voyage: v, steps: [STEPS[0]] })).lines_dropped.map(l => l.what), [LATE.what]); assert.equal(kept(v).length, 1)
+  })
+})

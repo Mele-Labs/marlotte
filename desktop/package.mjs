@@ -89,6 +89,7 @@ function journalFiles() {
   emit('plan-hold.cjs', read(desktop + '/plan-hold.cjs'))
   emit('presses.cjs', read(desktop + '/presses.cjs'))
   emit('plan-approval.cjs', read(desktop + '/plan-approval.cjs'))
+  emit('plan-lines.cjs', read(desktop + '/plan-lines.cjs'))
   emit('ship-search.cjs', read(desktop + '/ship-search.cjs'))
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
