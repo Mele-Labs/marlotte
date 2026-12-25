@@ -118,7 +118,7 @@ process.on('exit', () => {
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1))
 
 const intruders = () => names(path.join(user, '.marlotte-trial')).filter(entry => entry.includes(name))
-test.after(() => assert.deepEqual(intruders(), []))
+require('./fixtures/known.cjs').last(() => assert.deepEqual(intruders(), []))
 test.before(async () => {
   fs.mkdirSync(kept, { recursive: true, mode: 0o700 })
   if (TRY_PACKAGING) execFileSync('/bin/cp', ['-Rc', TRY_PACKAGING, path.join(kept, 'packaging')])
@@ -414,7 +414,7 @@ it('0. pictures sent with notes are in every copy, take room once, and are there
 })
 it('0. what the app keeps beside the store comes through a new build, going back and the copies, byte for byte', async () => {
   const crew = path.join(base, 'fixture.crew-hosts/marlotte'), hex = c => c.repeat(64), id = '0b0a7f0e-1111-4222-8333-444455556666'
-  const files = { 'presses-v1.jsonl': '["desktop-1","sha"]\n["desktop-cut', 'merges-v1.jsonl': '["on","voyage","main"]\n', 'first-mate.own.json': 'a conversation', 'first-mate-messages.own.json': 'what became of its messages', 'engineer-messages.own.json': 'and of these', ['page-drafts-v1/' + id + '.place.json']: '{"ship":"marlotte"}', ['page-permits-v1/' + id + '.json']: '["x"]',
+  const files = { ...Object.fromEntries(['choices', 'sections', 'blocks', 'away', 'sidebar', 'attention', 'beside'].flatMap(file => [file, file + '-unread-1798153669681']).map(file => ['../../test/records/' + file, 'his ' + file])), 'presses-v1.jsonl': '["desktop-1","sha"]\n["desktop-cut', 'merges-v1.jsonl': '["on","voyage","main"]\n', 'first-mate.own.json': 'a conversation', 'first-mate-messages.own.json': 'what became of its messages', 'engineer-messages.own.json': 'and of these', ['page-drafts-v1/' + id + '.place.json']: '{"ship":"marlotte"}', ['page-permits-v1/' + id + '.json']: '["x"]',
     [`thread-posts-v1-marlotte/${hex('a')}-${hex('b')}.json`]: 'a post', ['claim-attempts-v1-marlotte/rq_' + '0'.repeat(26)]: '' }
   await does('prepare')
   const keep = more => { for (const [file, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(crew, file)), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(crew, file), text && text + more, { mode: 0o600 }) } }

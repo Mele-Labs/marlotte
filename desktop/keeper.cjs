@@ -48,7 +48,7 @@ const WRITING = [
   // What was sent or answered that the Engine hasn't confirmed yet.
   [`${HOME}.crew-hosts/${ship}/thread-posts-v1-${ship}`, /^[0-9a-f]{64}-[0-9a-f]{64}\.json$/],
   [`${HOME}.crew-hosts/${ship}/claim-attempts-v1-${ship}`, /^rq_[0-9A-Z]{26}$/],
-  [`${profile}/records`, /^(?:conversation-id|(?:sections|beside)(?:-unread-\d+)?)$/], [`${profile}/records/draft`, /^[a-z]+$/], [`${profile}/records/preferences`, /^[a-z]+$/],
+  [`${profile}/records`, /^(?:conversation-id|(?:choices|sections|blocks|away|sidebar|attention|beside)(?:-unread-\d+)?)$/], [`${profile}/records/draft`, /^[a-z]+$/], [`${profile}/records/preferences`, /^[a-z]+$/],
 ]
 // What else the app makes in those folders, and nobody misses. A file that is neither here nor above may
 // hold something of the owner's, so `prepare` stops for it.

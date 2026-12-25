@@ -28,20 +28,24 @@ const WRONG = {
 const LOOSE = 'Marlotte couldn’t protect this copy, so it may be deleted later.'
 /** Whether they can go on, said before anything else. They can once the window is there, as its data is whole then. `careful`
  *  is where Marlotte itself may not be able to use one of the files. */
-function goOn({ inCopy, hurt, apart, missing, keys, careful }) {
+function goOn({ inCopy, hurt, apart, missing, keys, careful }, nowhere) {
   const short = inCopy.length + hurt.length + apart.length + missing.length
   if (careful) return 'Ask First mate to look at this before you go on.' + (keys.length ? ' You may also need to add a password or key again.' : '')
-  if (short) return `You can go on working, but ${short === 1 ? '1 file isn’t' : `${short} files aren’t`} back. Ask First mate to look at this.${keys.length ? ' You may also need to add a password or key again.' : ''}`
+  const [is, it] = short === 1 ? ['1 file isn’t', 'it'] : [`${short} files aren’t`, 'them'], key = keys.length ? ' You may also need to add a password or key again.' : ''
+  if (short && nowhere.length === short) return `You can go on working, but ${is} back, and Marlotte no longer has ${it}. If you need ${it}, ask First mate to help you find ${it}.${key}`
+  if (short) return `You can go on working, but ${is} back. Ask First mate to look at this.${key}`
   return 'You can go on working.' + (keys.length ? ' You may need to add a password or key again.' : '')
 }
 /** The last copy went in. `aside` is where what was there is, if anything was, and `files` those that weren't simply put back,
  *  as keeper-others.cjs sorts them. Each is said to be only where it is. `held` is whether that copy stays. */
 function dataBack({ at, wrong, aside, copy, held, files, log, now }) {
-  const { inCopy, hurt, beside, apart, missing, keys } = files, only = copy && (inCopy.length || hurt.length), time = when(at, now), kept = ['is damaged', UNSURE].includes(wrong) && aside
+  const { inCopy, hurt, beside, apart, missing, keys } = files, only = copy && (inCopy.length || hurt.length), time = when(at, now)
+  // A reason that this build doesn't know is one nobody can say. Then what is still there is all there is to tell.
+  const why = Object.hasOwn(WRONG, wrong) ? wrong : UNSURE, kept = ['is damaged', UNSURE].includes(why) && aside
   const nowhere = [...aside ? [] : apart, ...copy ? [] : [...inCopy, ...hurt]]
   return { title: 'Marlotte put your data back from its last copy', calm: true, folder: aside ?? (only ? copy : undefined), log, facts: { make: 'dataBack', at, wrong, aside, copy, held, files }, message: joined([
-    `The copy is from ${time}. Anything you wrote after that isn’t in it.`, goOn(files), WRONG[wrong] + (kept ? KEPT : ''),
-    lines([some('Not in the copy', missing), some('Set aside', aside ? apart : []), some('Still in the copy', copy ? inCopy : []), some('Damaged, also in the copy', copy ? hurt : []), some('No longer kept', nowhere), some('May hold a password or key, so never copied', keys),
+    `The copy is from ${time}. Anything you wrote after that isn’t in it.`, goOn(files, nowhere), (why !== UNSURE || aside) && WRONG[why] + (kept ? KEPT : ''),
+    lines([some('Not in the copy', missing), some('Set aside', aside ? apart : []), some('Still in the copy', copy ? inCopy : []), some('Damaged, also in the copy', copy ? hurt : []), some('Marlotte no longer has', nowhere), some('May hold a password or key, so never copied', keys),
       some(beside.length > 1 ? 'Left as they were, because they may be newer' : 'Left as it was, because it may be newer', beside)]),
     lines([aside && 'Set aside in: ' + aside, only && 'The copy: ' + copy, only && !held && LOOSE])]) }
 }
