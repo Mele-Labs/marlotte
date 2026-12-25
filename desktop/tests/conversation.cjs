@@ -77,7 +77,14 @@ async function open(stage) {
     async answer(action) { const button = `[data-own-ask] [data-own-act=${action}]`; await me.click(button) },
     says: words => until(`document.querySelector('main').innerText.includes(${JSON.stringify(words)})`, JSON.stringify(words)),
     async write(selector, words) { await until(seen(selector), selector); await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await run('type', words) },
-    shot: async name => { if (shots) await run('shot', path.join(shots, name + '.png')) },
+    // The conversation fills its place at every picture: its head in view, and the box at the foot of the window.
+    async placed(name) {
+      const at = await evaluate(`(() => { const own = [...document.querySelectorAll('[data-own]')].find(x => ['whole', 'beside'].includes(x.dataset.view) && x.getClientRects().length); if (!own) return
+        const r = x => { const { top, bottom } = own.querySelector(x).getBoundingClientRect(); return [top, bottom].map(Math.round) }, main = document.querySelector('main').getBoundingClientRect()
+        return { view: own.dataset.view, head: r('[data-own-head]'), box: r('[data-own-box]'), top: Math.round(main.top), foot: innerHeight } })()`)
+      if (at) assert.ok(at.head[0] >= at.top - 1 && at.head[1] <= at.box[0] && Math.abs(at.foot - at.box[1]) <= 24, `${name}: the conversation isn't in its place | ${JSON.stringify(at)}`)
+    },
+    shot: async name => { await me.placed(name); if (shots) await run('shot', path.join(shots, name + '.png')) },
     async quit() {
       asked.set(++last, { resolve() {}, reject() {} })
       child.stdin.write(JSON.stringify({ id: last, step: 'quit' }) + '\n')
@@ -925,7 +932,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   const width = () => me.evaluate(`Math.round(document.querySelector('[data-beside]').getBoundingClientRect().width)`), was = await width()
   await me.evaluate(`document.querySelector('[data-beside-edge]').focus()`)
   for (let i = 0; i < 4; i++) await me.run('key', ['Left'])
-  await me.until(`document.querySelector('[data-beside]').getBoundingClientRect().width > ${was}`, 'wider')
+  await me.until(`Math.round(document.querySelector('[data-beside]').getBoundingClientRect().width) === ${was + 32}`, 'wider by all four presses')
   await wait(600)
   const wide = await width()
   await me.evaluate(`document.querySelector('${beside}').focus()`)
