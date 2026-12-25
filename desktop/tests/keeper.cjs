@@ -72,6 +72,22 @@ db.exec('BEGIN IMMEDIATE; CREATE TABLE a (b); INSERT INTO a VALUES (1)'); setTim
   db.close()
 })
 
+test('an Engine that doesn’t end when it is told to is ended, what it had saved is in the last copy, and the next one starts', async t => {
+  // It has saved one row, and is in the middle of another.
+  const at = engine(t, `process.removeAllListeners('SIGTERM'); process.on('SIGTERM', () => {})
+const lock = fs.openSync(process.env.STORE + '.ran', 'a'); fs.writeSync(lock, process.pid + '\\n')
+const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(process.env.STORE); db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; CREATE TABLE IF NOT EXISTS a (b); INSERT INTO a VALUES ('saved')")
+db.exec("BEGIN IMMEDIATE; INSERT INTO a VALUES ('half')"); fs.rmSync(${JSON.stringify(path.join('HOME', 'fleet.sock'))}.replace('HOME', require('node:path').dirname(process.env.STORE)), { force: true }); serve()`)
+  const store = path.join(at.home, 'fleet.sqlite'), saved = file => { const db = new DatabaseSync(file); try { return db.prepare('SELECT b FROM a').all().map(row => row.b) } finally { db.close() } }
+  const up = await at.start({ env: { STORE: store }, within: 400 }), pid = Number(fs.readFileSync(store + '.ran', 'utf8'))
+  assert.equal(await up.stop(), true)
+  assert.throws(() => process.kill(pid, 0), /ESRCH/)
+  assert.deepEqual(at.said.filter(line => /ended/.test(line)), [`The Engine, process ${pid}, didn’t stop within 0.4 seconds, so it was ended.`])
+  assert.deepEqual([saved(store), saved(at.keep.inCopy(at.keep.newest()))], [['saved'], ['saved']])
+  await (await at.start({ env: { STORE: store }, within: 400 })).stop()
+  assert.deepEqual(saved(store), ['saved', 'saved'])
+})
+
 // By name, as a new kind of file is easily left out: then no copy has it, and the next build refuses to open beside it.
 test('each kind of file the app names with a version, or right in the crew’s folder, is known here', () => {
   const at = path.join(__dirname, '..'), known = fs.readFileSync(path.join(at, 'keeper.cjs'), 'utf8').replaceAll('\\', '').replace('(?:presses|merges)-v1', 'presses-v1.jsonl merges-v1')

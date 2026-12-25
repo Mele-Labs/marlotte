@@ -16,8 +16,11 @@ function when(at, now = new Date()) {
   return `${['today', 'yesterday'][days] ?? date} at ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
 }
 
+// Why nobody can say any more what was wrong with data that was set aside.
+const UNSURE = 'couldn’t be used', KEPT = ' It’s kept, not deleted.'
 const WRONG = {
-  'is damaged': 'The data Marlotte had was damaged. It’s kept, not deleted.',
+  'is damaged': 'The data Marlotte had was damaged.',
+  [UNSURE]: 'Marlotte couldn’t use the data it had.',
   'is gone': 'Marlotte couldn’t find its data.',
   'is older than the last copy': 'The data Marlotte had was older than this copy.',
 }
@@ -34,10 +37,11 @@ function goOn({ inCopy, hurt, apart, missing, keys, careful }) {
 /** The last copy went in. `aside` is where what was there is, if anything was, and `files` those that weren't simply put back,
  *  as keeper-others.cjs sorts them. Each is said to be only where it is. `held` is whether that copy stays. */
 function dataBack({ at, wrong, aside, copy, held, files, log, now }) {
-  const { inCopy, hurt, beside, apart, missing, keys } = files, only = inCopy.length || hurt.length, time = when(at, now)
-  return { title: 'Marlotte put your data back from its last copy', calm: true, folder: aside ?? (only ? copy : undefined), log, at, time, message: joined([
-    `The copy is from ${time}. Anything you wrote after that isn’t in it.`, goOn(files), WRONG[wrong],
-    lines([some('Not in the copy', missing), some('Set aside', apart), some('Still in the copy', inCopy), some('Damaged, also in the copy', hurt), some('May hold a password or key, so never copied', keys),
+  const { inCopy, hurt, beside, apart, missing, keys } = files, only = copy && (inCopy.length || hurt.length), time = when(at, now), kept = ['is damaged', UNSURE].includes(wrong) && aside
+  const nowhere = [...aside ? [] : apart, ...copy ? [] : [...inCopy, ...hurt]]
+  return { title: 'Marlotte put your data back from its last copy', calm: true, folder: aside ?? (only ? copy : undefined), log, facts: { make: 'dataBack', at, wrong, aside, copy, held, files }, message: joined([
+    `The copy is from ${time}. Anything you wrote after that isn’t in it.`, goOn(files), WRONG[wrong] + (kept ? KEPT : ''),
+    lines([some('Not in the copy', missing), some('Set aside', aside ? apart : []), some('Still in the copy', copy ? inCopy : []), some('Damaged, also in the copy', copy ? hurt : []), some('No longer kept', nowhere), some('May hold a password or key, so never copied', keys),
       some(beside.length > 1 ? 'Left as they were, because they may be newer' : 'Left as it was, because it may be newer', beside)]),
     lines([aside && 'Set aside in: ' + aside, only && 'The copy: ' + copy, only && !held && LOOSE])]) }
 }
@@ -60,11 +64,18 @@ function notMoved({ where, files, log }) {
 }
 
 /** The move is done but for some files, as nothing is moved unless all of it could be copied. `copy` still has the `hurt` ones, but not as they were, and no longer the `lost` ones. */
-const partMoved = ({ copy, held, hurt, lost, log }) => ({ title: hurt.length ? 'Some of what was moved is damaged' : 'Some files weren’t moved', folder: hurt.length ? copy : undefined, log, message: joined([
+const partMoved = ({ copy, held, hurt, lost, log }) => ({ title: hurt.length ? 'Some of what was moved is damaged' : 'Some files weren’t moved', folder: hurt.length ? copy : undefined, log, facts: { make: 'partMoved', copy, held, hurt, lost }, message: joined([
   'Everything else was moved. Ask First mate to look at this.',
-  lines([some('Damaged or can’t be read, so not moved', hurt), some('Missing from the copy, so not moved', lost)]), hurt.length ? lines(['The copy: ' + copy, !held && LOOSE]) : '']) })
+  lines([some('Damaged or can’t be read, so not moved', hurt), some('Missing from the copy, so not moved', lost)]), hurt.length && copy ? lines(['The copy: ' + copy, !held && LOOSE]) : '']) })
+
+/** One that was kept, as it is by now: a time that was today's may be yesterday's, and what `there` doesn't find is gone. */
+function afresh(one, there) {
+  const { make, at, ...facts } = one.facts ?? {}, makes = { dataBack, partMoved }
+  if (!Object.hasOwn(makes, make)) return { ...one, folder: there(one.folder) }
+  return makes[make]({ ...facts, log: one.log, at: new Date(at), aside: there(facts.aside), copy: there(facts.copy) })
+}
 
 /** As the Mac shows it. OK is what Return and Escape press. */
 const alert = ({ title, message, folder, calm }) => ({ type: calm ? 'info' : 'error', buttons: ['OK', ...(folder ? ['Show in Finder'] : [])], defaultId: 0, cancelId: 0, message: title, detail: message })
 
-module.exports = { when, unread, dataBack, notMoved, partMoved, alert }
+module.exports = { UNSURE, known: wrong => Object.hasOwn(WRONG, wrong), when, unread, afresh, dataBack, notMoved, partMoved, alert }

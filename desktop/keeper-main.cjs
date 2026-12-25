@@ -55,19 +55,20 @@ async function begin(spec) {
   // What the owner is to hear once the window is there (installed.cjs), and the log now. It is on disk before the work is done.
   untold = alerts({ base: spec.base, copies: spec.copies, write: keep.write, sync: keep.sync, say })
   if (bringer(spec, keep).finish((one, copy) => { untold.put({ kind: 'move', copy }, one); say(`${one.title}. ${one.log}`) })) say('The other Marlotte’s work is here now.')
-  const last = keep.newest(), moved = keep.moved(last, spec.aside), begun = moved ? undefined : untold.begun()
-  // Putting back that was cut off goes on into the same folder, unless the store was in place by then.
-  const cut = begun && (!fs.existsSync(store) || begun.going !== 'is gone' && !fs.existsSync(path.join(begun.aside, 'fleet.sqlite')))
-  const wrong = cut ? begun.going : (last || fs.existsSync(store)) && keep.trouble(store, moved ? undefined : last)
-  if (begun?.one && !cut) untold.put(begun, begun.one)
+  const last = keep.newest(), moved = keep.moved(last, spec.aside), place = fs.existsSync(store), begun = moved ? undefined : untold.begun(place)
+  // Putting back that was cut off goes on into the same folder.
+  const { cut, again } = begun ?? {}, wrong = cut ? begun.going : (last || place) && keep.trouble(store, moved ? undefined : last)
+  if (begun?.one && !cut && !again) untold.put(begun, begun.one)
+  // It was begun and nothing was done, and nothing is wrong now.
+  if (again && !wrong && !begun.lost) untold.closed(begun.id)
   if (wrong) {
     if (!last) stop(`Marlotte’s data ${wrong}, and there is no copy that can be read. Nothing was changed.`, cut ? `What was there is in ${begun.aside}.` : undefined)
     if (moved) stop(`Marlotte’s data ${wrong} since it was last put in place, and no copy has been made of it since. Nothing was changed.`, `The data from before is in ${path.join(spec.base, 'Updates/kept')}.`)
     // What is wrong is kept beside the copies, and only then does the copy go in.
-    const aside = cut ? begun.aside : path.join(spec.base, 'Set aside', new Date().toISOString().replace(/[:.]/g, '-')), told = { kind: 'back', aside, copy: last }
+    const aside = cut || again ? begun.aside : path.join(spec.base, 'Set aside', new Date().toISOString().replace(/[:.]/g, '-')), told = { kind: 'back', aside, copy: last }
     untold.put(told, undefined, wrong)
     // The copy it was being put back from is damaged by now.
-    if (cut && begun.copy !== last) untold.closed(begun.id)
+    if ((cut || again) && begun.copy !== last) untold.closed(begun.id)
     fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
     for (const end of ['-wal', '-shm', '']) if (fs.existsSync(store + end)) fs.renameSync(store + end, path.join(aside, 'fleet.sqlite' + end))
     const { both, stuck } = putBack({ base: spec.base, files: keep.listed(last), aside, strange: keep.strange, write: keep.write })

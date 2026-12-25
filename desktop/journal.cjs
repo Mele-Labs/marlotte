@@ -1251,9 +1251,9 @@ async function open(pkg, handle, broadcast, options = {}) {
     rulings, handover,
     // Where the crew works, so the files kept with a result (work.cjs) can be read.
     joinWork(projects) { check.work = require('./work.cjs').reader(projects); void refresh(true) },
-    // Pending journal work finished, the journal still open: a quit can be cancelled.
+    // Pending journal work finished, the journal still open: a quit can be cancelled. Not `rested`, it isn't waited for again: a press is on disk with its key.
     idle: () => sitting?.idle(), merging: () => !!handover?.merging(), // no update while accepted work is being put into the project
-    async close() { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await Promise.all([sitting?.idle(), handover?.close()]) },
+    async close(rested = true) { closed = true; forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await Promise.all([Promise.race([sitting?.idle(), require('node:timers/promises').setTimeout(rested ? 10_000 : 0, undefined, { ref: false })]), handover?.close()]) },
   }
 }
 

@@ -36,10 +36,10 @@ function program({ it, bad, gate, closing }) {
 }
 
 /** Accepted work going into the project. Only a person may cut that short. */
-function landing({ it, bad, gate }) {
+function landing({ it, bad, gate, rests }) {
   let merging = false, shut = false
   return {
-    idle: () => gate('the journal rests'), merging: () => merging,
+    idle: () => rests() ? gate('the journal rests') : new Promise(() => {}), merging: () => merging,
     close() { shut = true; if (merging && !it.person) bad('a merge is stopped though no person quit'); return gate('the merge ends or is stopped', () => { merging = false }) },
     /** One ends, or one begins where it `can`. */
     turn(can) { if (!shut) merging = can && !merging },
@@ -84,15 +84,16 @@ function atRest({ it, bad, view, engine, child, away, closing }) {
 }
 
 /** `refuses`: how often the page isn't ready to close. `slow`: how many other steps the Engine's last stop takes. `words`:
- *  some aren't saved. `yes`: a person who is asked leaves them behind. `stuck`: how often the Engine doesn't start again. */
-function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, words = false, yes = false, stuck = 0, join } = {}) {
+ *  some aren't saved. `yes`: a person who is asked leaves them behind. `stuck`: how often the Engine doesn't start again.
+ *  Not `rests`: a press that is never recorded. */
+function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, words = false, yes = false, stuck = 0, rests = true, join } = {}) {
   const wrong = [], log = [], gates = [], timers = new Map(), views = new Set()
   let engine = true, ended = false, child, crew = [], away = false, startable = true, closing = () => false
   // `unanswered`: a quit was asked for, and neither happened nor asked anything back.
   const it = { wrong, log, quit: false, unanswered: false }
   const bad = what => wrong.push(what), asked = async () => { it.quit = it.unanswered = false; return false }
   const gate = (name, value, steps = 0) => new Promise((go, no) => gates.push({ name, steps, open: () => { try { go(value?.()) } catch (error) { no(error) } } }))
-  const voyage = landing({ it, bad, gate }), end = () => gate('the Engine stops for good', () => { engine = false; if (fails) throw Error('it would not stop') }, slow)
+  const voyage = landing({ it, bad, gate, rests: () => rests }), end = () => gate('the Engine stops for good', () => { engine = false; if (fails) throw Error('it would not stop') }, slow)
   const app = {
     exit(code) {
       if (ended) return
@@ -121,7 +122,7 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
       return child = program({ it, bad, gate, closing: () => closing() })
     },
   }
-  const closers = { app, views, voyage, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: asked, leave: () => yes || asked(), lost: () => { if (!it.person) bad('it asks though no person quit'); return yes || asked() } }
+  const closers = { app, views, voyage, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: line => { if (/stayed open/i.test(line)) void asked() }, leave: () => yes || asked(), lost: () => { if (!it.person) bad('it asks though no person quit'); return yes || asked() } }
   Object.assign(it, { restore: pressed(timers), gates })
   const { own, c } = (join ?? joined)({ spec, closers, end, views, relaunch })
   closing = () => c.closing
@@ -163,7 +164,7 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
     for (let n = 0; n < 40 && page.silent() && it.unanswered && !ended; n++) await it.step()
     if (page.silent() && it.unanswered && !ended) bad('a page that says nothing holds a quit')
     if (page.silent()) page.turn('there')
-    crew = []
+    crew = []; rests = true
     refuses = 0
     words = false
     voyage.turn(false)
