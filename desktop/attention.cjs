@@ -14,6 +14,7 @@
 //              until the owner acts, and only where that is proved. `count` is there for one that stands for several,
 //              and is 0 for one the owner can do nothing about yet.
 //              A result has one id whichever Voyage is open.
+//   voyages    { slug, name, unplanned? }, `unplanned` once its record is known to have no plan
 //   unchecked  Voyages that couldn't be read to look for finished work, by name. `checking` while that takes long
 // and settled(id), how one that is gone ended, when that is known.
 const { unmarked } = require('./marks.cjs')
@@ -128,7 +129,7 @@ function today({ journal, own }) {
       if (same) Object.assign(same, { voyage, name: name(voyage) })
       return how && !same ? [{ id: `${what === 'changes' ? 'unchanged' : 'planless'}:${voyage}:${how.id}`, key: 'voyage:' + voyage, title: how.title, kind: 'stopped', voyage, name: name(voyage), at: how.at, stuck: [] }] : []
     })
-    return { known: whole && !talks.reading, heard: !talks.reading, on, at: time(seen?.read), voyages: seen?.voyages ?? [], unchecked: seen?.unchecked ?? [], checking: !!seen?.checking, needs: [...needs, ...left] }
+    return { known: whole && !talks.reading, heard: !talks.reading, on, at: time(seen?.read), voyages: (seen?.voyages ?? []).map(r => awaits.get(r.slug) === 'plan' ? { ...r, unplanned: true } : r), unchecked: seen?.unchecked ?? [], checking: !!seen?.checking, needs: [...needs, ...left] }
   }
   const said = { decision: 'You answered', acceptance: 'You accepted it', return: 'You sent it back' }
   source.settled = id => { const p = seen?.sitting?.[entries.get(id) ?? id]; return own?.settled(id) ?? (p?.state === 'recorded' ? said[p.kind] : undefined) }

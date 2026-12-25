@@ -76,6 +76,8 @@ module.exports = ({ known, working, carried, workingOn, on, command, changed }) 
   // was never asked. The page says the same (`workOn` in workspace/components/waits.ts).
   const SHORT = { stopped: 'You stopped First mate before the plan was done', no: 'First mate stopped before the plan was done', done: 'First mate finished without a plan' }
   const SAME = { stopped: 'You stopped First mate before it changed the plan', no: 'First mate stopped before it changed the plan', done: 'First mate finished without changing the plan' }
+  // One that is only set down, as a list of work to come is, has nothing asked of First mate yet, so nobody waits for its plan.
+  const SETS = /__voyage_(create|brief|read)$/
   function planless(voyage, changes = false) {
     const r = known().find(r => r.name === 'first-mate')
     if (!r?.whole) return
@@ -88,7 +90,11 @@ module.exports = ({ known, working, carried, workingOn, on, command, changed }) 
       return i.about?.kind === 'Voyage' && i.about.id === voyage || !unread(i) && turn(i).some(x => voyageOf(x) === voyage) || !!first && r.thread.some(x => x.id === first && its(x))
     }
     if (r.thread.some(i => i.kind === 'you' && (i.sending || i.queued || i.later === true || now.includes(i.id)) && its(i))) return
-    const last = said.findLast(its), title = (changes ? SAME : SHORT)[last?.unanswered ?? 'done']
+    const asked = i => {
+      const first = r.book.get(i.id)?.repeats, from = first && r.thread.find(x => x.id === first)
+      return i.about?.kind === 'Voyage' && i.about.id === voyage || i.about?.kind === 'New Voyage' || turn(i).some(x => voyageOf(x) === voyage && !SETS.test(x.name)) || !!from && asked(from)
+    }
+    const last = said.findLast(i => its(i) && (changes || asked(i))), title = (changes ? SAME : SHORT)[last?.unanswered ?? 'done']
     return last && title && { id: last.id, title, at: Date.parse(turn(last).at(-1).at ?? last.at) }
   }
   // How one that is gone ended, in the conversation's words.

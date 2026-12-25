@@ -49,6 +49,18 @@ test('what it does now comes first, the count last, and the line for now is neve
   assert.match(on, /4\.ts/); assert.match(between, /<button type="button" data-work-all-of>4 actions/)
 })
 
+test('one that First mate only set down waits for no plan, and one it was asked for still does', () => {
+  const made = (more = {}) => tool('t', 2, 'mcp__marlotte__voyage_create', { input: { title: 'Mine' }, card: { voyage: 'mine' }, output: 'ok', ...more }), idle = { state: 'idle', on: undefined, ended: { on: ['a'], how: 'done', at: at(9), began: at(2) } }
+  const loose = you('a', 1, { about: undefined }), short = (items, more = idle) => shortOf(workOn(page(more), items, mine), false)
+  for (const more of [idle, { ...idle, ended: undefined }]) {
+    assert.equal(short([loose, made()], more), '')
+    assert.equal(short([loose, made(), tool('b', 3, 'mcp__marlotte__voyage_brief', { input: { voyage: 'mine' }, output: 'ok' })], more), '')
+    // Its own words, a Voyage they started, and a plan that was tried for.
+    for (const items of [[you('a', 1), made()], [you('a', 1, { about: { kind: 'New Voyage', id: 'ship', name: 'Untitled' } }), made()], [loose, made(), tool('p', 3, 'mcp__marlotte__voyage_plan', { input: { voyage: 'mine' }, output: 'no', error: true })]])
+      assert.equal(short(items, more), 'First mate finished without a plan')
+  }
+})
+
 test('a message it has not begun on is not called work on it', () => {
   const next = workOn(page({ on: ['a'] }), [you('a', 1, { about: undefined }), you('b', 9, { queued: true })], mine)
   assert.equal(workTitle(next, 'plan'), 'First mate reads this next')
