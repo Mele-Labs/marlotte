@@ -82,8 +82,12 @@ function extras({ copies, write, sync }) {
   const listed = copy => Object.fromEntries(Object.entries(record(copy).files).flatMap(([file, hash]) => {
     try { const bytes = fs.readFileSync(at(copy, 'files', file)); return sha(bytes) === hash ? [[file, bytes]] : [] } catch { return [] }
   }))
-  /** Those that were put into a copy and can't be read there as they were. */
-  const damaged = copy => { const has = listed(copy); return Object.keys(record(copy).files).filter(file => !Object.hasOwn(has, file)) }
+  /** Those that were put into a copy and can't be read there as they were: `hurt` are still in it, and `lost` are not. */
+  const damaged = copy => {
+    const has = listed(copy), bad = Object.keys(record(copy).files).filter(file => !Object.hasOwn(has, file))
+    const there = file => { try { return Boolean(fs.lstatSync(at(copy, 'files', file), { throwIfNoEntry: false })) } catch { return true } }
+    return { hurt: bad.filter(there), lost: bad.filter(file => !there(file)) }
+  }
   /** Puts them into a copy, in place of what it had of them. The same ones in the copy `last` take no more room. */
   function add(copy, files, odd, last) {
     const part = path.join(copies, '.partial-' + randomUUID()), took = {}, left = { ...odd }
@@ -155,15 +159,16 @@ function putBack({ base, files, aside, strange, write }) {
   return { both, stuck }
 }
 
-/** Which files weren't simply put back, and for the log why. `left` are those the copy didn't have, and one that is still in
- *  its place needs no word. `keys` are those that no copy may have. */
+/** Which files weren't simply put back, by where each is now, and for the log why. One of the copy's that is still in its place
+ *  needs no word. `inCopy` are in the copy, `beside` and `apart` in the data that was set aside, with another version in their
+ *  place or none, `missing` in neither, and `keys` are those that no copy may have. */
 function noted({ base, both, stuck, damaged, left, copy }) {
   const there = file => { try { return Boolean(fs.lstatSync(path.join(base, file), { throwIfNoEntry: false })) } catch { return false } }
-  const hurt = damaged.filter(file => !there(file)), gone = Object.keys(left).filter(file => !there(file)), keys = gone.filter(file => left[file] === KEY)
+  const [hurt, lost] = [damaged.hurt, damaged.lost].map(files => files.filter(file => !there(file))), gone = Object.keys(left).filter(file => !there(file)), keys = gone.filter(file => left[file] === KEY)
   const log = [[both, 'There too, as a newer one is in use or it couldn’t go back to its place'], [stuck, `Only in that copy, ${copy}, as it couldn’t be put back`],
-    [hurt, `Damaged in that copy, ${copy}, so not put back`], [gone, 'Not in that copy, so not put back']]
+    [hurt, `Damaged in that copy, ${copy}, so not put back`], [lost, `No longer in that copy, ${copy}`], [gone, 'Not in that copy, so not put back']]
     .flatMap(([files, why]) => files.length ? [`${why}: ${files.join(', ')}.`] : []).join('\n')
-  return { files: [...both, ...stuck, ...hurt, ...gone.filter(file => !keys.includes(file))], keys, only: stuck.length || hurt.length ? copy : undefined, log }
+  return { inCopy: [...stuck, ...hurt], beside: both.filter(there), apart: both.filter(file => !there(file)), missing: [...lost, ...gone.filter(file => !keys.includes(file))], keys, log }
 }
 
 /** Of `left`, those the owner hasn't been told of. What they were told is kept in `file`, over a restart too. */

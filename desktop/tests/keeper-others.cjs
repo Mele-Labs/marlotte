@@ -183,6 +183,14 @@ test('a copy stays good when a later build knows one of its files, and only name
   assert.equal(has(copy).length, 4)
 })
 
+test('a file of a copy that is gone from it is told apart from one that is damaged there', t => {
+  const { put, keep, top } = place(t)
+  for (const file of ['fine', 'hurt', 'lost']) put(name(file + '.txt'), file)
+  const copy = keep.copyNow([]), at = file => path.join(top, 'Copies', copy, 'others/files', name(file))
+  fs.writeFileSync(at('hurt.txt'), 'other'); fs.rmSync(at('lost.txt'))
+  assert.deepEqual(keep.damaged(copy), { hurt: [name('hurt.txt')], lost: [name('lost.txt')] })
+})
+
 /** One start of the installed app's keeper, with a stand-in for the Engine: what the owner is told once the window is there. */
 async function opened({ top, base }) {
   const engine = path.join(top, 'engine'), port = path.join(top, 'port.cjs'), sock = JSON.stringify(path.join(base, 'fixture/fleet.sock'))
@@ -199,10 +207,13 @@ async function opened({ top, base }) {
 
 test('after data is put back the owner is told what isn’t there, and not of what still is, also the second time', async t => {
   const at = place(t), { base, put } = at, keep = keeper({ base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies') })
+  // This one is too large for a copy.
+  put(name('big.bin'), Buffer.alloc(6 << 20, 1)); put(name('two.txt'), 'older')
   put(name('fine.txt'), 'fine'); put(name('hurt.txt'), 'hurt'); put(name('whole.txt'), 'whole'); put(name('shut.txt'), 'shut'); put(name('gone.key'), 'mine'); fs.chmodSync(path.join(base, name('shut.txt')), 0)
   const copy = keep.copyNow([]), damage = () => fs.writeFileSync(path.join(base, 'fixture/fleet.sqlite'), 'no store')
   for (const file of ['hurt.txt', 'whole.txt']) fs.writeFileSync(path.join(base, 'Copies', copy, 'others/files', name(file)), 'other')
-  for (const file of ['fine.txt', 'hurt.txt', 'gone.key']) fs.rmSync(path.join(base, name(file)))
+  put(name('two.txt'), 'newer')
+  for (const file of ['fine.txt', 'hurt.txt', 'gone.key', 'big.bin']) fs.rmSync(path.join(base, name(file)))
   damage()
   const [first, ...more] = await opened(at)
   assert.deepEqual(more, [])
@@ -210,15 +221,20 @@ test('after data is put back the owner is told what isn’t there, and not of wh
   const aside = path.join(base, 'Set aside', fs.readdirSync(path.join(base, 'Set aside'))[0])
   const paragraphs = first.message.split('\n\n')
   assert.match(paragraphs.shift(), /^The copy is from today at \d+:\d\d\s[AP]M\. Anything you wrote after that isn’t in it\.$/)
-  assert.deepEqual(paragraphs, ['Marlotte couldn’t use the data it had, because it was damaged. It’s kept, not deleted.', 'Some files couldn’t be put back.',
+  assert.deepEqual(paragraphs, ['Marlotte couldn’t use the data it had, because it was damaged. It’s kept, not deleted.',
+    'This file wasn’t in the copy, so it couldn’t be put back: big.bin.',
     'Marlotte never copies files that may hold a password or key, so this one wasn’t put back: gone.key. You may need to add it again.',
+    'Marlotte left this file as it is, because it may be newer. The copy’s version is with the data that was set aside: two.txt.',
     'You can go on working. If something you need is missing, ask First mate to look in the data that was set aside.',
-    `Kept in: ${aside}\nand in: ${path.join(base, 'Copies', copy)}\nFiles: hurt.txt`])
+    `Kept in: ${aside}`, `This file couldn’t be put back, and is in the copy: hurt.txt.\nThe copy: ${path.join(base, 'Copies', copy)}`])
   assert.deepEqual([first.folder, first.calm], [aside, true])
-  assert.equal(read(path.join(base, name('fine.txt'))), 'fine')
+  assert.deepEqual([read(path.join(base, name('fine.txt'))), read(path.join(base, name('two.txt'))), read(path.join(aside, name('two.txt')))], ['fine', 'newer', 'older'])
+  // What it names is there however many copies come after it on the same day.
+  for (let n = 0; n < 40; n++) { put(name('n.txt'), 'v' + n); keep.copyNow([]) }
+  assert.ok(keep.all().length < 35 && fs.existsSync(path.join(base, 'Copies', copy, 'others/files', name('hurt.txt'))))
   damage()
   const [second] = await opened(at)
-  assert.doesNotMatch(second.message, /shut|fine|hurt|whole|gone/)
+  assert.doesNotMatch(second.message, /shut|fine|hurt|whole|gone|big|two/)
   assert.deepEqual(await opened(at), [])
 })
 
@@ -245,9 +261,13 @@ test('one that is damaged in the copy as a cut-off move goes on is named', async
   put(name('one.txt'), 'one')
   bringer(spec, keep).back(from)
   assert.throws(() => bringer(spec, keep, step => { if (step === 'going') throw Error('killed') }).back(from), /killed/)
-  fs.writeFileSync(path.join(base, 'Copies', keep.all().at(-1), 'others/files', name('one.txt')), 'other')
-  const [told] = await opened(at), copy = path.join(base, 'Copies', fs.readdirSync(path.join(base, 'Copies')).find(copy => told.message.includes(copy)))
-  assert.equal(told.message, `Everything else was moved. These files are damaged, so they weren’t put in place. They’re kept, not deleted.\n\nAsk First mate to look at them.\n\nKept in: ${copy}\nFiles: one.txt`)
+  const copy = path.join(base, 'Copies', keep.all().at(-1)), bringing = path.join(base, 'bringing'), mark = path.join(copy, 'named')
+  fs.writeFileSync(path.join(copy, 'others/files', name('one.txt')), 'other')
+  // Killed at the last moment, it is told at the next start. It is never done with that copy unmarked.
+  assert.throws(() => bringer(spec, keep, step => { if (step === 'said') throw Error('killed') }).finish(), /killed/)
+  assert.deepEqual([fs.existsSync(bringing), fs.existsSync(mark)], [true, false])
+  const [told] = await opened(at)
+  assert.equal(told.message, `Everything else was moved. These files are damaged or can’t be read, so they weren’t put in place. They’re kept, not deleted.\n\nAsk First mate to look at this.\n\nKept in: ${copy}\nFiles: one.txt`)
   assert.equal(told.folder, copy)
-  assert.ok(fs.existsSync(path.join(copy, 'brought')), 'no later copy takes its place')
+  assert.ok(fs.existsSync(mark), 'no later copy takes its place')
 })

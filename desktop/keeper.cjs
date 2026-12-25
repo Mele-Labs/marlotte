@@ -197,9 +197,9 @@ const more = extras({ copies, write, sync: file => sync(file) })
 const manifest = copy => JSON.parse(fs.readFileSync(path.join(copies, copy, 'manifest.json')))
 const inCopy = (copy, file = 'fleet.sqlite') => path.join(copies, copy, file)
 // In a copy that stays until the owner deletes it: from before something was brought (scripts/try-marlotte bring has which
-// Voyages, bring-work.cjs its own record), of what was brought, and from before going back, with where the folder was kept.
-const BEFORE = 'before-bring', BROUGHT = 'brought', UNDONE = 'before-restore'
-const stays = copy => [BEFORE, BROUGHT, UNDONE].some(mark => fs.existsSync(inCopy(copy, mark)))
+// Voyages, bring-work.cjs its own record), of what was brought, from before going back, with where the folder was, and one an alert names.
+const BEFORE = 'before-bring', BROUGHT = 'brought', UNDONE = 'before-restore', NAMED = 'named'
+const stays = copy => [BEFORE, BROUGHT, UNDONE, NAMED].some(mark => fs.existsSync(inCopy(copy, mark))), hold = copy => { if (!fs.existsSync(inCopy(copy, NAMED))) write(inCopy(copy, NAMED), ''); sync(inCopy(copy, '.')) }
 // What a copy has beside its store: what makes it whole, and all of it.
 const own = copy => Object.fromEntries(Object.keys(manifest(copy).files).filter(file => file !== 'fleet.sqlite').map(file => [file, fs.readFileSync(inCopy(copy, file))]))
 const listed = copy => ({ ...own(copy), ...more.listed(copy) })
@@ -407,7 +407,7 @@ async function supervise({ engine: file, env, every = 60_000, say, tell, gone, b
     },
   }
 }
-return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, strange, disposable, attached, digest, write, fill, manifest, inCopy, listed, record: more.record, damaged: more.damaged, at, made, BEFORE, BROUGHT, UNDONE, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
+return { rowsIn, whole, sha, wait, names, text, sync, tables, columns, rows, saved, recorded, lost, sittings, reads, wordFiles, words, unknown, strange, disposable, attached, digest, write, fill, manifest, inCopy, listed, record: more.record, damaged: more.damaged, at, made, BEFORE, BROUGHT, UNDONE, hold, all, good, newest, trouble, format, moved, behind, put, copyNow, LACKING, answers, writing, asOwner, supervise }
 }
 
 module.exports = { keeper }

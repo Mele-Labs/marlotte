@@ -93,12 +93,12 @@ function holder(keep, { trial, moves, copy }) {
   return trial && fs.existsSync(trial.base) && fs.existsSync(keep.inCopy(copy, keep.BROUGHT)) ? 'trial' : 'unsure'
 }
 
-/** Says which files of `copy` were damaged there and so not put in place. Marked, that copy stays. */
-function hurt(keep, copy, tell) {
-  const files = keep.damaged(copy), mark = keep.inCopy(copy, keep.BROUGHT)
-  if (!files.length) return
-  if (!fs.existsSync(mark)) keep.write(mark, '')
-  tell(partMoved({ copy: path.dirname(mark), files, log: 'Damaged in the copy, and not put in place: ' + files.join(', ') }))
+/** Says which files of `copy` couldn't be put in place from it. It stays then, whatever comes after it. */
+function short(keep, copy, tell) {
+  const { hurt, lost } = keep.damaged(copy)
+  if (!hurt.length && !lost.length) return
+  keep.hold(copy)
+  tell(partMoved({ copy: path.dirname(keep.inCopy(copy)), hurt, lost, log: 'Not as they were in the copy, and not put in place: ' + [...hurt, ...lost].join(', ') }))
 }
 
 /** `at` is what keeper() is given, and `keep` what it gives back. `step` is for the tests, which stop at each one. */
@@ -124,7 +124,7 @@ function bringer(at, keep, step = () => {}) {
   const last = () => keep.all().filter(copy => fs.existsSync(keep.inCopy(copy, BEFORE))).at(-1)
 
   /** Empties what is written there, and fills it with what the copy has. It can begin again at any point. */
-  function takeIn({ copy, trial, moves }) {
+  function takeIn({ copy, trial, moves }, tell) {
     if (!keep.good(copy)) throw Error(`The copy ${path.join(copies, copy)} can’t be read`)
     const all = dir => { for (const entry of keep.names(dir)) { fs.rmSync(path.join(dir, entry), { recursive: true }); step('emptied ' + entry) } }
     all(path.join(base, home))
@@ -142,14 +142,16 @@ function bringer(at, keep, step = () => {}) {
     if (keep.digest(keep.saved(store), now) !== keep.manifest(copy).digest || keep.recorded(store) !== keep.recorded(keep.inCopy(copy))) throw Error('What was put there is not what was copied')
     if (trial && !moves) fs.rmSync(movedOf(trial), { force: true })
     step('said')
+    // Before the mark goes, as after that nothing looks at this copy again.
+    short(keep, copy, tell)
     unmark()
     step('done')
   }
 
   /** Begins to empty it, once all that is there is in `before`, as it is. If not, nothing has changed, and it says why not. */
-  function go(said) {
+  function go(said, tell = () => {}) {
     const missing = onlyThere({ base, home, profile, crew }, keep, said.before)
-    if (missing && !missing.length) { mark({ ...said, going: true }); step('going'); takeIn(said); return }
+    if (missing && !missing.length) { mark({ ...said, going: true }); step('going'); takeIn(said, tell); return }
     if (said.trial && said.moves) fs.rmSync(movedOf(said.trial), { force: true })
     drop(said)
     refuse('Something in this Marlotte is in no copy', `It would be lost, so nothing was changed. Try again, and if it says this again, show it to your crew:\n${missing?.map(file => path.join(base, file)).join('\n') ?? path.join(copies, said.before)}`, { missing })
@@ -170,8 +172,7 @@ function bringer(at, keep, step = () => {}) {
         throw error.said ? Object.assign(Error('Quit the trial Marlotte, then open this one again. Moving your work over was cut off, and it goes on once the trial is closed.'), { said: true, detail: '' }) : error
       }
       const where = holder(keep, said)
-      try { said.going ? takeIn(said) : go(said) } catch (error) { if (!error.said) throw error; tell(notMoved({ where, files: error.missing, log: `${error.message}. ${error.detail}` })); return false } finally { free() }
-      hurt(keep, said.copy, tell)
+      try { said.going ? takeIn(said, tell) : go(said, tell) } catch (error) { if (!error.said) throw error; tell(notMoved({ where, files: error.missing, log: `${error.message}. ${error.detail}` })); return false } finally { free() }
       return true
     }
     drop(said)

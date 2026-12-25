@@ -273,6 +273,15 @@ test('cut off, and something is here by then that is in no copy: it doesn’t go
     assert.equal(bringer(at, keeper(at)).finish(one => told.push(one)), false)
     assert.deepEqual(told.map(one => one.title), [back ? 'Your work is still in this Marlotte' : 'Your work is still in the trial Marlotte'])
     assert.match(told[0].message, /Files: late\.txt$/)
+    // By the command it says the same, and doesn't go on to move it again at once.
+    const other = fresh(), args = back ? ['--back'] : []
+    fs.rmSync(moved, { force: true })
+    if (back) well(run(other))
+    run(other, args, { BRING_STOP: back ? '4' : '5' })
+    fs.writeFileSync(path.join(other, HOSTS, 'late.txt'), 'late', { mode: 0o600 })
+    const was = state(other), out = run(other, args)
+    assert.deepEqual([out.status, out.stdout, state(other)], [1, '', was])
+    assert.ok(out.stderr.startsWith(told[0].title + '\n'))
     // The trial can be used again only if it has the work.
     assert.equal(fs.existsSync(moved), back)
     fs.rmSync(moved, { force: true })

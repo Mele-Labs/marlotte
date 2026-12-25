@@ -46,8 +46,8 @@ class Phase extends EventEmitter {
 }
 
 // Why, for the log.
-function stayed({ crew, runs }) {
-  const going = [crew.length && `the crew is at work: ${crew.join(', ')}`, runs.length && `${runs.length === 1 ? 'a command' : `${runs.length} commands`} the owner played still ${runs.length === 1 ? 'runs' : 'run'}`].filter(Boolean)
+function stayed({ crew, runs, merging }) {
+  const going = [crew.length && `the crew is at work: ${crew.join(', ')}`, runs.length && `${runs.length === 1 ? 'a command' : `${runs.length} commands`} the owner played still ${runs.length === 1 ? 'runs' : 'run'}`, merging && 'accepted work is going into the project'].filter(Boolean)
   return going.length ? ` while ${going.join(', and ')}` : ': a window has something it could not save'
 }
 
@@ -73,8 +73,8 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       const a = confirmed && asked.find((y) => y.name === x.name)
       return !a || (x.sending && !a.sending) || (x.granted && !a.granted) || x.runs?.some((id) => !a.runs?.includes(id))
     })
-  // What a quit would stop: who of the crew is at work, and the commands the owner played that still run.
-  const still = () => ({ crew: busy().filter((x) => x.working !== false).map((x) => x.name), runs: busy().flatMap((x) => (x.runs ?? []).map((id, n) => ({ role: x.name, id, command: x.commands?.[n] }))) })
+  // What a quit would stop: who of the crew is at work, the commands the owner played, and work going into the project.
+  const still = () => ({ crew: busy().filter((x) => x.working !== false).map((x) => x.name), runs: busy().flatMap((x) => (x.runs ?? []).map((id, n) => ({ role: x.name, id, command: x.commands?.[n] }))), merging: !!voyage?.merging?.() })
   function ask() {
     asked = busy()
     confirmed = false
@@ -104,8 +104,8 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       // quit that asks again or is cancelled leaves it working.
       await voyage?.idle?.()
       if (last && unseen().length) return !quiet() && ask()
-      // An update never stops a merge into the owner's project that began meanwhile. It waits for it (updates.cjs).
-      if (!phase.goes() || (phase.at === 'update' && voyage?.merging?.())) return false
+      // Only a person's quit stops a merge into the owner's project. An update waits for it (updates.cjs).
+      if (!phase.goes() || (quiet() && voyage?.merging?.())) return false
       if (last) attention?.close()
       // Nothing awaits between the check and the stop: an allow can't be
       // sent unseen while the journal closes.

@@ -95,11 +95,13 @@ test('an update closing by itself asks nothing and brings nothing forward when a
   assert.equal(await late.c.close([...late.made], true, 'update'), true)
 })
 
-test('an update never closes on accepted work that began to go into the project at the last moment, and a quit does', async () => {
+test('only a person’s quit closes on accepted work that began to go into the project at the last moment', async () => {
   let merging = false
-  const { c, log, made } = app({ voyage: log => ({ idle: async () => { merging = true }, merging: () => merging, close: async () => { log.push('voyage.close') } }) })
+  const notes = [], { c, log, made } = app({ notes, voyage: log => ({ idle: async () => { merging = true }, merging: () => merging, close: async () => { log.push('voyage.close') } }) })
   assert.equal(await c.close([...made], true, 'update'), false)
   assert.deepEqual([log, made[0].menu, c.closing], [['prepare a'], ['resume'], false])
+  await c.outside()
+  assert.deepEqual([log, notes], [['prepare a', 'prepare a'], ['Asked to quit from outside, and stayed open while accepted work is going into the project']])
   // The owner's own quit goes on. The merge is waited for as the journal closes (landing.cjs).
   assert.equal(await c.close([...made], true), true)
   assert.ok(log.includes('voyage.close') && log.at(-1) === 'exit 0')

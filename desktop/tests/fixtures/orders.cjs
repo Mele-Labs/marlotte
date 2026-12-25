@@ -35,6 +35,17 @@ function program({ it, bad, gate, closing }) {
   return mine
 }
 
+/** Accepted work going into the project. Only a person may cut that short. */
+function landing({ it, bad, gate }) {
+  let merging = false, shut = false
+  return {
+    idle: () => gate('the journal rests'), merging: () => merging,
+    close() { shut = true; if (merging && !it.person) bad('a merge is stopped though no person quit'); return gate('the merge ends or is stopped', () => { merging = false }) },
+    /** One ends, or one begins where it `can`. */
+    turn(can) { if (!shut) merging = can && !merging },
+  }
+}
+
 /** What has to hold when Marlotte closes. */
 function atExit({ it, bad, fails, press, engine, child, code }) {
   if (engine && !fails) bad('the Engine still runs at the end')
@@ -63,10 +74,9 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
   let engine = true, ended = false, child, crew = [], away = false, startable = true, closing = () => false
   // `unanswered`: a quit was asked for, and neither happened nor asked anything back.
   const it = { wrong, log, quit: false, unanswered: false }
-  const asked = async () => { it.quit = it.unanswered = false; return false }
-  const bad = what => wrong.push(what)
+  const bad = what => wrong.push(what), asked = async () => { it.quit = it.unanswered = false; return false }
   const gate = (name, value, steps = 0) => new Promise((go, no) => gates.push({ name, steps, open: () => { try { go(value?.()) } catch (error) { no(error) } } }))
-  const end = () => gate('the Engine stops for good', () => { engine = false; if (fails) throw Error('it would not stop') }, slow)
+  const voyage = landing({ it, bad, gate }), end = () => gate('the Engine stops for good', () => { engine = false; if (fails) throw Error('it would not stop') }, slow)
   const app = {
     exit(code) {
       if (ended) return
@@ -81,7 +91,7 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
   views.add(page)
   const role = { busy: () => crew.map(name => ({ name })), close: () => gate('the crew stops'), quit: () => gate('the crew stops') }
   const spec = {
-    held: () => gate('who is at work', () => ({ crew: [...crew], words })), relaunch, away: () => away || !views.size, changed() {}, say() {},
+    held: () => gate('who is at work', () => ({ crew: [...crew], words, merging: voyage.merging() })), relaunch, away: () => away || !views.size, changed() {}, say() {},
     installed: {
       data: ['--data', '/nowhere'], program: '/updater', launch: { launch: 'normal' },
       halt() { if (closing()) bad('a count stops the Engine while the page saves its last words'); return gate('the Engine stops', () => { engine = false }) },
@@ -96,7 +106,7 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
       return child = program({ it, bad, gate, closing: () => closing() })
     },
   }
-  const closers = { app, views, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: asked, leave: () => yes || asked() }
+  const closers = { app, views, voyage, windowOf: v => views.has(v) ? { isFocused: () => true, destroy() { views.delete(v); event('look'); if (!views.size) c.gone() } } : null, crew: role, why() {}, note: asked, leave: () => yes || asked() }
   it.restore = pressed(timers)
   it.gates = gates
   const { own, c } = (join ?? joined)({ spec, closers, end, views, relaunch })
@@ -104,13 +114,14 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
   const tick = () => { for (const [id, go] of [...timers]) { timers.delete(id); go() } }
   const events = {
     cancel() { if (views.size && !ended) { it.pressed = it.cancelling = true; void own.act('cancel').catch(() => {}); it.cancelling = false } },
-    quit() { if (!ended) { it.quit = it.unanswered = true; void c.close([...views], true) } },
+    quit() { if (!ended) { it.person = it.quit = it.unanswered = true; void c.close([...views], true) } },
     sigterm() { if (!ended) { it.quit = it.unanswered = true; void c.outside() } },
     hide() { away = true; void own.window() },
     show() { away = false; void own.window() },
     dies() { if (child?.up && !child.told) { child.up = false; child.emit('close') } },
     reason() { if (child?.up && !child.told) { child.up = false; child.hears('{"error":"there is no room","kind":"noRoom"}\n'); child.emit('close') } },
     words() { words = !words },
+    merge() { voyage.turn(engine) },
     unstartable() { startable = false },
     crew() { crew = crew.length ? [] : ['engineer'] },
     time() { tick(); void own.window() },
@@ -139,6 +150,7 @@ function world({ press = 'bringBack', refuses = 0, slow = 0, fails = false, word
     crew = []
     refuses = 0
     words = false
+    voyage.turn(false)
     const still = () => gates.length || (!ended && (timers.size || (child?.up && !child.ready)))
     for (let n = 0; n < 40 && still(); n++) await it.step()
     void own.window()
@@ -182,6 +194,6 @@ async function order(plan, how) {
     return await it.finish()
   } finally { it.restore() }
 }
-const EVENTS = ['cancel', 'quit', 'sigterm', 'hide', 'show', 'dies', 'unstartable', 'crew', 'time', 'words', 'reason']
+const EVENTS = ['cancel', 'quit', 'sigterm', 'hide', 'show', 'dies', 'unstartable', 'crew', 'time', 'words', 'reason', 'merge']
 
 module.exports = { order, world, EVENTS }

@@ -63,15 +63,17 @@ async function begin(spec) {
     fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
     for (const end of ['-wal', '-shm', '']) if (fs.existsSync(store + end)) fs.renameSync(store + end, path.join(aside, 'fleet.sqlite' + end))
     const { both, stuck } = putBack({ base: spec.base, files: keep.listed(last), aside, strange: keep.strange, write: keep.write })
+    const copy = path.join(spec.copies, last), { log, ...files } = noted({ base: spec.base, both, stuck, damaged: keep.damaged(last), left: keep.record(last).left, copy })
+    // Once the store is in place nothing would bring this back, and later copies would take the place of this one.
+    if (files.inCopy.length) keep.hold(last)
     const part = store + '.part'
     fs.rmSync(part, { force: true })
     keep.write(part, fs.readFileSync(keep.inCopy(last)))
     fs.renameSync(part, store)
     keep.sync(home)
-    const { log, ...more } = noted({ base: spec.base, both, stuck, damaged: keep.damaged(last), left: keep.record(last).left, copy: path.join(spec.copies, last) })
     const kept = keep.names(aside).length > 0
     if (!kept) fs.rmdirSync(aside)
-    note(dataBack({ at: keep.at(last), wrong, aside: kept ? aside : undefined, ...more, log: [`The data that was in use ${wrong}. The copy is ${last}.`, log].filter(Boolean).join('\n') }))
+    note(dataBack({ at: keep.at(last), wrong, aside: kept ? aside : undefined, copy, files, log: [`The data that was in use ${wrong}. The copy is ${last}.`, log].filter(Boolean).join('\n') }))
   }
   if (fs.existsSync(store)) {
     doing('copy')
