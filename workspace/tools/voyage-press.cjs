@@ -10,7 +10,7 @@ const home = os.homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 const { quiz, journal, conversation } = require('../../desktop/tests/fixtures/quiz-journal.cjs')
-const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs')
+const { pagesEngine } = require('../../desktop/tests/fakes/pages-engine.cjs'), { pages: pagesHost } = require('../../desktop/pages-main.cjs'), acted = require('./acted.cjs')
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: voyage-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
@@ -65,7 +65,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', reduced, lis
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.waiting ? 'waiting' : t.working ? 'working' : 'idle', since: at, stopping: false, ...run, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], order: lines.map(x => x.id),
-    items: lines.map(i => { const card = host.card(i), given = host.given?.(i); return { ...i, rev, ...given, ...(i.kind === 'you' && !i.heard && !i.stuck && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
+    items: lines.map(i => { const card = host.card(i), given = host.given?.(i); return { ...acted(i), rev, ...given, ...(i.kind === 'you' && !i.heard && !i.stuck && !run.on?.includes(i.id) ? { queued: true } : {}), ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   // Send, as own-session.cjs answers it: the message is in the conversation at once.
   await context.exposeFunction('__act', r => {
     calls.push(['own', r])

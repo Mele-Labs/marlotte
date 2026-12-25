@@ -10,7 +10,8 @@ const { among, contents, failures, seems, spells, stretches, nowOf, saidOf, didH
 
 let n = 0
 const at = s => new Date(Date.parse('2026-12-20T10:00:00Z') + s * 1000).toISOString()
-const tool = (name, input = {}, more) => ({ kind: 'tool', id: 't' + ++n, use: 'u' + n, at: at(n), name, input, output: 'ok', ...more })
+const { seen } = require('../agents/index.cjs').first, given = i => ({ ...i, action: i.action ?? seen(i) })
+const tool = (name, input = {}, more) => given({ kind: 'tool', id: 't' + ++n, use: 'u' + n, at: at(n), name, input, output: 'ok', ...more })
 const you = (id, s, more) => ({ kind: 'you', id, at: at(s), text: 'Words', ...more }), idle = { state: 'idle' }, busy = { state: 'working' }
 const text = html => html.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(/ \./g, '.').trim(), ran = (command, more) => tool('Bash', { command }, more), bad = { error: true, output: 'no' }
 

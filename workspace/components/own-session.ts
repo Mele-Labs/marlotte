@@ -129,7 +129,7 @@ const ours: Record<string, [Icon, (x: Input, name: string | undefined, i: OwnToo
   report_read: ['doc', x => ['Reading note', 'Read note', String(x.report)]],
   report_reply: ['doc', x => ['Replying to note', 'Replied to note', String(x.report)]],
 }
-const mine = (i: OwnTool) => /^mcp__marlotte__(.+)$/.exec(i.name)?.[1]
+const mine = (i: OwnTool) => i.action?.kind === 'ours' ? i.action.tool : /^mcp__marlotte__(.+)$/.exec(i.name)?.[1]
 // What a session looks up for itself, which says nothing to the owner once it worked.
 export const chores = new Set(['ToolSearch', 'TaskList', 'TaskGet'])
 // What a program it left running printed. Reading that works even when the program failed, so the session gives its
@@ -183,7 +183,7 @@ function happened(i: OwnTool, page: Pick<OwnPage, 'folder' | 'project'>, name?: 
   if (i.name === 'TaskCreate') return { icon: 'pending', verb: 'To do', subject: str(x.subject) }
   if (i.name === 'TaskUpdate') return { icon: x.status === 'completed' && !cut ? 'done' : 'pending', verb: cut ? 'Updating' : x.status === 'completed' ? 'Done' : x.status === 'in_progress' ? 'Started' : 'Updated', subject: i.about ?? 'a task' }
   if (i.name === 'ExitPlanMode') return { icon: 'overview', verb: 'Plan', subject: '' }
-  const mcp = /^mcp__(.+?)__(.+)$/.exec(i.name), our = mine(i)
+  const mcp = i.action?.kind === 'server' ? ['', i.action.server, i.action.tool] : /^mcp__(.+?)__(.+)$/.exec(i.name), our = mine(i)
   if (our) {
     if (!Object.hasOwn(ours, our)) return { icon: 'engine', verb: on ? 'Working in Marlotte' : 'Worked in Marlotte', subject: '' }
     const [mark, line] = ours[our], [doing, did, subject = ''] = line(x, name, i)

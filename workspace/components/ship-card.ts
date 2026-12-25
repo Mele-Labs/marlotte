@@ -29,7 +29,7 @@ const whole = (s: string) => s.replace(/(\d) (?=[a-zA-Z])/g, '$1' + String.fromC
 const sum = (d: string, sign: string) => d.split('\n').filter(l => l.startsWith(sign)).length
 const diffs = (all: readonly OwnTool[]) => all.flatMap(i => { const a = actionOf(i); return a.kind === 'edit' ? a.files.map(f => f.diff ?? '') : [] }).join('\n')
 const delta = (all: readonly OwnTool[]) => { const d = diffs(all); return d.trim() ? `<small data-delta>+${sum(d, '+')} −${sum(d, '-')}</small>` : '' }
-// What an agent that isn't Claude Code gives is shown by what it was.
+// An action that came with no name of a tool is shown by what it was.
 function bodyOf(i: OwnTool, inner: string): string {
   if (i.name) return behind(i, inner)
   const a = actionOf(i), out = i.output ? pre(i.output, i.error ? 'Error' : 'Output') : ''

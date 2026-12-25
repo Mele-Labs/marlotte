@@ -36,13 +36,13 @@ const { said, heard, passage } = require('./own-engine.cjs')
 const { commands } = require('./command-run.cjs')
 const { commentsOf } = require('./comments.cjs')
 const { commandsOf, afterMessages, runIds, recordOf, terminalEnv, played } = require('./own-runs.cjs')
-const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs'), { turnsIn, turnOver } = require('./own-turns.cjs')
+const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs'), { turnOver } = require('./own-turns.cjs')
 const messages = require('./own-messages.cjs')
 const { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
 const { TOOL, voyageOf } = require('./quiz.cjs')
 const kept = require('./work.cjs')
-const { agents } = require('./agents/index.cjs'), agent = agents.claude
+const { agents, first: agent } = require('./agents/index.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
 // Said to a message or a start for someone still in the old folder. His words stay in the box.
@@ -385,7 +385,7 @@ function open(cfg, o) {
   function weave(r, items, { rows, helper }) {
     const yours = new Map(items.flatMap(i => i.kind === 'you' ? r.book.own(i.id).map(uuid => [uuid, i]) : [])), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.filter(o => o.who === 'role').map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...owing(r).filter(p => !r.going.has(p.id)).map(p => ({ ...stuck(p), ...shotsOf(p) }))], tools = new Map()
     // Rows can share a time. Their order in the record decides then.
-    const turn = new Map(), turns = turnsIn(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1); return turns.told(i) }
+    const turn = new Map(), turns = agent.turnsIn(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1); return turns.told(i) }
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
     const next = (list, test) => { const n = list.findIndex(test); return n < 0 ? undefined : list.splice(0, n + 1).at(-1) }
     const whole = new Set(rows.flatMap(x => x.type === 'assistant' ? x.message.content.map(b => b.text?.trim()) : []))
@@ -1487,7 +1487,7 @@ function open(cfg, o) {
     const r = role(name)
     const lines = i => {
       const { last, seq, keys, read, stands, ended, lost, ...rest } = i, card = quiz?.card(i), given = quiz?.given(i)
-      return { ...rest, ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...given, ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
+      return { ...rest, ...(i.kind === 'tool' ? { action: i.action ?? agent.seen(i) } : {}), ...runs.now(i), ...toldApart(i, carriedBy(r, i)), ...(card ? { card } : {}), ...given, ...(i.kind === 'role' && !i.writing && i.text.includes('```') ? { commands: commands(i.text) } : {}) }
     }
     return { rev: revision, name, title: r.title, state: r.state, since: r.since, stopping: !!r.cutting,
       ...(working(r) ? { began: r.turnBegan, heard: r.heard, on: on(r), ...(r.making ? { making: r.making } : {}) } : {}), ...(r.lastTurn ? { ended: r.lastTurn } : {}), sample, project: r.project, works: runs.where(r), read: notes.read(r), name_of_project: r.project && basename(r.project), folder: r.folder,

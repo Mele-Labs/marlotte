@@ -1,7 +1,8 @@
 'use strict'
 // Where each turn of the owner's own Claude Code ends, as it happens and from its record, against fakes/own-claude.cjs.
+// What was done in them is an action any agent can have done, for the page to draw from.
 const { test } = require('node:test'), assert = require('node:assert/strict')
-const { real, session, wait } = require('./fakes/own-world.cjs'), { turnsIn, turnOver } = require('../own-turns.cjs')
+const { real, session, wait } = require('./fakes/own-world.cjs'), { turnOver } = require('../own-turns.cjs'), { turnsIn } = require('../agents/claude/record.cjs')
 
 test('the last line of each turn ends it, and no other, also once it is opened again', { timeout: 60_000, skip: real && 'counts what the stand-in says' }, async () => {
   const me = await session('turns')
@@ -21,10 +22,13 @@ test('the last line of each turn ends it, and no other, also once it is opened a
   const shown = p => p.map(i => [i.kind, i.text ?? i.name, !!i.ends]), before = shown(me.order()), after = before.flatMap(([, , ends], n) => ends ? [before[n + 1]?.[0]] : [])
   assert.deepEqual([after.at(-1), new Set(after.slice(0, -1))], [undefined, new Set(['you'])], JSON.stringify(before))
   assert.ok(after.length >= 3)
+  const acts = p => p.filter(i => i.kind === 'tool').map(i => i.action), did = acts(me.order())
+  assert.ok(did.length && did.every(a => a?.kind) && ['helper', 'edit'].every(kind => did.some(a => a.kind === kind)), JSON.stringify(did))
   await me.s.close()
   const back = await session('turns')
   await back.read()
   assert.deepEqual(shown(back.order()), before)
+  assert.deepEqual(acts(back.order()), did)
   await back.s.close()
 })
 

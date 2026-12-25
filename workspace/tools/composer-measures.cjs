@@ -49,8 +49,8 @@ const buttons = async (s, width) => [['a button’s name goes away after a press
   ...width < 768 ? [] : [['for a finger the row’s buttons are 44, at any width', await finger(s, width)]]]
 // What he refused, or what went away before he answered.
 async function refused(s, check) {
-  const never = [['Bash', { command: 'rm -rf build' }], ['Edit', { file_path: '/example/harbor/src/a.ts', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '/example/harbor/src/b.ts', content: 'b' }], ['WebFetch', { url: 'https://example.invalid/tides' }], ['mcp__marlotte__page_make', { title: 'Tides' }], ['Read', { file_path: '/example/harbor/c.txt' }]]
-  for (const state of ['denied', 'withdrawn']) for (const [name, input] of never) await s.add({ kind: 'tool', use: state + name, name, input, error: state === 'denied', ask: { state } })
+  const never = [['Bash', { command: 'rm -rf build' }], ['Edit', { file_path: '/example/harbor/src/a.ts', old_string: 'a', new_string: 'b' }], ['Write', { file_path: '/example/harbor/src/b.ts', content: 'b' }], ['WebFetch', { url: 'https://example.invalid/tides' }], ['', { title: 'Tides' }, { kind: 'ours', tool: 'page_make' }], ['Read', { file_path: '/example/harbor/c.txt' }]]
+  for (const state of ['denied', 'withdrawn']) for (const [name, input, action] of never) await s.add({ kind: 'tool', use: state + name, name, input, action, error: state === 'denied', ask: { state } })
   await s.rest(); const folded = await s.page.locator('[data-did-done]').innerText()
   // One line says it for all of them, and opened, each says its own.
   for (const one of await s.page.locator('[data-did-done] [data-work-count]').all()) { await one.click(); await s.rest() }

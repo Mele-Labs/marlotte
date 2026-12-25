@@ -16,7 +16,7 @@ const { quiz, journal, conversation, Moved } = require('../../desktop/tests/fixt
 const ORIGIN = 'https://development.test/', [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: cards-press.cjs <staged src> [folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
-const pieces = require('./pieces.cjs')
+const pieces = require('./pieces.cjs'), acted = require('./acted.cjs')
 const results = [], check = (name, ok, seen) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
 const at = '2026-12-23T15:00:00Z', HERE = 'reminders', NEW = 'build-something-really-cool', COOL = 'Build something really cool'
 
@@ -54,7 +54,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', kept = {} } 
   })
   await context.exposeFunction('__page', () => (lines.forEach(x => { if (broken) throw Error('broken'); x.id ??= 'i' + ++n }), { rev, name: 'first-mate', title: 'First mate', state: t.working ? 'working' : 'idle', since: at, on: t.on, stopping: false, sample: false, project: '/example/harbor', name_of_project: 'harbor', folder: '/example/harbor',
     copy: true, session: true, mode: 'default', modes: ['default'], model: 'default', models: [{ value: 'default', name: 'Example' }], commands: [], ...run, order: lines.map(x => x.id),
-    items: lines.map(i => { const card = host.card(i), given = host.given(i); return { ...i, rev, ...given, ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
+    items: lines.map(i => { const card = host.card(i), given = host.given(i); return { ...acted(i), rev, ...given, ...(card ? { card: { ...card, ...(lost ? { lost: true } : {}) } } : {}) } }) }))
   await context.addInitScript(({ preload }) => {
     const on = {}, sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }

@@ -1,6 +1,6 @@
 // What an agent did, as an action any agent can have done, and the words for it. The kinds are those each agent's
-// boundary gives (docs/design/tool-calls/README.md). A session that gives none is Claude Code's, whose own names are
-// turned into them here, once. Nothing that draws a turn's work goes by the name of an agent or of its tool.
+// boundary gives (docs/design/tool-calls/README.md), and the session gives them with each line. Nothing that draws a
+// turn's work goes by the name of an agent or of its tool.
 import { escape as e, icon, type Icon } from '../design/ui'
 import { gist, plainly, script } from './commands'
 import { toolLamp, type Lamp } from './lamp'
@@ -11,29 +11,8 @@ import type { Action } from '../model/action'
 type Where = Pick<OwnPage, 'folder' | 'project'>
 
 const str = (v: unknown) => typeof v === 'string' ? v : ''
-const signed = (s: unknown, sign: string) => str(s) ? str(s).replace(/\n$/, '').split('\n').map(l => sign + l) : []
-const changed = (x: Record<string, unknown>) => [...signed(x.old_string, '-'), ...signed(x.new_string ?? x.new_source ?? x.content, '+')]
-function claude(i: OwnTool): Action {
-  const x = i.input, [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(i.name) ?? [], about = str(x.description) || undefined
-  if (server) return server === 'marlotte' ? { kind: 'ours', tool } : { kind: 'server', server, tool }
-  switch (i.name) {
-    case 'Read': return { kind: 'read', paths: [str(x.file_path)] }
-    case 'Edit': case 'MultiEdit': case 'Write': case 'NotebookEdit':
-      return { kind: 'edit', files: [{ path: str(x.file_path ?? x.notebook_path), change: i.name === 'Write' ? 'add' : 'update', diff: i.patch ?? [x, ...Array.isArray(x.edits) ? x.edits : []].flatMap(changed).join('\n') }] }
-    case 'Bash': return { kind: 'run', command: str(x.command), about }
-    case 'Grep': case 'Glob': return { kind: 'search', words: str(x.pattern) }
-    case 'WebSearch': return { kind: 'web', query: str(x.query) }
-    case 'WebFetch': return { kind: 'web', url: str(x.url) }
-    case 'Task': case 'Agent': return { kind: 'helper', asked: str(x.prompt), about }
-    case 'Skill': return { kind: 'skill', name: str(x.skill ?? x.command) }
-    case 'TodoWrite': return { kind: 'todo', items: Array.isArray(x.todos) ? x.todos : [] }
-    case 'TaskCreate': case 'TaskUpdate': return { kind: 'todo' }
-    case 'AskUserQuestion': return { kind: 'question' }
-    case 'ExitPlanMode': return { kind: 'plan', text: str(x.plan) }
-  }
-  return { kind: 'other', name: i.name }
-}
-export const actionOf = (i: OwnTool): Action => i.action ?? claude(i)
+
+export const actionOf = (i: OwnTool): Action => i.action ?? { kind: 'other', name: i.name }
 export const isHelper = (i: OwnTool) => actionOf(i).kind === 'helper'
 
 // How it stands. `left` is one it started and left running, which only its helpers and commands can be.
@@ -127,7 +106,7 @@ export function saysHTML(i: OwnTool, page: Where, stands: State = stateOf(i)): s
   return [e(s === 'wait' ? yetTo(l.verb) : l.verb), l.subject && (l.code ? code(l.subject) : e(l.subject))].filter(Boolean).join(' ')
 }
 export const askedOf = (i: OwnTool) => { const a = actionOf(i); return a.kind === 'helper' ? a.about ?? a.asked.trim().split('\n')[0] : '' }
-const named = (i: OwnTool, a: Action): OwnTool => i.name ? i : { ...i, name: a.kind === 'ours' ? 'mcp__marlotte__' + a.tool : a.kind === 'server' ? `mcp__${a.server}__${a.tool}` : a.kind === 'skill' ? 'Skill' : a.kind === 'other' ? a.name : 'TaskUpdate', input: a.kind === 'skill' ? { skill: a.name } : i.input }
+const named = (i: OwnTool, a: Action): OwnTool => i.name ? i : { ...i, name: a.kind === 'ours' || a.kind === 'server' ? '' : a.kind === 'skill' ? 'Skill' : a.kind === 'other' ? a.name : 'TaskUpdate', input: a.kind === 'skill' ? { skill: a.name } : i.input }
 export const plain = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '\'').replace(/&amp;/g, '&')
 // These say in their own words that they didn't happen.
 export const saysNot = (i: OwnTool) => ['read', 'edit'].includes(actionOf(i).kind) || kindOf(i) === 'web'

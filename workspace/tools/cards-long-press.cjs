@@ -60,11 +60,11 @@ const spoken = async ({ part, start, check, text, fits, HERE }, browser) => {
 }
 const chained = async ({ part, start, check, text, fits }, browser) => {
   // Messages and work by turns: a short one heads the work after it, any other stays a message, and each part that is
-  // over is one line under it. Five helpers are one row. What an agent that isn't Claude Code gives is drawn the same.
+  // over is one line under it. Five helpers are one row. What an agent gives with no name of a tool is drawn the same.
   for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [390, 'fieldnotes'], [390, 'midnight']]) await part(`long turn in parts ${width} ${theme}`, async () => {
     const name = `long turn in parts ${width} ${theme}`, s = await start(browser, { width, theme }), { page } = s, card = page.locator('[data-own-item=work][data-on]'), parts = page.locator('[data-did-part]')
     const from = Date.now() - 4e5, at = t => new Date(from + t * 1000).toISOString(), role = (words, t, more) => s.add({ kind: 'role', text: words, at: at(t), ...more })
-    // As desktop/codex-session.cjs would give it: an action and no name of a tool.
+    // An action and no name of a tool.
     const does = (action, t, more = {}) => s.add({ kind: 'tool', use: 'c' + s.lines.length, name: '', input: {}, action, output: 'ok', at: at(t), ended: at(t + 3), ...more })
     const command = 'cd /example/harbor && npx vitest run --config packages/charts/vitest.config.ts --reporter dot 2>&1 | tail -40'
     try {

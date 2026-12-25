@@ -35,10 +35,10 @@ const can = has({
 
 // What each kind of action has, beside its `use`. An ended one has `output`, and `error` or `declined` where it was that.
 const ACTIONS = {
-  read: { paths: list(words) }, search: { words }, run: { command: words },
+  read: { paths: list(words) }, search: { words }, run: { command: words, about: maybe(words) },
   edit: { files: list(has({ path: words, change: one('add', 'update', 'delete'), diff: maybe(words) })) },
-  web: { query: maybe(words), url: maybe(words) }, helper: { asked: words }, skill: { name: words }, plan: { text: words },
-  todo: { items: list(has({ text: words, state: one('done', 'running', 'waiting') })) }, question: {},
+  web: { query: maybe(words), url: maybe(words) }, helper: { asked: words, about: maybe(words) }, skill: { name: words }, plan: { text: words },
+  todo: { items: maybe(list(has({ text: words, state: one('done', 'running', 'waiting') }))) }, question: {},
   ours: { tool: words }, server: { server: words, tool: words }, other: { name: words },
 }
 const action = v => has({ use: words, kind: v => Object.hasOwn(ACTIONS, v) })(v) && has(ACTIONS[v.kind])(v)
