@@ -22,7 +22,8 @@ test('data that was put back: from when, why, what to do, and where the old data
   const gone = said({ wrong: 'is gone', aside: undefined })
   assert.deepEqual([gone.detail, gone.buttons], [`${from}\n\nMarlotte couldn’t find its data.`, ['OK']])
   const files = said({ wrong: 'is gone', aside: undefined, only: copy, files: ['a/one.txt', 'two.txt'], keys: ['b/my.key'] })
-  assert.equal(files.detail, `${from}\n\nMarlotte couldn’t find its data.\n\nSome files couldn’t be put back.\n\nNo copy has a file that holds a key or is named like one, so this wasn’t put back: my.key.\n\nKept in: ${copy}\nFiles: one.txt, two.txt`)
+  assert.equal(files.detail, `${from}\n\nMarlotte couldn’t find its data.\n\nSome files couldn’t be put back.\n\nMarlotte never copies files that may hold a password or key, so this one wasn’t put back: my.key. You may need to add it again.\n\nKept in: ${copy}\nFiles: one.txt, two.txt`)
+  assert.match(said({ wrong: 'is gone', keys: ['my.key', '.env'] }).detail, /or key, so these weren’t put back: my\.key, \.env\. You may need to add them again\./)
 })
 
 test('a move that didn’t go on: where the work is, as far as that is known', () => {

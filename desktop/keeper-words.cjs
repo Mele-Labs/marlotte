@@ -25,7 +25,7 @@ function dataBack({ at, wrong, aside, only, files, keys, log, now }) {
   return { title: 'Marlotte put your data back from its last copy', calm: true, folder: kept[0], log, message: joined([
     `The copy is from ${when(at, now)}. Anything you wrote after that isn’t in it.`, WRONG[wrong],
     files.length ? 'Some files couldn’t be put back.' : '',
-    keys.length ? `No copy has a file that holds a key or is named like one, so this wasn’t put back: ${keys.map(file => path.basename(file)).join(', ')}.` : '',
+    keys.length ? `Marlotte never copies files that may hold a password or key, so ${keys.length > 1 ? 'these weren’t' : 'this one wasn’t'} put back: ${keys.map(file => path.basename(file)).join(', ')}. You may need to add ${keys.length > 1 ? 'them' : 'it'} again.` : '',
     aside ? 'You can go on working. If something you need is missing, ask First mate to look in the data that was set aside.' : '',
     [kept.length ? 'Kept in: ' + kept.join('\nand in: ') : '', names(files)].filter(Boolean).join('\n')]) }
 }

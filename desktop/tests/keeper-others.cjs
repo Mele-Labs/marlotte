@@ -211,7 +211,7 @@ test('after data is put back the owner is told what isn’t there, and not of wh
   const paragraphs = first.message.split('\n\n')
   assert.match(paragraphs.shift(), /^The copy is from today at \d+:\d\d\s[AP]M\. Anything you wrote after that isn’t in it\.$/)
   assert.deepEqual(paragraphs, ['Marlotte couldn’t use the data it had, because it was damaged. It’s kept, not deleted.', 'Some files couldn’t be put back.',
-    'No copy has a file that holds a key or is named like one, so this wasn’t put back: gone.key.',
+    'Marlotte never copies files that may hold a password or key, so this one wasn’t put back: gone.key. You may need to add it again.',
     'You can go on working. If something you need is missing, ask First mate to look in the data that was set aside.',
     `Kept in: ${aside}\nand in: ${path.join(base, 'Copies', copy)}\nFiles: hurt.txt`])
   assert.deepEqual([first.folder, first.calm], [aside, true])
