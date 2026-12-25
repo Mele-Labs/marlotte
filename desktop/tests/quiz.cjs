@@ -677,7 +677,7 @@ test('an approval the journal never got is kept with Send, and never for a newer
     w.mode(''); if (newer) w.plan(V, ['Email it'], { over: true })
     await w.restart(); const again = talk(w.app.host); await w.app.resume()
     const a = w.quiz().approval
-    assert.deepEqual([w.given().length, a.kept?.choice, !!a.open, !!a.missed], [0, newer ? undefined : 'Approve', true, newer])
+    assert.deepEqual([w.given().length, a.kept?.choice, !!a.open, !!a.missed, w.app.host.brief(V).plan], [0, newer ? undefined : 'Approve', true, newer, newer ? 'approve' : 'approved'])
     assert.equal(await w.app.host.send(V), !newer); await w.app.idle(); await w.app.idle()
     assert.deepEqual([w.given().length, again.thread.length], newer ? [0, 0] : [1, 1])
   }

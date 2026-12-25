@@ -465,7 +465,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
       // Only for the list, which counts a question they were done with too.
       const waiting = rows.filter(r => r.now.body.status === 'requested').length + (plan?.asked ? 1 : 0), has = question => rows.some(r => r.asked.body.question === question) || (!!plan?.asked && question === QUESTION.question)
       if (!left.length && !unsent && !approve) return rows.some(r => r.answer?.passed) ? { none: true, waiting, has } : undefined
-      return { left: left.length, total: rows.length, ...(approve ? { plan: plan.open ? 'approve' : 'unsent' } : {}), ...(left.length ? { next: (left.find(r => !r.answer) ?? left[0]).shown.question, at: left.map(r => r.asked.recorded_at).sort()[0] } : {}), ...(unsent ? { unsent } : {}),
+      return { left: left.length, total: rows.length, ...(approve ? { plan: plan.kept ? plan.kept.choice === APPROVE ? 'approved' : 'changes' : plan.open ? 'approve' : 'unsent' } : {}), ...(left.length ? { next: (left.find(r => !r.answer) ?? left[0]).shown.question, at: left.map(r => r.asked.recorded_at).sort()[0] } : {}), ...(unsent ? { unsent } : {}),
         // How many of them the journal still has waiting, and whether a question is one of them.
         waiting, has }
     },
