@@ -1,5 +1,10 @@
 import type { OwnDraft, OwnPicture } from '../components/own-session'
 
+// How many one message carries.
+export const CARRIES = 20
+// Whether one more goes along with this many. It says so when none does.
+export const fits = (n: number, says: { textContent: string | null }) => { if (n >= CARRIES) says.textContent = `One message can carry ${CARRIES}. Send this one first, or remove something.`; return n < CARRIES }
+
 // Pictures on their way into the message box. One shows once the box's record names it, so one that is seen is kept.
 export function pictures(o: { file(src: string): Promise<string | false>; changed(): void; room(): boolean; say(words: string): void; show(all: OwnPicture[]): void }) {
   let coming: OwnPicture[] = []
@@ -35,6 +40,13 @@ export function pictures(o: { file(src: string): Promise<string | false>; change
       for (const p of these) { here.get(p)!(p); here.delete(p) }
     },
   }
+}
+
+// What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
+export function sentFrom(field: HTMLTextAreaElement, sent: number) {
+  const { selectionStart: from, selectionEnd: to, selectionDirection: way } = field
+  field.value = field.value.slice(sent)
+  field.setSelectionRange(Math.max(0, from - sent), Math.max(0, to - sent), way)
 }
 
 const WORDS = 'Marlotte can’t keep these words on this Mac. Copy them before you quit.'

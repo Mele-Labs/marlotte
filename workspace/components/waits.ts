@@ -186,3 +186,6 @@ export function shortOf(w: Work | undefined, planned: boolean): string {
   if (planned) return w.how === 'failed' ? 'First mate couldn’t finish what you asked' : w.how === 'closed' ? 'First mate stopped before it was done' : ''
   return { cut: 'You stopped First mate before the plan was done', failed: 'First mate couldn’t finish the plan', closed: 'First mate stopped before the plan was done', done: 'First mate finished without a plan' }[w.how]
 }
+
+// The same line with its clock and its quiet words left out, which move by themselves.
+export const still = (html: string) => html.replace(/>\d+(:\d\d)+</g, '><').replace(/Nothing new for [^<]+/, '')

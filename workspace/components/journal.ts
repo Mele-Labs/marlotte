@@ -611,14 +611,14 @@ function changedFiles(h: Reported): string {
     ${w.files.map(f => changedFile(h.entry, f)).join('')}
     ${w.cut ? '<p class="journey-note">Only the first part of the changes is shown.</p>' : ''}</section>`
 }
-const pictures = (h: Reported) => {
+const pictures = (a: Assignment, h: Reported) => {
   const all = [...(h.work?.pictures ?? []).map(p => ({ ...p, kind: 'image' as const, state: 'ready', reason: '' })), ...(h.media ?? [])]
-  return all.length ? `<div data-result-pictures>${all.map(p => `<figure>${p.state === 'ready' ? `<div data-result-picture="${e(p.ticket)}" data-kind="${p.kind}" data-name="${e(p.name)}"></div>` : ''}<figcaption>${e(p.name)}${p.reason ? '. ' + e(p.reason) : ''}</figcaption></figure>`).join('')}</div>` : ''
+  return all.length ? `<div data-result-pictures>${all.map(p => `<figure>${p.state === 'ready' ? `<div data-result-picture="${e(p.ticket)}" data-kind="${p.kind}" data-name="${e(p.name)}" data-by="${e(a.holder.role)}" data-entry="${e(h.entry)}" data-said="${e(brief(h.outcome))}"></div>` : ''}<figcaption>${e(p.name)}${p.reason ? '. ' + e(p.reason) : ''}</figcaption></figure>`).join('')}</div>` : ''
 }
 // What was said of one result, and what is there to see of it.
 // The first paragraph is the result, and what follows is one thing each.
 const told = (text: string) => { const [first, ...more] = text.trim().split(/\n\s*\n/); return `<p data-outcome>${worded(first)}</p>${more.length ? `<ul data-outcome-more>${more.map(m => `<li>${worded(m)}</li>`).join('')}</ul>` : ''}` }
-const said = (a: Assignment, h: Reported) => `${told(h.outcome)}${changedFiles(h)}${pictures(h)}${h.claims.length
+const said = (a: Assignment, h: Reported) => `${told(h.outcome)}${changedFiles(h)}${pictures(a, h)}${h.claims.length
   ? `<h3>What ${e(doer(a))} checked</h3><ul>${h.claims.map(c => '<li>' + worded(c) + '</li>').join('')}</ul>` : ''}`
 
 // What an assignment's record holds: the handback, the checks, and the owner's accept or send-back.

@@ -23,7 +23,7 @@ export function inputs() {
     } else if (
       stat.isFile() &&
       (/^[\w/-]+\.ts$/.test(p) ||
-        p === 'design/theme.css' ||
+        /^design\/(theme|marks)\.css$/.test(p) ||
         /^blocks\/([a-z-]+\/)?[a-z]+\.css$/.test(p) ||
         /^design\/art\/[\w.-]+\.(png|svg)$/.test(p))
     ) {
@@ -189,14 +189,14 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/at-work-now.ts','browser/beside.ts','browser/closing-waits.ts','browser/command.ts','browser/comment-box.ts','browser/comment-threads.ts','browser/comments.ts','browser/cut-names.ts','browser/deck-raw.ts','browser/deck.ts','browser/development.ts','browser/edge.ts','browser/folded-work.ts','browser/foot-room.ts','browser/going.ts','browser/hints.ts','browser/life.ts','browser/long-quotes.ts','browser/menu.ts','browser/module-actions.ts','browser/new-voyage.ts','browser/note-mode.ts','browser/note-seats.ts','browser/notes.ts','browser/notices.ts','browser/own-cards.ts','browser/own-pictures.ts','browser/own-plays.ts','browser/own-session.ts','browser/page-drafts.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/passage.ts','browser/patch.ts','browser/plan-arrives.ts','browser/quiz.ts','browser/rail-rows.ts','browser/released.ts','browser/reports.ts','browser/said.ts','browser/settles.ts','browser/sheet.ts','browser/ship-card.ts','browser/stands.ts','browser/step-presses.ts','browser/talk-jumps.ts','browser/thing-menus.ts','browser/things.ts','browser/unfinished.ts','browser/updates.ts','browser/voyage-tabs.ts','browser/waits.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/at-work-now.ts','browser/beside.ts','browser/closing-waits.ts','browser/command.ts','browser/comment-box.ts','browser/comment-threads.ts','browser/comments.ts','browser/cut-names.ts','browser/deck-raw.ts','browser/deck.ts','browser/development.ts','browser/edge.ts','browser/folded-work.ts','browser/foot-room.ts','browser/going.ts','browser/hints.ts','browser/life.ts','browser/long-quotes.ts','browser/menu.ts','browser/module-actions.ts','browser/new-voyage.ts','browser/note-mode.ts','browser/note-seats.ts','browser/notes.ts','browser/notices.ts','browser/own-cards.ts','browser/own-pictures.ts','browser/own-plays.ts','browser/own-session.ts','browser/page-drafts.ts','browser/page-list.ts','browser/page-places.ts','browser/page-writer.ts','browser/palette.ts','browser/passage.ts','browser/patch.ts','browser/picture-board.ts','browser/picture-keeper.ts','browser/picture-marks.ts','browser/plan-arrives.ts','browser/quiz.ts','browser/rail-rows.ts','browser/released.ts','browser/reports.ts','browser/result-pictures.ts','browser/said.ts','browser/settles.ts','browser/sheet.ts','browser/ship-card.ts','browser/stands.ts','browser/step-presses.ts','browser/talk-jumps.ts','browser/thing-menus.ts','browser/things.ts','browser/unfinished.ts','browser/updates.ts','browser/voyage-tabs.ts','browser/waits.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }
 
-// The app's one stylesheet: the theme, then the blocks' own.
+// The app's one stylesheet: the theme, then a picture's marks and the blocks' own.
 export const styles = (src) =>
-  [...src].filter(([p]) => p === 'design/theme.css').concat([...src].filter(([p]) => /^blocks\/.*\.css$/.test(p))).map(([, css]) => css.toString()).join('\n')
+  [...src].filter(([p]) => p === 'design/theme.css').concat([...src].filter(([p]) => /^(design\/marks|blocks\/.*)\.css$/.test(p))).map(([, css]) => css.toString()).join('\n')
 
 // Adopted sinks only. Extend this scope with each migrated surface.
 export function checkPreferences(src) {

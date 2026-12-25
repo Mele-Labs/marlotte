@@ -38,7 +38,7 @@ const { commentsOf } = require('./comments.cjs')
 const { commandsOf, afterMessages, runIds, recordOf, terminalEnv, played } = require('./own-runs.cjs')
 const { transcript } = require('./own-transcript.cjs'), callsOf = require('./own-calls.cjs'), hooksOf = require('./own-hooks.cjs'), { turnOver } = require('./own-turns.cjs')
 const messages = require('./own-messages.cjs')
-const { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
+const { attached } = require('./marked-pictures.cjs'), { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
 const { TOOL, voyageOf } = require('./quiz.cjs'), { shown } = require('./moved.cjs')
 const kept = require('./work.cjs')
@@ -1250,11 +1250,10 @@ function open(cfg, o) {
     const said = i => i.kind !== 'comment', asked = () => { const all = [...along.filter(said), item].sort((a, b) => first(a) - first(b)); all.splice(all.indexOf(item), 0, ...along.filter(i => !said(i))); return all }
     const order = r.book.get(item.id)?.repeats ? asked() : [...along, item], last = order.findLast(i => i.kind === 'you')
     const all = order.filter(i => i.kind === 'you').map(i => pictured(r, i))
-    const shots = all.flatMap(i => i.images ?? []), lost = all.flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
-    const without = lost && !bare ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
+    const { shots, said: ofPictures } = attached(all)
     // Claude Code's own record has one it couldn't sign in for, though the owner has taken it back.
     const removed = back.length ? quoted('removed', 'what the owner took back, so don’t act on it', back.map(i => i.text).join('\n\n')) : ''
-    const beside = head + (bare ? '' : all.map(i => repeated(r, i)).join('')) + removed + without
+    const beside = head + (bare ? '' : all.map(i => repeated(r, i)).join('')) + removed + (bare ? '' : ofPictures)
     // One the app put together carries a key.
     const again = i => i.id === item.id && last.id !== item.id, was = i => r.book.had(r.book.get(i.id)?.repeats ?? i.id)
     const as = i => i.kind === 'comment' ? i : i.kind === 'run' ? { text: runWords(runs.lived(i)), record: RAN } : ({ text: i.text, from: i.from, lead: (again(i) ? '[From Marlotte: this is the one the owner asks again.]\n' : '') + has(i), about: selected(i), made: !!carriedBy(r, i).length, unseen: !(again(i) ? was(i) : r.book.had(i.id)) })

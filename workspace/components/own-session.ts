@@ -3,6 +3,7 @@
 // Main holds the session (desktop/own-session.cjs). This only draws what main reports.
 import { escape as e, icon, worded, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
+import { isMarked, namesOf, pencilHTML } from './picture-marks'
 import { briefly } from './commands'
 import { commanded, diff, pre, label, readable, words } from './tool-text'
 import { crewLamp, loading, toolLamp, type Lamp } from './lamp'
@@ -454,7 +455,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   switch (i.kind) {
     // With the answers in a quiz's card, they are said again only when something is wrong with the message.
     case 'you': return li(i.from ? 'from' : 'you', i.of && !trouble(i) && answered(i.of) ? '' : (i.from ? `<details${opened ? ' open' : ''}><summary>${icon('voyage')}<span>${worded(i.text.split('\n', 1)[0])}</span>${icon('chev')}</summary><div>${opened ? `<pre tabindex="0">${e(i.text)}</pre>` : ''}</div></details>`
-      : `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`)
+      : `${aboutHTML(i.about)}<div>${(i.images ?? []).map((src, n) => `<button type="button" data-own-picture-open="${n}" aria-label="Open the picture you sent${namesOf(i)[n] ? `: ${e(namesOf(i)[n])}` : ''}"><img src="${e(src)}" alt="">${pencilHTML}</button>`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`)
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
       + (i.stuck ? `<small>${i.stuck === 'unsure' ? 'Marlotte can’t tell whether this was recorded.' : 'Not sent.'}</small><div data-own-stuck>${act('again', 'Send again')}${i.stuck === 'unsure' ? '' : act('drop', 'Remove')}</div>` : '')
@@ -613,10 +614,12 @@ export function ownLaterHTML(p: OwnPage, items: readonly OwnItem[], unfolded: Re
   return list('waits', 'When it’s done', 'waiting until it’s done', all.filter(i => i.later === true)) + list('held', 'Not sent yet', 'not sent yet', all.filter(i => i.later === 'held'))
 }
 const lines = (text: string) => text.split('\n').length
+// All of a long one, under them.
+export const ownPeekHTML = (p?: OwnPiece) => p ? `<pre tabindex="0">\n${e(p.text)}</pre>` : ''
 export const ownPieceHTML = (x: OwnPiece, n: number, open: boolean) => `<span data-own-piece>${x.kind === 'text'
   ? `<button type="button" data-own-peek="${n}" aria-expanded="${open}">${icon('page')}<b>${e(x.name)}</b><small>${lines(x.text) > 1 ? `${lines(x.text)} lines` : `${x.text.length} characters`}</small></button>`
   : `<span>${icon(x.kind === 'file' ? 'file' : x.text.includes('(marlotte:voyage/') ? 'voyage' : 'page')}<b>${e(x.name)}</b></span>`}<button type="button" data-own-piece-drop="${n}" aria-label="Remove ${e(x.name)}" title="Remove">${icon('close')}</button></span>`
-export const ownPictureHTML = (p: OwnPicture, n: number, safe: boolean) => `<span data-own-piece="picture"><img src="${e(p.src)}" alt="${e(p.name)}">${p.file || !safe ? '' : '<small>This one can’t be kept. Send it before you quit.</small>'}<button type="button" data-own-picture-drop="${n}" aria-label="Remove ${e(p.name)}" title="Remove">${icon('close')}</button></span>`
+export const ownPictureHTML = (p: OwnPicture, n: number, safe: boolean) => `<span data-own-piece="picture"><button type="button" data-own-picture-open="${n}" aria-label="Open ${e(p.name)}"><img src="${e(p.src)}" alt=""></button>${isMarked(p.name) ? '<span>Marked</span>' : ''}${p.file || !safe ? '' : '<small>This one can’t be kept. Send it before you quit.</small>'}<button type="button" data-own-picture-drop="${n}" aria-label="Remove ${e(p.name)}" title="Remove">${icon('close')}</button></span>`
 // Everything in the box as the one message it becomes. A file or place named in a sentence stays there, as the link it
 // stands for. One that isn't named goes after the words, and long text last, by itself.
 export function ownMessage(text: string, pieces: readonly OwnPiece[]): string {

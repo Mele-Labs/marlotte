@@ -1,6 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import type { Unsaved } from './closing-waits'
-import { boxRecord, pictures } from './own-pictures'
+import { boxRecord, fits, pictures, sentFrom } from './own-pictures'
+import { pictureMarks, picturesOf, type Coming } from './picture-marks'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
 import { ownPlays } from './own-plays'
@@ -14,19 +15,14 @@ import { talkJumps } from './talk-jumps'
 import { answeredIn, cardParts, pageNamed, pageNames, type CardPart } from '../components/own-cards'
 import { foldedWork } from './folded-work'
 export { showWork } from './folded-work'
-import { owedTo, steadyClock, type Waits, workLineHTML, workOn, working as atWork } from '../components/waits'
+export { sentFrom }
+import { owedTo, steadyClock, still, type Waits, workLineHTML, workOn, working as atWork } from '../components/waits'
 import type { Unsent } from '../components/plan-approval'
 import { onlyVoyageWords } from '../components/crew-conversation'
 import type { Message } from '../components/about'
-import { boxWith, ownAboutHTML } from '../components/own-said'
-import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
+import { boxWith, ownAboutHTML, refusals } from '../components/own-said'
+import { ownAskHTML, ownAsks, ownBarHTML, ownBoxHTML, ownFolderHTML, ownHeadHTML, ownInBox, ownItemHTML, ownLaterHTML, ownMenuHTML, ownMessage, ownNoticeHTML, ownNowHTML, ownPictureHTML, ownPeekHTML, ownPieceHTML, ownQuestions, ownStateWords, type OwnAbout, type OwnDraft, type OwnOpen, type OwnPicture, type OwnPiece, type OwnItem, type OwnPage, type OwnPort, type OwnTool } from '../components/own-session'
 
-// What was sent leaves the box, and nothing else: what he wrote after it stays, with the caret where it was in it.
-export function sentFrom(field: HTMLTextAreaElement, sent: number) {
-  const { selectionStart: from, selectionEnd: to, selectionDirection: way } = field
-  field.value = field.value.slice(sent)
-  field.setSelectionRange(Math.max(0, from - sent), Math.max(0, to - sent), way)
-}
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
 // and the message box stays at the foot. In the `box` view only the message box shows, until something
@@ -346,7 +342,6 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // What it is on, by the name of what the owner waits for when that is a Voyage's plan.
   let nowKey = '', workKey = ''
   const count = steadyClock()
-  const still = (html: string) => html.replace(/>\d+(:\d\d)+</g, '><').replace(/Nothing new for [^<]+/, '')
   function nowLine(p: OwnPage, all: readonly OwnItem[]) {
     // In the Voyage's own page, the page says it where the plan will be.
     const card = within() && el.dataset.view !== 'block' ? host()?.work?.() : undefined, cardKey = still(card?.html ?? '')
@@ -393,7 +388,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length + incoming.coming().length ? { pictures: [...images, ...incoming.coming()].filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
   const record = boxRecord({ draft: () => draft(), save: now => port.draft.keep(name, now), held: () => pressing, presses: () => [...presses], file: src => port.draft.picture(src), says: feedback, images: () => images, failing: () => paintPieces(), pictures: incoming }), keep = record.keep
   // Read once, before anything is kept, so what was there is never written over unread.
-  void port.draft.read(name).then(was => {
+  const drafted = port.draft.read(name).then(was => {
     record.read(true)
     images = [...was.pictures, ...images]
     pieces = [...was.pieces ?? [], ...pieces]
@@ -407,7 +402,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
 
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state), working = () => page?.state === 'working' || page?.state === 'waiting'
   function controls() {
-    const more = images.length + pieces.length + incoming.arriving().length > 0, words = !!field.value.trim() || more, unsaid = onlyVoyageWords(field.value) && !more
+    const more = images.length + pieces.length + incoming.arriving().length + marks.making().length > 0, words = !!field.value.trim() || more, unsaid = onlyVoyageWords(field.value) && !more
     sendButton.disabled = laterButton.disabled = !words || unsaid || !page?.project
     // While it works, Stop is on the line above. What is written can go now, or wait until it's done.
     const name = working() ? 'Add now' : 'Send'
@@ -420,7 +415,6 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     void keep()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose this Ship’s folder first.', unkept: 'Marlotte couldn’t write that down on this Mac, so nothing changed.', unwritten: 'It didn’t run. Marlotte couldn’t write that down on this Mac.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', changed: 'This request changed before your answer, so nothing was answered. Look at it again.', missing: 'Show the rest first.', cancelled: '', 'no-folder': 'It didn’t run: the folder it works in isn’t there.', gone: 'It didn’t run: the folder it showed isn’t there any more. It now shows where it would run.', moved: 'It didn’t run: that isn’t the folder it works in any more. It now shows which one is.', 'prompt-gone': 'Not sent: the command had stopped asking.', unrecorded: 'It didn’t run: Marlotte’s Engine isn’t answering, so it couldn’t be recorded. Try again in a moment.' }
   async function act(request: { action: string; [more: string]: unknown }, sent?: (id?: string) => void) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     const was = feedback.textContent
@@ -450,9 +444,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     rest(rows.get(row.dataset.id!) ?? (sent && rows.get(sent.id)) ?? row)
   }
   // One press: the words and pictures that were there, and what it was about. `there` until its words in the box are changed.
-  type Pressed = { text: string; images: OwnPicture[]; arriving: ReturnType<typeof incoming.arriving>; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
-  const says = (p: Pressed) => p.images.length + p.arriving.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
-  const now = (later?: boolean): Pressed => ({ text: field.value, images, arriving: incoming.arriving(), pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
+  type Pressed = Coming & { text: string; pieces: OwnPiece[]; later?: boolean; beside?: OwnOpen; stays?: boolean; there: boolean; saved?: ReturnType<NonNullable<OwnOpen['save']>>; held?: number }
+  const says = (p: Pressed) => p.images.length + p.arriving.length + p.making.length + p.pieces.length > 0 || !!p.text.trim() && !onlyVoyageWords(p.text)
+  const now = (later?: boolean): Pressed => ({ text: field.value, images, arriving: incoming.arriving(), making: marks.making(), pieces, beside: command(field.value) ? undefined : tagged(), there: true, ...(later ? { later } : {}) })
   function send(press: Pressed = now()) {
     awaits(goes(press))
   }
@@ -473,11 +467,8 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       feedback.textContent = press.beside ? '' : `Not sent: this Page couldn’t be saved, so ${page.title} can’t read it. Your words are still here.`
       if (!press.beside) { going = undefined; pressed = []; return }
     }
-    // What he pasted before the press goes with it, also when it doesn't show yet.
-    const waited = press.arriving, got = waited.length ? await Promise.all(waited) : []
-    if (got.includes(undefined)) { feedback.textContent = 'Not sent: a picture couldn’t be attached. Your words are still here.'; going = undefined; pressed = []; return }
-    press.arriving = []
-    press.images = [...press.images, ...images.filter(p => got.includes(p))]
+    const left = await picturesOf(press, () => images, feedback)
+    if (!left) { going = undefined; pressed = []; return }
     const { text, images: sent, pieces: given, beside, later } = press
     // All of it was taken out while the Page was saved.
     if (!says(press)) { going = undefined; pressed = []; return }
@@ -496,7 +487,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       pieces = pieces.filter(p => !given.includes(p))
       record.forget()
       onto()
-      if (el.dataset.view === 'box') then?.()
+      if (el.dataset.view === 'box' && !press.stays) then?.()
       // The next ones are about whatever is open then. What a command couldn’t take is still here.
       if (!command(text)) say(undefined)
       paintPieces()
@@ -510,7 +501,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     }
     controls()
     // What is left of each later press. Words he has changed since wait for him.
-    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), images: p.images.filter(x => !sent.includes(x)), arriving: p.arriving.filter(x => !waited.includes(x)), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
+    pressed = !ok ? [] : pressed.filter(p => p.there).map(p => ({ ...p, text: p.text.slice(off), ...left(p), pieces: p.pieces.filter(x => !given.includes(x)) })).filter(says)
     const next = pressed.shift()
     if (next) send(next)
   }
@@ -522,6 +513,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   field.addEventListener('beforeinput', () => { if (!field.readOnly) edited(field.selectionStart) })
   // Taken out of the box, and of every press that hasn't gone.
   function takeOut(x: OwnPicture | OwnPiece) {
+    marks.drop(x)
     images = images.filter(p => p !== x)
     pieces = pieces.filter(p => p !== x)
     for (const p of [...(pressing ? [] : [going]), ...pressed]) if (p) { p.images = p.images.filter(i => i !== x); p.pieces = p.pieces.filter(i => i !== x) }
@@ -875,13 +867,17 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
 
   // ---- Pictures, files, places in Marlotte and long text ----
   let peeked: OwnPiece | undefined
-  // As many as one message can carry.
-  const room = (n: number) => { if (n >= 20) feedback.textContent = 'One message can carry 20. Send this one first, or remove something.'; return n < 20 }
+  const room = (n: number) => fits(n, feedback)
   function paintPieces() {
     if (peeked && !pieces.includes(peeked)) peeked = undefined
-    pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
-    if (peeked) { const text = document.createElement('pre'); text.tabIndex = 0; text.textContent = peeked.text; pieceRow.append(text) }
+    pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('') + ownPeekHTML(peeked)
   }
+  const marks = pictureMarks({ how, awaits, file: src => port.draft.picture(src), write(words, was) { field.value = field.value.slice(0, field.value.length - was.length) + words; edited(field.value.length); controls() }, done: () => field.focus({ preventScroll: true }),
+    send(outside) { const press = now(); send({ ...press, beside: outside?.about ?? press.beside, stays: !!outside }) }, async settled() { while (presses.size) await Promise.allSettled([...presses]) },
+    box: () => ({ to: { name, title: page!.title }, sending: { name: working() ? 'Add now' : 'Send', ready: !!page?.project }, words: field.value.slice(Math.max(0, ...[going, ...pressed].map(p => p?.there ? p.text.length : 0))), going: going?.images ?? [] }),
+    pictures: () => images, say: words => { feedback.textContent = words },
+    // Behind something that asks, the message has to be in sight again.
+    put(all) { if (asked) writes(true); images = all; paintPieces(); controls() } })
   chooser.addEventListener('change', () => { add(chooser.files ?? []); chooser.value = ''; field.focus() })
   function add(files: Iterable<File>) {
     // It would go into a message that can't be seen now.
@@ -977,6 +973,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
     if (what) return choose(what as 'mode' | 'model')
     const shot = target.closest<HTMLElement>('[data-own-picture-drop]')?.dataset.ownPictureDrop
     if (shot) return takeOut(images[+shot])
+    if (marks.pressed(target, id => items.get(id))) return
     const option = target.closest<HTMLElement>('[data-own-choice]:enabled'), drop = target.closest<HTMLElement>('[data-own-piece-drop]')?.dataset.ownPieceDrop, peek = target.closest<HTMLElement>('[data-own-peek]')?.dataset.ownPeek
     if (option) return pickOne(option)
     if (drop) return takeOut(pieces[+drop])
@@ -1087,6 +1084,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       if (words && words.textContent !== now) words.textContent = now
       follow()
     },
+    // One shown somewhere else, to draw on and send here. The words he hasn't sent are read first.
+    async picture(...[picture, outside]: Parameters<typeof marks.open>) { await drafted; if (!page) await refresh(); return page && marks.open(picture, outside) },
+    holds: marks.holds,
     unsaid, showWork: () => void (work.show() || refresh().then(work.show)),
     // What the owner has open beside it, or the Voyage it is a block of. Another one brings the tag back.
     beside(next?: OwnOpen) {
