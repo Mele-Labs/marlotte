@@ -4046,8 +4046,8 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-voyage-views][data-cut~=end]::after { margin-inline: calc(-1 * (var(--talk-space-24) + var(--talk-space-4))) 0; inset-inline: auto 0; background: linear-gradient(to left, var(--canvas), transparent); }
 .development [data-voyage-views] [aria-current]::after { content: ''; position: absolute; inset: auto var(--talk-space-8) 0; height: var(--talk-space-2); border-radius: var(--talk-space-2) var(--talk-space-2) 0 0; background: var(--primary); }
 @media (max-width: 47.99em) { .development [data-voyage-views] button { height: var(--desk-target); } .development .journey [data-voyage-head] h1 { font-size: 1.6em; }
-  /* A long name has the row to itself, and takes two lines. The Overview has all of it. */
-  .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
+  /* “Needed you when last checked” is too long to stand beside a name, and goes under it. A long name takes two lines. The Overview has all of it. */
+  .development [data-voyage-head]:has([data-voyage-waiting=then]) { grid-template-columns: minmax(0, 1fr); } .development [data-voyage-head] [data-voyage-waiting=then] { justify-self: start; } .development .journey[data-view] [data-voyage-head] h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 .development [data-pick] { position: relative; display: grid; }
 .development [data-pick] select { appearance: none; padding-inline-end: var(--talk-space-24); }
 .development [data-pick] svg { position: absolute; inset-inline-end: var(--talk-space-8); align-self: center; pointer-events: none; color: var(--ink-2); }
