@@ -16,9 +16,10 @@ export type Work =
 const PLANS = /^mcp__marlotte__(voyage_plan|page_make|page_save)$/
 const makes: Record<string, string> = { voyage_create: 'Starting the Voyage', voyage_plan: 'Writing the plan', quiz_ask: 'Writing questions for you', page_make: 'Writing the Page', page_save: 'Writing the Page' }
 
-// One that is only set down, as a list of work to come is, has nothing asked of First mate yet (`planless` in
-// desktop/own-stopped.cjs says the same). Its page offers to plan it, and nothing says that a plan is missing.
-const SETS = /__voyage_(create|brief|read)$/
+// One set down with others in one go, with no step, is on a list of work to come, and nobody waits for its plan: `planless`
+// in desktop/own-stopped.cjs goes by the same rule, and desktop/tests/goal-only.cjs holds the two together. Its page
+// offers to plan it.
+const LISTS = /__(voyage_(create|brief|read)|quiz_answers|work_ready|pages)$/
 
 const wrote = (all: readonly OwnItem[]) => all.some(i => i.kind === 'role' && !!i.text.trim())
 
@@ -41,9 +42,11 @@ export function owedTo(page: OwnPage | undefined, items: readonly OwnItem[], slu
   return send.length ? { send: send.map(i => i.id), ...(undone.length === send.length ? { undone: true } : {}) } : undefined
 }
 
+// The Voyage a call was for, or put a Page in.
+const voyageOf = (i: OwnTool) => { const at = i.input.place as { kind?: string; id?: string } | undefined; return i.card?.voyage ?? i.input.voyage ?? (at?.kind === 'voyage' ? at.id : undefined) }
 // Whether a message, or what was done about it, is for this Voyage.
 const forVoyage = (slug: string) => (you: You, done: readonly OwnTool[]) => you.about?.kind === 'Voyage' && you.about.id === slug
-  || done.some(i => (i.card?.voyage ?? i.input.voyage ?? (i.input.place as { id?: string } | undefined)?.id) === slug)
+  || done.some(i => voyageOf(i) === slug)
 // The press a message came from: asked again, that is still the first one's. After the app was closed only the
 // message's own id is left.
 export const pressOf = (items: readonly OwnItem[], you: You): string => {
@@ -66,9 +69,12 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
     const end = all.findIndex(i => i.kind === 'you' && !on.includes(i.id) && !unread(i)), mine = end < 0 ? all : all.slice(0, end)
     return { said: mine.filter((i): i is You => i.kind === 'you' && (on.includes(i.id) || !unread(i))), done: mine.filter(counted), all: mine }
   }
-  const loose = (you: You, done: readonly OwnTool[]): boolean => {
-    const first = you.repeats && items.find((i): i is You => i.kind === 'you' && i.id === you.repeats)
-    return typeof what === 'object' && 'voyage' in what && !says(you, []) && you.about?.kind !== 'New Voyage' && !done.some(i => !SETS.test(i.name) && says({ ...you, about: undefined }, [i])) && (!first || loose(first, turn([first.id]).done))
+  const loose = (you: You): boolean => {
+    if (typeof what !== 'object' || !('voyage' in what)) return false
+    const first = you.repeats && items.find((i): i is You => i.kind === 'you' && i.id === you.repeats), { done } = turn([you.id])
+    const starts = (i: OwnTool) => /__voyage_create$/.test(i.name) && !i.error && !!i.card, alone = new Set(done.filter(starts).map(i => i.card!.voyage)).size === 1
+    return !(you.about?.kind === 'Voyage' && you.about.id === what.voyage || you.about?.kind === 'New Voyage' || first && !loose(first) ||
+      done.some(i => voyageOf(i) === what.voyage && (!LISTS.test(i.name) || starts(i) && (alone || !!(i.input.steps as unknown[] | undefined)?.length))))
   }
   // When the owner asked for it. With nothing of theirs waited for, a turn counts from its own start.
   const pressed = (said: readonly You[], done: readonly OwnTool[]) => what === 'any' ? undefined : said.find(you => its(you, done))?.at
@@ -80,7 +86,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
     const you = [...yours].reverse().find(i => its(i, turn([i.id]).done))
     if (!you) return
     const how = you.unanswered === 'stopped' ? 'cut' : you.unanswered === 'no' ? 'closed' : you.unanswered ? undefined : 'done'
-    return how && { now: 'over', how, ...(loose(you, turn([you.id]).done) ? { loose: true } : {}), ...(wrote(turn([you.id]).all) ? { wrote: true } : {}), ...(how === 'done' ? {} : { again: you.id }) }
+    return how && { now: 'over', how, ...(loose(you) ? { loose: true } : {}), ...(wrote(turn([you.id]).all) ? { wrote: true } : {}), ...(how === 'done' ? {} : { again: you.id }) }
   }
   if (busy && page.on?.length) {
     const { said, done, all } = turn(page.on)
@@ -107,7 +113,7 @@ export const workOn = (page: OwnPage | undefined, items: readonly OwnItem[], wha
   const { said, done, all } = turn(ended.on)
   if (busy && page.on?.length || !said.some(you => its(you, done))) return before()
   const why = all.find(i => i.kind === 'event' && i.event === 'failed'), again = said.find(i => i.unanswered === 'no' || i.unanswered === 'stopped')
-  return { now: 'over', how: ended.how, ...(said.every(you => loose(you, done)) ? { loose: true } : {}), ...(ended.began ? { took: Date.parse(ended.at) - Date.parse(pressed(said, done) ?? ended.began) } : {}),
+  return { now: 'over', how: ended.how, ...(said.every(loose) ? { loose: true } : {}), ...(ended.began ? { took: Date.parse(ended.at) - Date.parse(pressed(said, done) ?? ended.began) } : {}),
     ...(why?.kind === 'event' && why.text ? { said: why.text } : {}), ...(wrote(all) ? { wrote: true } : {}), ...(again ? { again: again.id } : {}) }
 }
 
