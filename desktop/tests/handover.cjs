@@ -106,7 +106,7 @@ test('one step at a time, over every Voyage, and the next when the first is repo
 })
 test('a step that needs another waits until that result is accepted, and is told which work it builds on', async () => {
   const w = world({ steps: [ONE, { ...TWO, needs: ['s1'] }] })
-  w.approve(); await w.go(); w.report(); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'; await w.go()
+  w.approve(); await w.go(); w.does(); await w.go()
   assert.deepEqual([w.told('engineer').length, w.state('s2')], [1, ['waiting', undefined]])
   w.accept(); await w.go()
   assert.deepEqual(w.told('engineer'), ['To do: Send the reminder', 'To do: Add snooze'])

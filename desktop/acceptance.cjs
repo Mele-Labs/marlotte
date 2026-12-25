@@ -133,7 +133,13 @@ function open(all = [], { pressed = () => false, saw = () => [] } = {}) {
     return [{ role: holder.role, ...(holder.alias === undefined ? {} : { alias: holder.alias }), ...(holder.provider === undefined ? {} : { provider: holder.provider }) }]
   })
 
-  return { of, read, inHand, newest, deciding, claimed, final, reworded, settled, again, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
+  return { of, read, inHand, sentBack, newest, deciding, claimed, final, reworded, settled, again, step, plan, waiting, accepted: () => !!plan?.body.steps.length && plan.body.steps.every(step) }
 }
 
-module.exports = { open, asks, people, OWNER }
+// How many steps still say running from before their result was sent back.
+const returned = work => (work.plan?.body.steps ?? []).filter(s => {
+  const given = s?.status === 'running' && !work.again(s) && work.deciding(s.id), back = given && work.newest(given.id)
+  return back && work.sentBack(back)
+}).length
+
+module.exports = { open, returned, asks, people, OWNER }

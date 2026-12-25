@@ -96,8 +96,8 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     const work = acceptance.open(all, { pressed, saw }), waiting = work.waiting()
     const changed = waiting.filter(x => x.was).map(({ n, title, was }) => ({ n, title, ...(was.own ? {} : { outside: true }) }))
     const finished = waiting.filter(x => !x.was).map(({ n, title, by }) => ({ n, title, by }))
-    const hands = work.inHand()
-    return { ...(hands.length ? { inHand: hands } : {}), ...(work.accepted() ? { accepted: true } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
+    const hands = work.inHand(), back = acceptance.returned(work)
+    return { ...(hands.length ? { inHand: hands } : {}), ...(work.accepted() ? { accepted: true } : {}), ...(back ? { back } : {}), ...(changed.length ? { changed } : {}), ...(finished.length ? { finished } : {}) }
   }
   // First mate's conversation, once there is one: write(text, about, keys, sender), delivered(), since(),
   // began(), again(key, sender) and load(). `sender` is the page the owner pressed in, where First mate can be started from.

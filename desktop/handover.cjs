@@ -28,6 +28,15 @@ const LATER = 5000
 // app again doesn't start it anew. What this app has only just begun to try gets the shorter time to answer.
 const WAIT = 30_000, TRY = 10_000
 
+// What a crew member said of a step with Marlotte's tools: its state, or, with none, its result.
+const marks = (i, v, s) => i.kind === 'tool' && !i.error && /__voyage_(step|report)$/.test(i.name) && i.input?.voyage === v.slug && i.input.step === s.step.id
+// Sent back since it was set running, a step isn't under way until someone has it again.
+const shownAs = (row, v, s) => s && !v.shut && row.status === 'running' && (!s.runs || s.lost) ? { ...row, status: 'waiting' } : row
+
+// The owner's press that has a step given out once more. After one, what another program sent back is to be done again.
+const anew = (lets, s) => lets.findLast(g => g.again && g.step === s.step.id && Date.parse(g.at) > when(s.lost ?? s.from))
+const resumed = (v, lets) => ({ ...v, steps: v.steps.map(s => s.lost && anew(lets(v), s) ? { ...s, lost: undefined, reported: undefined, runs: false, wanted: true } : s) })
+
 // `every` gives the open Voyages whose journals have been read, each { slug, title, all }, and `closed` says a Voyage
 // is no longer open, and `unread` that it may be and wasn't read. `pressed` and `saw` are the Sitting's. `changed` is told when what is shown changed.
 function open({ every, closed, unread = slug => !closed(slug) && !every().some(v => v.slug === slug), pressed, saw, goes, latest = () => 0, go, ins = () => undefined, letIn, outs = () => false, keepOut, there = () => false, sayThere, within = () => [], row, read: readAll, log, mayMerge = () => true, changed, later = LATER, now = Date.now }) {
@@ -41,13 +50,13 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   const without = new Map()
   const worked = new WeakMap()
   // Worked out once for each read of a journal. A press is on record before its entry is, so it can't differ later.
-  const work = v => ({ ...v, ...(worked.get(v.all) ?? worked.set(v.all, planned(v.all, pressed, saw)).get(v.all)) })
+  const work = v => resumed({ ...v, ...(worked.get(v.all) ?? worked.set(v.all, planned(v.all, pressed, saw)).get(v.all)) }, v => lets(v))
   const voyages = () => every().map(({ slug, title, all }) => work({ slug, title, all }))
   // What the owner accepted, on its way into the project.
   const landing = new Landing({ voyages, work, crew: () => crew, tell: (...a) => tell(...a), mates: (...a) => mates(...a), lets: v => lets(v), follow: () => follow(), ins, letIn, outs, keepOut, there, sayThere, within, row, readAll, log, mayMerge, changed, later, now })
   const results = () => landing.results()
   // One the owner took back and let start again is given anew, so when they did is a part of it.
-  const key = (v, s) => { const again = lets(v).findLast(g => g.again && g.step === s.step.id && Date.parse(g.at) > when(s.from)); return keyOf('step', v.slug, s.step.id, s.from.id, ...(again ? [again.at] : [])) }
+  const key = (v, s) => { const again = anew(lets(v), s); return keyOf('step', v.slug, s.step.id, s.from.id, ...(again ? [again.at] : [])) }
   const lets = v => v.approved ? goes(v.approved.entry) : []
   const about = v => ({ kind: 'Voyage', id: v.slug, name: v.title })
   // Whether what a step was for is there: its result accepted, or it was First mate's own and is done.
@@ -58,7 +67,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   // those after it, and not while they want the plan changed. Read each time, as it is on record at once and the journal is as it was.
   const may = (v, s) => { const at = id => v.agreed.findIndex(x => x.id === id); return !v.paused && lets(v).some(({ step: id }) => id === null || at(id) >= 0 && at(id) <= at(s.step.id)) }
   // One that its crew member has begun without being given it: the owner asked them, or it was before this app gave steps.
-  const taken = s => s.step.status === 'running' && who(s.set?.caller) === s.role
+  const taken = s => s.runs && who(s.set?.caller) === s.role
 
   // Where one they were given stands: whether they are on it, or why not.
   function on(m, v, s, k) {
@@ -67,9 +76,9 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     const thread = m.thread(), at = thread.findLastIndex(i => i.kind === 'you' && m.carries(i).includes(k)), rest = at < 0 ? [] : thread.slice(at + 1)
     // Talking to them about something else isn't work on the step, unless they have it under way.
     const other = rest.some(i => i.kind === 'you' && !i.sending && !i.queued && !i.stuck && !i.unsent)
-    if (m.working() && (!other || s.step.status === 'running')) return { state: 'working' }
+    if (m.working() && (!other || s.runs || rest.some(i => marks(i, v, s) && i.input.state === 'running'))) return { state: 'working' }
     // What they said of it is recorded, and the journal hasn't been read again yet.
-    const said = rest.some(i => i.kind === 'tool' && !i.error && !i.running && i.input?.voyage === v.slug && i.input.step === s.step.id && (i.name === 'mcp__marlotte__voyage_report' || i.name === 'mcp__marlotte__voyage_step' && !LIVE.includes(i.input.state)))
+    const said = rest.some(i => marks(i, v, s) && !i.running && !LIVE.includes(i.input.state))
     if (said) return { state: 'working' }
     const why = rest.findLast(i => i.kind === 'event' && ['failed', 'cut', 'signed-out'].includes(i.event))
     return { state: 'stopped', ...(why?.event === 'cut' ? { cut: true } : why?.event === 'signed-out' ? { signedOut: true } : why?.text ? { said: line(why.text).slice(0, 300) } : trouble(m)) }
@@ -118,7 +127,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     const { role } = s, { status } = s.step, m = role && role !== MATE ? crew.member(role) : undefined, live = LIVE.includes(status)
     if (s.accepted) return landing.standing(v, s)
     if (!s.ok) return { has: 'owner' }
-    if (s.lost) return mates(v, s, 'still', when(s.back))
+    if (s.lost) return mates(v, s, 'still', when(s.lost), m && may(v, s) && { start: startOf(v, s) })
     if (s.reported) return { has: 'owner' }
     if (!s.wanted) {
       // First mate's own hold is its decision, and says why. What the crew held or failed is First mate's once it has heard.
@@ -130,11 +139,11 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       if (told !== 'sent' && deaf(keyOf('held', s.set.id, s.step.id))) return { has: 'nobody', ask: 'unheard', hand: { role, state: s.bare ? 'bare' : 'unheard', ...(s.bare ? { bare: true } : {}) } }
       return told === 'sent' ? mates(v, s, 'still', when(s.set), s.bare && { state: 'bare', bare: true }) : nobody('unheard' + s.set.id + s.step.id, when(s.set), 'unheard', { role, ...(s.bare ? { state: 'bare', bare: true } : {}) })
     }
-    if (!role || role === MATE) return ready(v, s) || !comes(v, s) || status === 'running' ? mates(v, s, status === 'running' ? 'stopped' : 'nobody') : { has: 'earlier' }
+    if (!role || role === MATE) return ready(v, s) || !comes(v, s) || s.runs ? mates(v, s, s.runs ? 'stopped' : 'nobody') : { has: 'earlier' }
     const k = key(v, s), given = m?.delivered(), at = turn(v, s)
     if (!m) return ready(v, s) || !comes(v, s) ? { has: 'nobody', ask: 'cannot', hand: { role, state: 'cannot' } } : { has: 'earlier' }
     // Until their conversation is read, nobody knows what they were given.
-    if (!given && status === 'running') return nobody('unread' + k, at, 'unsure', { role })
+    if (!given && s.runs) return nobody('unread' + k, at, 'unsure', { role })
     if (given?.[k]) {
       const hand = { role, ...on(m, v, s, k), ...(m.told(k)?.includes('\nThe project ' + DIRTY) ? { behind: true } : {}) }, last = Date.parse(m.thread().at(-1)?.at) || 0
       if (hand.state === 'back') return { has: 'owner', hand: { ...hand, ...(v.paused ? {} : { start: startOf(v, s) }) } }
@@ -179,7 +188,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
       // Start on one lets those after it start too, so only the first is asked for. So does Try again for what kept the whole project shut.
       return asks.filter((x, i) => (x.ask !== 'ready' || i === asks.findIndex(y => y.ask === 'ready')) && (!SHUT.includes(x.hand.why) || x.ask !== 'apart' || i === asks.findIndex(y => y.ask === 'apart' && y.hand.why === x.hand.why))).map(({ s, ask, hand }) =>
         called({ role: ['cannot', 'no-mate', 'nobody', 'unheard', 'still', 'apart', 'clash'].includes(ask) || !s.role ? MATE : s.role, kind: ask, of: s.role || MATE, voyage: v.slug, step: s.step.id, title: line(s.step.title),
-          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(ask === 'unheard' && crew.member(MATE)?.stopped() ? { halted: true } : {}), ...(s.bare ? { bare: true } : {}), ...(PRESS[ask] && (ask !== 'apart' || hand.bring || hand.there) ? { press: hand.there ? 'there' : PRESS[ask], on: hand.start ?? hand.bring ?? hand.there ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
+          ...(s.step.status === 'failed' ? { failed: true } : {}), ...(ask === 'unheard' && crew.member(MATE)?.stopped() ? { halted: true } : {}), ...(s.bare ? { bare: true } : {}), ...(hand.start || PRESS[ask] && (ask !== 'apart' || hand.bring || hand.there) ? { press: hand.there ? 'there' : PRESS[ask] ?? 'start', on: hand.start ?? hand.bring ?? hand.there ?? key(v, s) } : {}), ...(ask === 'apart' ? { apart: hand } : {}),
           ...(s.from ? { message: key(v, s) } : {}), at: (s.accepted ? when(s.word) : turn(v, s)) || undefined, ...(hand.cut ? { cut: true } : {}), ...(crew.member(s.role)?.working() ? { busy: true } : {}) }))
     }), half = list.some(a => ['half', 'copied'].includes(a.apart?.why)) ? undefined : landing.loose()
     return half ? [...list, called({ role: MATE, kind: 'apart', of: MATE, ...half })] : list
@@ -197,10 +206,10 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
   // Uncommitted files in the project, leaving out the crew's own copies.
   const uncommitted = dir => git(dir, ['status', '--porcelain', '--untracked-files=normal', '--', ':/', ':(top,exclude).claude/worktrees'])
   async function message(v, s, m) {
-    const { step, returned, from } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${name(step.title)}`, '']
+    const { step, returned, from, wants } = s, { all, plan } = v, dir = crew.project(), out = [`To do: ${name(step.title)}`, '']
     out.push(from === returned ? 'The owner sent this back to you.' : 'The owner approved this step, and it’s yours to do now.', '', `Voyage: ${name(v.title)}, id ${v.slug}`, `Step: ${s.n}, id ${name(step.id)}`, '',
       cite('The step', `${line(step.title)}\nDone when: ${line(step.outcome ?? step.title)}`, 'approved'))
-    if (from === returned) out.push('', cite('What the owner wants changed', returned.body.reason, 'owner'))
+    if (wants) out.push('', cite('What the owner wants changed', wants.body.reason, 'owner'))
     const note = all.findLast(x => x.kind === 'handoff' && !all.some(y => y.supersedes === x.id) && who(x.caller) === MATE)
     if (note) out.push('', cite('First mate’s note on the Voyage', note.body.next))
     let dirty = false
@@ -361,8 +370,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     start(shown) {
       const v = voyages().find(v => v.steps.some(s => stands(v, s)?.start === shown)), s = v?.steps.find(s => stands(v, s)?.start === shown)
       if (!s) return false
-      // One the owner took back goes to them anew.
-      go(v.approved.entry.key, s.step.id, stands(v, s).state === 'back')
+      // One the owner took back, or that another program sent back, goes to them anew.
+      go(v.approved.entry.key, s.step.id, !!s.lost || stands(v, s).state === 'back')
       changed()
       follow()
       return true
@@ -398,8 +407,8 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     // whether anyone is on it, so where Marlotte knows, that is what is shown.
     steps(slug, rows) {
       const v = voyages().find(v => v.slug === slug) ?? results().find(x => x.v.slug === slug)?.v
-      return !v ? rows : rows.map(row => {
-        const s = v.steps.find(s => s.step.id === row.id && (!v.shut || s.accepted && ins(s.word))), hand = s && stands(v, s), without = s && lacks(s)
+      return !v ? rows : rows.map(row_ => {
+        const s = v.steps.find(s => s.step.id === row_.id && (!v.shut || s.accepted && ins(s.word))), hand = s && stands(v, s), without = s && lacks(s), row = shownAs(row_, v, s)
         if (!hand) return without ? { ...row, lacks: without } : row
         const status = { working: 'running', queued: 'queued', giving: 'queued' }[hand.state] ?? (['accepted', 'coming', 'under', 'clash', 'apart', 'left', 'taken', 'there', 'bare', 'still', 'unheard'].includes(hand.state) || !hand.state ? row.status : 'waiting')
         return { ...row, status, ...(hand.state ? { hand } : {}) }

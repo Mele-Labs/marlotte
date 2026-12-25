@@ -38,13 +38,15 @@ function world({ steps = [ONE], project } = {}) {
       return w.plan(planOf(slug).body.steps.map(s => s.id === id ? { ...s, status } : s), caller, slug, why ? [{ kind: 'url', id: `marlotte:hold/${id}/${encodeURIComponent(why)}` }] : undefined)
     },
     report(id = 's1', slug = 'tides', refs) { const work = w.all[slug].findLast(x => x.kind === 'assignment' && x.body.step === id); return put(slug, ENGINEER, 'handback', { assignment: work.id, outcome: 'It arrived.' }, refs ? { refs } : {}) },
+    // What a real Engineer records of a step it does: that it is running, which stays so, and the result. It ends its turn after that.
+    does(id = 's1', refs) { if (planOf('tides').body.steps.find(s => s.id === id).status !== 'running') w.mark(id, 'running'); w.report(id, 'tides', refs); w.crew.engineer.state = 'idle' },
     // `old` is one accepted before the app put work into the project.
     accept(id = 's1', slug = 'tides', old) {
       const work = w.all[slug].findLast(x => x.kind === 'assignment' && x.body.step === id), said = put(slug, OWNER, 'acceptance', { assignment: work.id, accepted_by: OWNER, judgment: 'Accepted.' }, { mine: true, key: 'press-' + ++n })
       if (!old) { w.ins[said.key] = [new Date(w.now() + ++n).toISOString()]; w.slugs.set(said.key, slug) }
       return said
     },
-    back(reason, slug = 'tides') { return put(slug, OWNER, 'return', { handback: w.all[slug].findLast(x => x.kind === 'handback').id, assignment: w.all[slug].findLast(x => x.kind === 'assignment').id, reason }, { mine: true }) } })
+    back(reason, slug = 'tides') { const x = w.all[slug].findLast(x => x.kind === 'handback'); return put(slug, OWNER, 'return', { handback: x.id, assignment: x.body.assignment, reason }, { mine: true }) } })
   // A conversation: `how` is where a message stands, by key, and it outlives a restart.
   const member = (name, title) => {
     const c = w.crew[name] = { title, name, how: {}, thread: [], state: 'idle', held: true, takes: 'sent', known: true, again: [], withdrawn: [], by: [] }
@@ -122,7 +124,7 @@ async function ready_(name, steps, more = () => {}, first = 'b.txt') {
   const r = repo(name), w = world({ project: r.project, ...(steps ? { steps } : {}) }), put = file => fs.existsSync(join(r.project, file))
   w.approve(); await w.go(); await w.until(() => w.told('engineer').length); more(r.copy); r.make(first)
   const sha = await keep(r.copy, r.project)
-  w.report('s1', 'tides', [refTo(sha)]); w.mark('s1', 'done'); w.crew.engineer.state = 'idle'
+  w.does('s1', [refTo(sha)])
   const row = () => w.h.asking().find(a => a.kind === 'apart'), dirty = () => fs.writeFileSync(join(r.project, 'a.txt'), 'his\n'), tidy = () => git(r.project, 'checkout', '-q', 'a.txt')
   return { ...r, w, sha, put, row, dirty, tidy, merges: () => git(r.project, 'rev-list', '--first-parent', '--merges', '--count', 'HEAD') }
 }

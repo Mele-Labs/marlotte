@@ -7,7 +7,7 @@ import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, type Subject, type Talk } from './discussion'
 import { folds, quoted } from './quoted'
 import { askedQuiz, quizLine, quizNeed, quizNeedHTML, quizNeedName, quizOpen, quizWaits, type Asking, type Quiz, type QuizNeed } from './quiz'
-import type { ChangedLines, Source, Ref, Holder, Check, SuiteResult, ChangeFile, ReplayInputs, Replay, Reported, Assignment, Accepted } from './journal-record'
+import { hashText, type ChangedLines, type Source, type Ref, type Holder, type Check, type SuiteResult, type ChangeFile, type ReplayInputs, type Replay, type Reported, type Assignment, type Accepted } from './journal-record'
 import { person, providers } from './person'
 import { approvalHTML, askedWords, needsHTML, planAsks, planGist, planSettled, planWaits, type ApprovalPlace } from './plan-approval'
 import { attention, type Need as ListedNeed } from '../application/attention'
@@ -74,6 +74,8 @@ export type Listed = {
   slug: string; title: string; scope?: string; status: string; recorded: string; started?: boolean; accepted?: boolean; waiting?: number; inHand?: Hand[]; oldest?: { question: string; recommendation?: string }
   // Results reported again since they were accepted, by the plan's own numbers. `outside` when no press here accepted them.
   changed?: { n: number; title: string; outside?: true }[]
+  // How many steps were running when their result was sent back, which is all that is known of them now.
+  back?: number
   // Results nobody has accepted yet, the same way.
   finished?: { n: number; title: string; by: string }[]
   // Its journal hasn't been read as it is now, so nobody can say what waits there: one is on its way, that is slow, or it failed.
@@ -142,12 +144,6 @@ export const statusText = new Map([
 // Only a step that is moving or verified done takes the accent.
 const tone = new Map([['waiting', 'quiet'], ['queued', 'quiet'], ['held', 'quiet'], ['failed', 'failure']])
 const voyageText = new Map([['open', ''], ['held', 'On hold'], ['done', 'Done'], ['archived', 'Archived']])
-const hashText = new Map([
-  ['matches', 'Matches the record'], ['changed', 'Changed since recorded'],
-  ['missing', 'Missing'], ['unchecked', 'Not checked'],
-])
-
-
 
 export { person }
 
@@ -333,10 +329,13 @@ function verification(a: Assignment): string {
 const inReview = (s: Step) => !!s.assignment && !s.again && standing(s.assignment).waiting
 
 // The plan's own word is a report. Done in the accent needs a passing independent check.
+// The newest result of a step, sent back and not accepted since.
+const isBack = (a: Assignment, s: Step) => !!a.handback?.returned && !a.accepted && !s.again
 function status(s: Step): { text: string; tone: string } {
   const check = s.assignment && verified(s.assignment)
   if (s.status === 'done' && !(check && check.exit === 0)) return { text: 'Reported done', tone: 'quiet' }
   if (s.again) return { text: 'Started again', tone: '' }
+  if (s.status === 'waiting' && s.assignment?.handback?.returned) return { text: 'Sent back', tone: '' }
   return { text: statusText.get(s.status) ?? 'Unknown', tone: tone.get(s.status) ?? '' }
 }
 
@@ -1429,8 +1428,8 @@ export function pagesHTML(v: JournalView | null): string {
 }
 
 // A result he judges: what was asked for, what the crew says came of it, how it was checked, then Accept and Send back.
-const handbackTitle = (x: Handback) => (x.earlier ? 'Earlier work on ' : '') + x.step.title
-function resultCard(v: Ready, x: Handback): string {
+const handbackTitle = (x: { step: Step; earlier?: boolean }) => (x.earlier ? 'Earlier work on ' : '') + x.step.title
+function resultCard(v: Ready, x: Pick<Handback, 'step' | 'a'> & { earlier?: boolean }, back = false): string {
   const { a } = x, h = a.handback!, id = e(a.entry), p = proof(a), bad = !!p.failed || !!problem(a) || p.files.some(r => r.hash === 'changed' || r.hash === 'missing')
   const says = folds(h.outcome) ? quoted(e(h.outcome), h.outcome, 'report-' + a.entry) : `<p data-outcome>${e(h.outcome)}</p>`
   return `<article data-result="${id}" aria-labelledby="result-${id}">
@@ -1439,23 +1438,24 @@ function resultCard(v: Ready, x: Handback): string {
     ${claimLine(a, v.sitting) || redone(a) ? `<p data-stands data-waits>${diamond}<span>${claimLine(a, v.sitting) || redone(a) + '.'}</span></p>` : ''}
     <dl><dt>Asked for</dt><dd>${x.step.outcome ? e(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>What came of it</dt><dd>${says}</dd></dl>
     <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification(a)])}</span>${icon('chev')}</button>
-    ${accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}
+    ${back ? sentBack(h) + `<p class="journey-note">${standsLine(a)}</p>` : accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}
   </article>`
 }
 
-// What came back: results waiting on him, what he accepted, work no longer in the plan, then the recordings, the crew's
-// exchanges and a past Voyage's history. A step that is running, or was sent back, has its checks on the step.
-function cameBack(v: Ready): { waiting: Handback[]; accepted: number[]; gone: Earlier[]; rest: string } | undefined {
+// What came back: results waiting on him, what he sent back until there is a new result, what he accepted, work no longer
+// in the plan, then the recordings, the crew's exchanges and a past Voyage's history.
+function cameBack(v: Ready): { waiting: Handback[]; returned: Pick<Handback, 'step' | 'a'>[]; accepted: number[]; gone: Earlier[]; rest: string } | undefined {
   const { open, settled } = needs(v), waiting = oldestFirst([...open, ...settled]).filter((x): x is Handback => !('decision' in x))
+  const returned = v.steps.flatMap(s => { const a = s.assignment; return a && !waiting.some(x => x.a === a) && isBack(a, s) ? [{ step: s, a }] : [] })
   const accepted = v.steps.flatMap((s, i) => s.assignment?.accepted && !s.again ? [i] : [])
   const gone = (v.earlier ?? []).filter(({ assignment: a }) => (a.handback || a.checks.length || a.accepted) && !waiting.some(x => x.a === a))
   const rest = pastRecord(v) + visuals(v) + crewReview(v) + contact(v)
-  return waiting.length || accepted.length || gone.length || rest ? { waiting, accepted, gone, rest } : undefined
+  return waiting.length || returned.length || accepted.length || gone.length || rest ? { waiting, returned, accepted, gone, rest } : undefined
 }
 export function resultsHTML(v: JournalView | null): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const r = cameBack(v), shared = sharedSource(records(v)), act = !!v.sitting && freshRead(v)
-  return voyagePage(v, 'results', !r ? '' : `${readOnly(v)}${r.waiting.map(x => resultCard(v, x)).join('')}
+  return voyagePage(v, 'results', !r ? '' : `${readOnly(v)}${r.waiting.map(x => resultCard(v, x)).join('')}${r.returned.map(x => resultCard(v, x, true)).join('')}
     ${r.accepted.length ? `<section data-accepted aria-labelledby="results-accepted"><h2 id="results-accepted">Accepted</h2>${r.accepted.map(i => row(v.steps[i], i, shared, '', act)).join('')}</section>` : ''}
     ${r.gone.length ? `<section data-earlier-work aria-labelledby="results-earlier"><h2 id="results-earlier">Earlier work</h2>${r.gone.map(({ assignment: a, title, retired }) => `<article data-review="${e(a.entry)}">
       <div data-review-head>${face(a.holder.role)}<div><h3>${e(title)}</h3><p data-assignment>${holder(a.holder)}</p></div>${retired ? '<span class="phase" data-tone="quiet">Not in the current plan</span>' : ''}</div>
@@ -2129,13 +2129,13 @@ export function voyageState(v: { status: string; started?: boolean; accepted?: b
 // The rail shows a cut-off title whole on hover and focus (attachRailTitles).
 // A started Voyage's light only moves where a current record says that someone has a step of it in hand, and
 // the app sees them at work (at-work.ts). A crew's own report of running steps shows neither.
-type Marked = Pick<Listed, 'status' | 'started' | 'accepted' | 'activity' | 'inHand' | 'unread'> & { slug?: string; planning?: boolean }
+type Marked = Pick<Listed, 'status' | 'started' | 'accepted' | 'activity' | 'inHand' | 'unread' | 'back'> & { slug?: string; planning?: boolean }
 const settledLamp = new Map<string, Lamp>([['held', 'held'], ['done', 'done']])
 function underWay(r: Marked, v: JournalView | null | undefined = lastRead.view): { lamp: Lamp; word?: string; who?: string; named?: boolean } {
   const here = v?.state === 'ready' && v.voyage.slug === r.slug ? v : undefined
   const hands = here ? here.steps.flatMap(s => inHand(s)?.holder ?? []) : r.inHand ?? []
   const unknown = { lamp: 'lit' as const, word: doingText.unknown }
-  if (!hands.length) return here && freshRead(here) && here.steps.some(s => s.status === 'failed') ? { lamp: 'block', word: 'A step failed' } : !here && reported(r)?.running ? unknown : { lamp: 'lit' }
+  if (!hands.length) return here && freshRead(here) && here.steps.some(s => s.status === 'failed') ? { lamp: 'block', word: 'A step failed' } : (here ? here.steps.some(s => s.assignment && isBack(s.assignment, s)) : r.back) ? { lamp: 'lit', word: 'Sent back' } : !here && reported(r)?.running ? unknown : { lamp: 'lit' }
   // Its last record is out of date and a newer one can't be had.
   if (here ? !freshRead(here) : v?.lost || r.unread === 'slow' || r.unread === 'failed') return unknown
   const at = hands.map(h => ({ role: h.role, does: doing(h, heldBySession(h.role, r.slug) > 0, on => on.voyage === r.slug) }))
@@ -2254,7 +2254,7 @@ function stepDoing(s: Step, fresh: boolean): Doing | undefined {
 const stillText = (s: Step, fresh: boolean) => { const said = doingText[stepDoing(s, fresh) ?? 'work']; return said ? ' · ' + said : '' }
 function inHand(s: Step): Assignment | undefined {
   const a = s.assignment
-  return s.status === 'running' && a && !a.unknown && !a.changed && (s.again || (!a.handback && !a.accepted)) ? a : undefined
+  return s.status === 'running' && a && !a.unknown && !a.changed && (s.again || s.hand?.state === 'working' || (!a.handback && !a.accepted)) ? a : undefined
 }
 
 // Home's plain account of the work: each running step by name with whoever holds it, the steps
@@ -2447,7 +2447,7 @@ function reportLine(r: Listed, asks: number, now = clock.now()): string {
   const day = t && !Number.isNaN(t.getTime()) && t.toDateString() !== now.toDateString() ? t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''
   return [asks ? 'Needs you' : '',
     r.status !== 'open' ? state : !a?.running && state === 'Not started' ? state : '',
-    a?.running ? `${a.running} running${day ? ' as of ' + day : ''}` : '',
+    a?.running && !r.back ? `${a.running} running${day ? ' as of ' + day : ''}` : '',
     a ? `${a.done} of ${a.total} steps reported done` : r.status === 'open' ? 'No step reports' : ''].filter(Boolean).join(' · ')
 }
 

@@ -48,3 +48,8 @@ export type Assignment = Source & {
 }
 // `own` is the owner's own press in this app, the only thing said to be theirs (desktop/acceptance.cjs).
 export type Accepted = Source & { acceptedBy: string; judgment: string; own?: true }
+// How a file or commit named in the record compares with it now.
+export const hashText = new Map([
+  ['matches', 'Matches the record'], ['changed', 'Changed since recorded'],
+  ['missing', 'Missing'], ['unchecked', 'Not checked'],
+])

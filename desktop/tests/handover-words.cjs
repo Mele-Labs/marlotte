@@ -23,6 +23,29 @@ test('a result says which files an earlier one has just the same, by the step he
   assert.match(plain(shown([{ title: 'Pick a sound', files: ['b.txt', 'c.txt'] }])), /b\.txt, c\.txt are the same in/)
   assert.doesNotMatch(shown(), /data-work-as/)
 })
+test('a result he sent back stays on Results with his words, and its step never says that it wasn’t started', () => {
+  const by = { entry: 'p', caller: 'agent:first-mate', at: '2026-12-16T21:30:00Z' }, returned = { ...by, by: 'owner', agent: false, own: true, reason: 'Say it <b>twice</b>.' }
+  const sent = (more, a) => view({ assignment: { ...by, step: 's1', holder: { role: 'engineer' }, checks: [], handback: { ...by, entry: 'h', seq: 2, outcome: 'It is said.', claims: [], commits: [], refs: [], returned }, ...a }, ...more })
+  const v = sent({ status: 'queued', hand: { role: 'engineer', state: 'giving' } }), html = drawn(page.resultsHTML)(v)
+  assert.match(plain(html), /Send it .*Asked for It arrives\. What came of it It is said\..*Say it &lt;b&gt;twice&lt;\/b&gt;\. Sent back\. The next result will show here\./)
+  assert.doesNotMatch(html, /data-sitting-action|data-return-open/)
+  assert.ok(page.tabsIn(v).some(t => t.tab === 'results'))
+  assert.match(plain(journalHTML(v)), /Starting/)
+  const paused = plain(journalHTML(sent({ status: 'waiting' })).match(/<article[^>]*data-step="s1"[\s\S]*?<\/article>/)[0])
+  assert.match(paused, /Sent back/); assert.doesNotMatch(paused, /Not started|In progress/)
+  // Nor is the Voyage said to be running, on its card and in the sidebar, whether it is the one read whole or not.
+  const listed = { slug: 'v', title: 'Tides', status: 'open', recorded: by.at, started: true, activity: { running: 1, done: 0, total: 2, held: 0 }, back: 1 }
+  for (const read of [v, sent({ status: 'running' }), { ...v, voyage: { ...v.voyage, slug: 'other' } }]) {
+    const card = plain(page.voyageCard(read, listed, true, '')) + plain(page.railVoyage(listed, false, read))
+    assert.match(card, /Sent back.*Tides.*Sent back/); assert.doesNotMatch(card, /[Rr]unning|Activity unknown/)
+  }
+  // Sent back by another program, its row has Start.
+  assert.match(page.planHTML ? page.planHTML(sent({ status: 'waiting', hand: { role: 'engineer', state: 'still', start: 'v ve_1 s1' } })) : journalHTML(sent({ status: 'waiting', hand: { role: 'engineer', state: 'still', start: 'v ve_1 s1' } })), /Nobody is working on this\.[\s\S]*data-quiz-press="start"/)
+  // Under way again, it is theirs and no longer without anyone.
+  assert.doesNotMatch(plain(homeHTML(sent({ status: 'running', hand: { role: 'engineer', state: 'working' } }))), /no current assignment/)
+  // With a new result it is that one which waits, and once accepted only that is listed.
+  assert.doesNotMatch(plain(drawn(page.resultsHTML)(sent({ status: 'running', accepted: true }, { accepted: { ...by, acceptedBy: 'owner', own: true, judgment: 'Accepted.' } }))), /The next result will show here/)
+})
 test('a step that stands still says why and needs the owner, and one that goes on doesn’t', () => {
   for (const [hand, words, needs] of [
     [{ state: 'giving' }, /Starting/, false],

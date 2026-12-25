@@ -116,7 +116,7 @@ function workNow(d: Desk, work: Goals['work']) {
     const a = view.quiz?.approval
     if (!view.steps.length) return plan || view.quiz?.working !== 'replying' ? 'plan' : 'reply'
     if (plan || a?.answer?.choice === 'Ask for changes') return 'changes'
-    return a?.answer?.choice === 'Approve' && view.steps.every(s => s.status === 'waiting') ? 'begin' : 'reply'
+    return a?.answer?.choice === 'Approve' && view.steps.every(s => s.status === 'waiting' && !s.assignment) ? 'begin' : 'reply'
   }
   // An answer on its way to First mate, before its session has it. Timed from when it was first seen here.
   let onto: { key: string; at: string } | undefined
