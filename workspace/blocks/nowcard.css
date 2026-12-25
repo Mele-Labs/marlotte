@@ -1,0 +1,27 @@
+/* A step at work (components/now-card.ts): a face, what it gives the owner, and a band with what is being done. */
+.development .journey [data-now] > h2 { margin-bottom: var(--talk-space-10); }
+.development .journey [data-now] > :is([data-now-card], ul) ~ h2 { margin-top: var(--talk-space-24); }
+.development [data-now-card] { --face: 56px; --radius: 14px; --fill: var(--elevated); position: relative; display: grid; grid-template-columns: var(--face) minmax(0, 1fr); gap: 0 var(--talk-space-14); align-items: center; margin: 0; padding: var(--talk-space-16) var(--talk-space-16) 0; border-radius: var(--radius); background: var(--fill); overflow: hidden; }
+[data-theme=fieldnotes] .development [data-now-card] { box-shadow: inset 0 0 0 var(--talk-rule) var(--divider); }
+.development [data-now-card] + [data-now-card] { margin-top: var(--talk-space-12); }
+.development [data-now-face] { align-self: start; }
+.development [data-now-face] > :is(img, picture, .face) { width: var(--face); height: var(--face); }
+.development [data-now-face] > [data-monogram] { display: grid; place-content: center; color: var(--ink-2); font-weight: 600; }
+.development [data-now-says] { min-width: 0; overflow-wrap: anywhere; }
+.development [data-now-says] > p, .development [data-now-says] [data-hold] > p { margin: var(--talk-space-2) 0 0; color: var(--ink-2); line-height: 1.4; }
+/* The title is the press, and the whole card is its target. What else can be pressed lies over it. */
+.development [data-journal] [data-now-says] > button[data-open-step][data-open-step] { position: static; display: block; width: auto; min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 1.15em; font-weight: 650; line-height: 1.3; text-align: start; text-wrap: balance; white-space: normal; }
+.development [data-journal] [data-now-says] > button[data-open-step][data-open-step]::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+.development [data-journal] [data-now-says] > button[data-open-step][data-open-step]:focus-visible { outline: 0; }
+.development [data-journal] [data-now-says] > button[data-open-step][data-open-step]:focus-visible::after { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development [data-now-card]:hover [data-now-says] > button { text-decoration: underline; text-underline-offset: .2em; }
+.development [data-now-card] :is(button, a, summary):not([data-now-says] > button) { position: relative; z-index: 1; }
+.development [data-now-band] { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-6) var(--talk-space-10); min-height: var(--desk-target); margin: var(--talk-space-14) calc(-1 * var(--talk-space-16)) 0; padding: var(--talk-space-10) var(--talk-space-16); background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--ink); line-height: 1.35; }
+.development [data-now-band][data-tone=quiet] { background: color-mix(in srgb, var(--ink-2) 10%, transparent); }
+.development [data-now-band][data-tone=attention] { background: color-mix(in srgb, var(--attention) 14%, transparent); }
+.development [data-now-band] > :is(span:not([data-lamp]), div:not([data-moves])) { flex: 1; min-width: 0; }
+.development [data-now-band] p { margin: 0; }
+.development [data-now-band] > time { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.development [data-now-band] > :is([data-lamp], svg) { flex: none; }
+/* With nobody at work there is no Now, only Next, until First mate's own work comes to stand under it. */
+.development section[data-now=next]:has(> [data-work-at]:empty) > #journal-now { display: none; }

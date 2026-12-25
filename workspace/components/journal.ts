@@ -1,6 +1,6 @@
 import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
 import { asRead, doing, doingText, FEW, firstOf, nobodyNow, ours, saidUnder, UNPLANNED, type Doing, type Holder as Hand } from './at-work'
-import { fold } from './fold'
+import { fold } from './fold'; import { nextStep, stepCard } from './now-card'
 import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, ownWord, restHTML, stillOwners, together, type Ask, type Hand as StepHand } from './hand'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
@@ -1948,9 +1948,9 @@ function planColumn(v: Ready, approving?: ApprovalPlace): string {
       </div>`
 }
 
-// Now: what is being worked on or on hold, else what comes next. Counts are of steps, never of time or effort.
+// Now: what is being worked on or on hold, and what comes next. No count: the Plan tab and the sidebar have it.
 function nowHTML(v: Ready, asking?: Asking): string {
-  const { active, complete, now, track, steps, asked, move } = planStanding(v), shared = sharedSource(records(v)), a = v.quiz?.approval, act = !!v.sitting && freshRead(v)
+  const { active, complete, now, steps, asked, move } = planStanding(v), a = v.quiz?.approval, act = !!v.sitting && freshRead(v)
   const open = v.voyage.status === 'open', waits = open && planAsks(a), say = (words: string, button = '') => `<p data-now-line>${words}${button ? ' ' + button : ''}</p>`
   // What First mate is doing about it takes the line's place while there is anything (browser/development.ts).
   const at = (line = '') => `<div data-work-at="changes"></div>${line && `<div data-work-else>${line}</div>`}`
@@ -1966,11 +1966,11 @@ function nowHTML(v: Ready, asking?: Asking): string {
       : !steps && !v.partial ? noPlan(v, ' data-now-line', asking) : '',
     open && !a ? quizLine(v.quiz, v.voyage.slug, asking) : '',
   ].join('')
-  const rows = (all: Step[]) => all.map(s => row(s, v.steps.indexOf(s), shared, holdHTML(v, s), act, now(s), freshRead(v), asked(s), false, '', move(s))).join('')
-  const going = [...active, ...v.steps.filter(s => s.status === 'held')], shown = going.slice(0, 5), next = v.steps.find(s => s.status === 'queued' || s.status === 'waiting')
-  const list = !steps || !open ? '' : !complete ? underwayHTML(v, true) : shown.length ? rows(shown) + (going.length > shown.length ? say(to('plan', `${going.length - shown.length} more in the plan`)) : '')
-    : waits ? '' : next ? '<h3>Next</h3>' + rows([next]) : ''
-  return !lines && !list ? nobodyNow(complete && freshRead(v), !!v.quiz?.working, needsHim(v).length, v.steps.every(s => s.accepted)) : `<section data-now${asks && lines === '<div data-work-at="plan"></div>' ? '="asks"' : ''} aria-labelledby="journal-now"><h2 id="journal-now">Now</h2>${open ? track : ''}${lines}${open && steps && !waits && !lines.includes('data-work-at') ? at() : ''}${list}<div data-session-readout></div></section>`
+  const going = steps && open ? [...active, ...v.steps.filter(s => s.status === 'held')] : [], shown = going.slice(0, 5), next = !steps || !open || waits ? undefined : v.steps.find(s => (s.status === 'queued' || s.status === 'waiting') && !going.includes(s)), told = steps && open && !freshRead(v) ? say('Activity update incomplete.') : ''
+  const known = (s: Step) => { const a = s.assignment, r = a?.handback?.returned, issue = a && !s.again ? problem(a) : ''; return { step: s, title: stepTitle(s), face, does: stepDoing(s, freshRead(v)), act, asked: asked(s), moves: move(s), now: now(s) ?? '', back: r && isBack(a, s) ? mine(r) ? r.reason : true as const : undefined, problem: issue && issue !== 'returned' ? { issue, words: verification(a!) } : undefined } }
+  const cards = shown.map(s => stepCard(known(s))).join('') + (going.length > shown.length ? say(to('plan', `${going.length - shown.length} more in the plan`)) : '')
+  if (!lines && !told && !cards && !next) return nobodyNow(complete && freshRead(v), !!v.quiz?.working, needsHim(v).length, v.steps.every(s => s.accepted))
+  return `<section data-now${asks && lines === '<div data-work-at="plan"></div>' ? '="asks"' : lines || told || cards ? '' : '="next"'} aria-labelledby="journal-now"><h2 id="journal-now">Now</h2>${lines}${open && steps && !waits && !lines.includes('data-work-at') ? at() : ''}${told}${cards}${next ? nextStep(known(next)) : ''}<div data-session-readout></div></section>`
 }
 
 // `talk` is the owner's local state for Explain, Discuss, Clarify and Dismiss under Needs you.

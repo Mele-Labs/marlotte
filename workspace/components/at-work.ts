@@ -5,7 +5,7 @@
 /** The Voyage a session's own turn says it is on, and the step it said it started there. */
 export type On = { voyage?: string; step?: string }
 /** What this needs of a session: crew-conversation.ts's CrewRole has it. */
-type Session = { name: string; status: string; running?: boolean; messagingOnly?: boolean; notice?: string; unavailable?: boolean; on?: On; assignment?: 'unknown' | 'vacant' | { label: string } }
+type Session = { name: string; status: string; running?: boolean; messagingOnly?: boolean; notice?: string; unavailable?: boolean; on?: On; since?: string; thread?: readonly { kind: string; name?: string; running?: boolean }[]; assignment?: 'unknown' | 'vacant' | { label: string } }
 export type Holder = { role: string; alias?: string; provider?: string }
 /** `work` and `wait` are on this work: in a turn, or stopped to ask the owner something. `busy` and `asks` are the same
  * session when it has other work too and hasn't said which it is on. `rest` is one seen out of a turn, or on something

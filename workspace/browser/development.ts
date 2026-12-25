@@ -35,7 +35,7 @@ import { attachNotices, talkOf } from './notices'
 import { missionItem, voyageItem } from './rail-rows'
 import { attachSaid } from './said'
 import { planToApprove, shortIn, unmarked, type Ready, asksIn, freshRead, voyageWide, unsentIn, evidenceView, PLAIN, type Evidence, handsNow, lastRead, crewReviewKey, crewReviewReturn, discussed, handbackStep, whySentBack, homeHTML, inPlan, inQuiz, journalHTML, journalTitle, journalWaiting, missionName, actsOn, needsHim, needsYouShortcut, pagesHTML, pendingHandback, planHTML, questionsHTML, questionsShown, railVoyage, railWork, resultsHTML, sittingHTML, sittingOutcome, stepHTML, tabNames, tabsIn, waitingIn, type SittingPlace, type Tab, type Waiting, voyageRow, voyageStands, type JournalView } from '../components/journal'
-import { keptHTML, quizHTML, quizUnsettled, quizWaits } from '../components/quiz'
+import { keptHTML, quizHTML, quizUnsettled, quizWaits } from '../components/quiz'; import { countMinutes, doingNow } from './at-work-now'
 import { attachQuiz, sameWords, sentOff, wroteOn } from './quiz'
 import { guardAnswers, spentIn } from './settles'
 import { attachSteps } from './step-presses'
@@ -3517,7 +3517,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
           paintLights(lastView)
           finder?.changed()
         }
-        crewSeen()
+        crewSeen(); doingNow(root)
         const view = crew?.snapshot()
         for (const add of tree.querySelectorAll<HTMLElement>('[data-rail-add=voyage]')) add.hidden = !view || !canStart(view)
       } }
@@ -5099,7 +5099,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     talk(name).start(given)
   }
   // Beside what is open. With nothing open to stand beside, the conversation's own page.
-  const work = port.own && watchWork(port.own, firstMate, root, () => journey?.worked?.())
+  countMinutes(root); const work = port.own && watchWork(port.own, firstMate, root, () => journey?.worked?.())
   const side = port.own && attachBeside(root, {
     talk: () => ownRole(firstMate) ? talk(firstMate) : undefined,
     open: () => pane.hidden ? pages?.open() ?? journey?.open() : undefined,
