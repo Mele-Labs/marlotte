@@ -2622,7 +2622,7 @@ test('a helper left running is done only when Claude Code says so, also after a 
   assert.deepEqual(stands(), expected)
 })
 
-test('the file tools can’t read the Engine’s owner key, or the session’s settings', { timeout: 60_000, skip: !real && 'needs the real program' }, async () => {
+test('the file tools can’t read the Engine’s owner key, or the session’s settings', { timeout: 60_000, skip: !real && 'not run: needs the real program' }, async () => {
   const me = await session('key')
   await me.act('project')
   await me.act('mode', { value: 'auto' })

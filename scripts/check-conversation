@@ -11,6 +11,7 @@
 # It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
 #
 # Before it, desktop/tests/acceptance.cjs reads what the owner accepted back from a real Engine, on every screen.
+# WALK=acceptance runs that alone, and WALK=<name> only desktop/tests/<name>.cjs. scripts/check-walks runs them all.
 #
 # What a pass does not show: a live model, its login or its cost, or a packaged and signed app.
 set -eu
@@ -48,6 +49,6 @@ for work in own off; do
 done
 export root base out
 "$lane" walk sh -euc '
-MARLOTTE_BIN="$out" node --test "$root/desktop/tests/acceptance.cjs"
-env -i PATH="$PATH" ${EVERY_KILL:+EVERY_KILL=1} node "$root/desktop/tests/${WALK:-conversation}.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/marlotte-fleetd" "$base" "$out/desktop-enrollment" "$@"
+case ${WALK:-acceptance} in acceptance) MARLOTTE_BIN="$out" node --test "$root/desktop/tests/acceptance.cjs" ;; esac
+[ "${WALK:-}" = acceptance ] || env -i PATH="$PATH" ${EVERY_KILL:+EVERY_KILL=1} node "$root/desktop/tests/${WALK:-conversation}.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$out/marlotte-fleetd" "$base" "$out/desktop-enrollment" "$@"
 ' walk $shots

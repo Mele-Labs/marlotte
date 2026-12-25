@@ -1,5 +1,5 @@
 'use strict'
-// scripts/heavy env WALK=landing-walk scripts/check-conversation /path/to/Electron.app [new folder for pictures]
+// WALK=landing-walk scripts/check-conversation /path/to/Electron.app [new folder for pictures]
 // What the owner accepted on its way into the project, in the real desktop beside a real Engine: held up by their own
 // changes, theirs to merge, stopped halfway, left out, and taken out again. Every state is made with Git and the disk, none is drawn from made-up data.
 const test = require('node:test'), assert = require('node:assert/strict')

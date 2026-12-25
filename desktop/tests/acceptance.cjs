@@ -57,7 +57,7 @@ test('a step is in the hands of whoever was given it, until they hand it back, a
   for (const status of ['waiting', 'queued', 'held', 'failed', 'done']) assert.deepEqual(of(plan(1, status), given), [], status)
 })
 
-const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN', timeout: 60_000 }, fn)
+const bin = process.env.MARLOTTE_BIN, real = (name, fn) => test(name, { skip: !bin && 'not run: needs MARLOTTE_BIN, the Engine that WALK=acceptance scripts/check-conversation builds', timeout: 60_000 }, fn)
 let engine, base
 after(() => { engine?.kill('SIGKILL'); if (base) fs.rmSync(base, { recursive: true, force: true }) })
 const wait = ms => new Promise(go => setTimeout(go, ms))
