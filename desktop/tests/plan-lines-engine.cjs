@@ -49,6 +49,22 @@ function app() {
   return { approval, async approve(voyage) { const { open } = approval(voyage); assert.ok(open); quiz.act({ action: 'approve', question: open }, voyage); await sitting.idle(); look(voyage); quiz.follow(); await wait(5); assert.equal(approval(voyage).open, undefined) } }
 }
 
+async function handedBack({ fm, me, voyage, write }) {
+  const v = await voyage(), back = async () => (await fm.use('voyage_read', { voyage: v })).plan.steps
+  await write(v, { wrong: [LATE], wont: [NO] }); await me.approve(v)
+  await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' }); await fm.use('voyage_step', { voyage: v, step: 's2', state: 'held', why: 'It waits for a key.' })
+  const refs = plan(v).refs, same = await fm.use('voyage_plan', { voyage: v, steps: await back() })
+  assert.deepEqual([same.approval, same.stopped, plan(v).refs, plan(v).body.steps.map(s => s.status)], [undefined, undefined, refs, ['running', 'held']])
+  const [one, two] = await back(), said = await fm.use('voyage_plan', { voyage: v, steps: [one, { ...two, wrong: [{ what: LATE.what, then: 'Nothing is kept.' }] }] })
+  assert.match(said.approval, /asked to approve/); assert.deepEqual(kept(v), [as('wont', NO), as('wrong', { ...LATE, then: 'Nothing is kept.' })])
+  const count = journal(v).length
+  await fm.refused('voyage_plan', { voyage: v, steps: await back(), wrong: [LATE] }, /has other lines under wrong.*Nothing was recorded/)
+  assert.equal(journal(v).length, count)
+  // Work under way whose title changes stops, as it does without its status.
+  const [a, b] = await back(), stopped = await fm.use('voyage_plan', { voyage: v, steps: [{ ...a, title: 'Write it anew' }, b] })
+  assert.deepEqual([stopped.stopped, plan(v).body.steps.map(s => s.status), kept(v).length], [['Write it anew'], ['waiting', 'held'], 2])
+}
+
 test('plan lines against the Engine', { timeout: 300_000 }, async t => {
   t.after(async () => { for (const stop of stops) stop(); await Promise.all(sessions.map(s => s.close())); engine?.kill('SIGKILL') })
   for (const d of [home, host]) fs.mkdirSync(d, { mode: 0o700 })
@@ -103,6 +119,7 @@ test('plan lines against the Engine', { timeout: 300_000 }, async t => {
     const stopped = await fm.use('voyage_plan', { voyage: v, wrong: [] })
     assert.deepEqual([stopped.stopped, plan(v).body.steps[1].status, kept(v)], [['Send it'], 'waiting', [as('wont', NO)]])
   })
+  await t.test('the steps voyage_read gives can be handed back, with one line or one title changed', () => handedBack({ fm, me, voyage, write }))
   await t.test('a line goes with its step, and First mate is told', async () => {
     const v = await voyage(); await write(v, { wrong: [LATE], wont: [NO] })
     const said = await write(v, { steps: [STEPS[0]] })

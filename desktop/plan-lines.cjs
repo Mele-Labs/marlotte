@@ -32,10 +32,25 @@ function left(old, next, given = {}) {
 }
 
 // A next plan's refs: `given` has a whole list where it is written anew, and a list left out stays. First mate, who is
-// told of a line whose step is gone, leaves it behind (`steps`). For anyone else it stays, out of sight.
+// told of a line whose step is gone, leaves it behind (`steps`). For anyone else it stays, out of sight. `own` has the lines
+// that came with a step, by its id, which take the place of that step's alone.
 function carry(refs, steps, given = {}) {
-  return [...refs.filter(r => { const l = read(r); return !l || !given[l.list] && (!steps || steps.some(s => s.id === l.step)) }),
-    ...Object.keys(LISTS).flatMap(list => (given[list] ?? []).map(l => write(list, l)))]
+  return [...refs.filter(r => { const l = read(r); return !l || !given[l.list] && !given.own?.[l.step]?.[l.list] && (!steps || steps.some(s => s.id === l.step)) }),
+    ...Object.keys(LISTS).flatMap(list => (given[list] ?? ownOf(given, list)).map(l => write(list, l)))]
+}
+const ownOf = ({ own = {} }, list) => Object.values(own).flatMap(o => o[list] ?? [])
+// The lines given with a plan: its lists, and those written with its steps, as voyage_read gives them and First mate copies
+// them back. `made` are the same steps with their ids. What says what the plan already does is left as it is there.
+function given(plan, made, steps = [], { wrong, wont }) {
+  const lists = { wrong, wont }, own = {}, plain = list => JSON.stringify(list.map(l => [flat(l.what), flat(l.then)]))
+  let clash
+  steps.forEach((s, i) => Object.keys(LISTS).forEach(list => {
+    if (!s[list]) return
+    const { id, title } = made[i], said = plain(s[list])
+    if (lists[list]) { if (plain(lists[list].filter(l => l.step === id)) !== said) clash ??= `“${title}” has other lines under ${list} than the plan’s own ${list} list gives it. Give them in one of the two. Nothing was recorded.` }
+    else if (plain(all(plan).filter(l => l.list === list && l.step === id)) !== said) (own[id] ??= {})[list] = s[list].map(l => ({ step: id, ...l }))
+  }))
+  return { ...lists, own, clash }
 }
 
 const place = { type: 'string', enum: ['step', 'question', 'find_out', 'wont'], description: 'step: that step handles it, and its outcome or a line says so. question: you asked them. find_out: that step finds out first. wont: wont says so.' }
@@ -47,13 +62,20 @@ const input = {
   wrong: rows('“If something goes wrong”, under the steps. Leave it out to keep the lines there are, or give [] for none.', line('What happens.', 'What they keep, or can do next.'), ['step', 'what', 'then'], { maxItems: MOST }),
   wont: rows('“What this won’t do”, the same way.', line('What it won’t do.', 'Why, or what to do instead.'), ['step', 'what', 'then'], { maxItems: MOST }),
 }
+// A step of voyage_plan, which takes one as voyage_read gives it.
+const mine = list => rows(`Its lines under ${list}, as voyage_read gives them. Leave it out to keep them.`, { what: { type: 'string' }, then: { type: 'string' } }, ['what', 'then'], { maxItems: MOST })
+const copied = step => ({ ...step, properties: { ...step.properties, wrong: mine('wrong'), wont: mine('wont'), status: text('Only what voyage_read said. It changes nothing: state does.') } })
 // Why these can't be recorded with these steps, or nothing. `asked` is whether First mate asked anything on this Voyage.
-function refuses(steps, refs, { situations = [], wrong = [], wont = [] }, asked) {
+function refuses(steps, refs, { situations = [], clash, ...lists }, asked) {
+  if (clash) return clash
+  const [wrong, wont] = ['wrong', 'wont'].map(list => lists[list] ?? ownOf(lists, list))
   const has = id => steps.some(s => s.id === id), ids = steps.map(s => s.id).join(', '), end = ' Nothing was recorded.'
   const lost = [...wrong, ...wont].find(l => !has(l.step))
   if (lost) return `“${lost.what}” names ${lost.step}, which isn’t a step of this plan. Its steps: ${ids}.${end}`
   const long = Object.entries({ wrong, wont }).flatMap(([list, lines]) => lines.filter(l => write(list, l).id.length > REF))[0]
   if (long) return `“${flat(long.what).slice(0, 80)}” is too long for one line. Say it in two short sentences.${end}`
+  const full = Object.keys(LISTS).find(list => all({ refs }).filter(l => l.list === list).length > MOST)
+  if (full) return `The plan would have more than ${MOST} lines under ${full}. Keep the ones that could change their yes.${end}`
   for (const { what, ended, step } of situations) {
     if (step !== undefined && !has(step)) return `“${what}” ended in ${step}, which isn’t a step of this plan. Its steps: ${ids}.${end}`
     if (['step', 'find_out'].includes(ended) && step === undefined) return `“${what}” doesn’t say which step it ended in. Name one of ${ids}.${end}`
@@ -81,4 +103,4 @@ function unseen(questions, plan, asked) {
 const told = ({ lines = [], ...step }) => ({ ...step, ...Object.fromEntries(Object.keys(LISTS).flatMap(list => { const mine = lines.filter(l => l.list === list).map(({ what, then }) => ({ what, then })); return mine.length ? [[list, mine]] : [] })) })
 const said = lines => lines.map(({ list, what, then }) => `${LISTS[list]}: ${what.replace(/[.]$/, '')}. ${then}`)
 
-module.exports = { all, byId, carry, crowded, hidden, input, left, moved, on, read, refuses, said, stepsOf, told, unseen }
+module.exports = { all, byId, carry, copied, crowded, given, hidden, input, left, moved, on, read, refuses, said, stepsOf, told, unseen }

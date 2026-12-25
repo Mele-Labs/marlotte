@@ -295,7 +295,7 @@ const tools = [
       try { await record({ voyage, kind: 'voyage', supersedes: v.about.id, body }) } catch (error) { throw changed(error) }
       return { voyage, title: body.title, brief: body.goal, status: body.status }
     } },
-  { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped. Leave steps out only to link the Page.'), minItems: 1 }, ...lines.input,
+  { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(lines.copied(STEP), 'The whole plan in order, a few short steps. A step you leave out is dropped. Leave steps out only to link the Page.'), minItems: 1 }, ...lines.input,
     page: S('The id of the Page with the reasoning behind this plan. The plan and the Page then link to each other. It stays until you name another.') }, ['voyage']),
     description: 'Write or change a Voyage’s plan, which only First mate does. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. If the Voyage’s title is a sentence or more, first give it a name of a few words with voyage_brief. Marlotte shows it to them with Approve and Ask for changes, so don’t ask that yourself. A step starts only as they approved it, so changing its words means asking again. Then tell them in a sentence and end your turn. Don’t write the plan out in the chat.',
     async call({ voyage, steps, page, situations, wrong, wont }) {
@@ -304,8 +304,8 @@ const tools = [
       if (!steps && !page && !wrong && !wont) throw new Said('Give steps, page or both, or a list of lines. Nothing was recorded.')
       if (!steps && !v.plan) throw new Said('This Voyage has no plan yet, so it needs steps. Nothing was recorded.')
       if (page) await shownPage(page)
-      const made = steps ? outline(steps, v.plan?.body.steps, v.all.filter(x => x.kind === 'plan')) : v.plan.body.steps, before = lines.byId(v.plan), given = { wrong, wont }, refs = lines.carry(v.plan?.refs ?? [], made, given)
-      const no = lines.refuses(made, refs, { situations, wrong, wont }, v.all.some(d => d.kind === 'decision' && d.caller === v.caller && !d.refs?.length)); if (no) throw new Said(no)
+      const made = steps ? outline(steps, v.plan?.body.steps, v.all.filter(x => x.kind === 'plan')) : v.plan.body.steps, before = lines.byId(v.plan), given = lines.given(v.plan, made, steps, { wrong, wont }), refs = lines.carry(v.plan?.refs ?? [], made, given)
+      const no = lines.refuses(made, refs, { situations, ...given }, v.all.some(d => d.kind === 'decision' && d.caller === v.caller && !d.refs?.length)); if (no) throw new Said(no)
       const now = made.map(s => approval.begun(s) && lines.moved(before.get(s.id), lines.on({ refs }, s)) ? { ...s, status: 'waiting' } : s)
       const early = now.find(s => approval.begun(s) && s.status !== before.get(s.id)?.status), stopped = now.filter(s => reworded(before.get(s.id), lines.on({ refs }, s))).map(s => s.title)
       if (early) throw new Said(`Use voyage_step to start “${early.title}”, once the owner has approved the plan. Nothing was recorded.`)

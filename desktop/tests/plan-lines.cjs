@@ -52,6 +52,25 @@ test('what can’t be recorded is refused, with what to do', () => {
   assert.ok(lines.input.situations.items.required.includes('ended'))
 })
 
+test('lines come back with their steps, and are refused only where they say two things', () => {
+  const p = plan(steps, { wrong: [LATE], wont: [NO] }), read = lines.stepsOf(p).map(lines.told), take = (steps_, lists = {}, was = p) => {
+    const given = lines.given(was, steps, steps_, lists), refs = lines.carry(was.refs, steps, given)
+    return { refs, no: lines.refuses(steps, refs, given), what: lines.all({ refs }).map(l => [l.list, l.step, l.what]) }
+  }
+  assert.deepEqual([take(read).refs, take(read).no], [p.refs, undefined], 'copied back, nothing changes, not even the order')
+  assert.deepEqual(take([{ id: 's1' }, { id: 's2' }]).refs, p.refs, 'left out, they stay')
+  const other = { what: 'It is late', then: 'You are told.' }
+  assert.deepEqual(take([read[0], { ...read[1], wrong: [other] }]).what, [['wont', 's1', NO.what], ['wrong', 's2', other.what]])
+  assert.deepEqual(take([{ ...read[0], wont: [] }, read[1]]).what, [['wrong', 's2', LATE.what]])
+  // Beside a whole list: the same words are one thing said twice, and other words are refused.
+  assert.equal(take(read, { wrong: [LATE], wont: [NO] }).no, undefined)
+  assert.match(take(read, { wrong: [{ ...LATE, then: 'Nothing is kept.' }] }).no, /“Step s2” has other lines under wrong.*one of the two\. Nothing was recorded/)
+  assert.match(take(read, { wont: [] }).no, /“Step s1” has other lines under wont/)
+  assert.deepEqual(take([read[0], { id: 's2' }], { wrong: [{ ...LATE, what: 'Other' }] }).no, undefined)
+  assert.match(take([{ ...read[0], wrong: [1, 2, 3].map(n => ({ ...other, what: 'No ' + n })) }, read[1]]).no, /more than 3 lines under wrong/)
+  assert.match(take([read[0], { ...read[1], wrong: [{ ...other, then: 'é'.repeat(200) }] }]).no, /too long for one line/)
+})
+
 test('a plan keeps room for a hold, and one that was longer before can stay but not grow', () => {
   const wide = n => plan([step('s1', { outcome: 'x'.repeat(n) })]), fits = wide(2700), full = wide(3200)
   assert.equal(lines.crowded(V, fits), undefined)
