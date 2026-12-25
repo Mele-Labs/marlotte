@@ -1,7 +1,7 @@
 // The owner's conversation with one crew member, which is a Claude Code session on their own setup:
 // what was said, each thing it did as one line that opens, what it asks, and the message box.
 // Main holds the session (desktop/own-session.cjs). This only draws what main reports.
-import { escape as e, icon, type Icon } from '../design/ui'
+import { escape as e, icon, worded, type Icon } from '../design/ui'
 import { face, type CrewRole } from './crew-conversation'
 import { briefly } from './commands'
 import { commanded, diff, pre, label, readable, words } from './tool-text'
@@ -453,7 +453,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
   const li = (kind: string, html: string, extra = '') => `<li data-own-item="${kind}" data-id="${e(i.id)}"${extra}>${html}</li>`
   switch (i.kind) {
     // With the answers in a quiz's card, they are said again only when something is wrong with the message.
-    case 'you': return li(i.from ? 'from' : 'you', i.of && !trouble(i) && answered(i.of) ? '' : (i.from ? `<details${opened ? ' open' : ''}><summary>${icon('voyage')}<span>${e(i.text.split('\n', 1)[0])}</span>${icon('chev')}</summary><div>${opened ? `<pre tabindex="0">${e(i.text)}</pre>` : ''}</div></details>`
+    case 'you': return li(i.from ? 'from' : 'you', i.of && !trouble(i) && answered(i.of) ? '' : (i.from ? `<details${opened ? ' open' : ''}><summary>${icon('voyage')}<span>${worded(i.text.split('\n', 1)[0])}</span>${icon('chev')}</summary><div>${opened ? `<pre tabindex="0">${e(i.text)}</pre>` : ''}</div></details>`
       : `${aboutHTML(i.about)}<div>${(i.images ?? []).map(src => `<img src="${e(src)}" alt="Picture you sent">`).join('')}${!i.images && i.pictures && !i.missing ? `<small>${i.pictures.map(e).join(', ')}</small>` : ''}${i.answers ? `<details${opened ? ' open' : ''}><summary><span>${e(i.answers)}</span>${icon('chev')}</summary><div>${opened ? i.parts || i.unsplit ? said(i, isOpen) : `<p>${e(i.text)}</p>` : ''}</div></details>` : said(i, isOpen)}</div>`)
       + (i.missing ? `<small>${i.missing.length === 1 ? 'This picture wasn’t' : 'These pictures weren’t'} kept: ${i.missing.map(e).join(', ')}</small>` : '')
       + (i.sending ? `<small>${crewLamp('send')}Sending</small>` : i.queued ? upNext(i, page, all) : i.unsent ? unread(i, page, all) : i.unsure ? doubted(i, page.title, all) : '')
@@ -470,7 +470,7 @@ export function ownItemHTML(i: OwnItem, page: OwnPage, opened: boolean, inner: O
       if (i.name === 'AskUserQuestion') return li('ask', `<section aria-label="Question"${waiting ? ' data-waiting' : ''}>${question(i)}</section>`)
       // What was reported, and the way to it. The rest of the call is Marlotte's own.
       if (i.name === 'mcp__marlotte__voyage_report' && !i.running && !waiting && !i.error)
-        return li('result', `<section data-quiz-line data-result-card><div><p class="journey-note">Result</p><p>${e(str(i.input.result))}</p></div><button type="button" class="primary" data-in-app="marlotte:result/${e(str(i.input.voyage))}/${e(str(i.input.step))}">See the result</button></section>`)
+        return li('result', `<section data-quiz-line data-result-card><div><p class="journey-note">Result</p><p>${worded(str(i.input.result))}</p></div><button type="button" class="primary" data-in-app="marlotte:result/${e(str(i.input.voyage))}/${e(str(i.input.step))}">See the result</button></section>`)
       const line = toolLine(i, page, named(i) ?? i.card?.title), failed = broke(i), delta = changes[i.name] && !i.error && !refused(i) ? changed(i) : ''
       const summary = `${i.running && !waiting && !failed ? crewLamp(toolLamp(i.name, page.name)) : icon(failed ? 'refused' : line.icon)}<span title="${e([line.verb, i.name === 'Bash' && line.code ? str(i.input.command) : line.subject].filter(Boolean).join(' '))}">${lineHTML(line)}</span>`
         + (inner.length ? `<small>${inner.length} action${inner.length === 1 ? '' : 's'}</small>` : '')

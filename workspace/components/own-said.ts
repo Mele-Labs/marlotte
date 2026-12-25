@@ -1,5 +1,5 @@
 // A message the owner sent, with nobody else's words among theirs. Main tells the parts apart (desktop/marks.cjs).
-import { escape as e, icon, unmarked } from '../design/ui'
+import { escape as e, icon, unmarked, worded } from '../design/ui'
 import { face, onlyVoyageWords, type CrewRole } from './crew-conversation'
 import { ownWords, plainWords } from './markdown'
 
@@ -48,15 +48,19 @@ const line = (key: string | number, mark: string, whose: string, text: string, o
   `<details data-own-quote="${key}"${open ? ' open' : ''}><summary>${mark}<span data-own-whose><span>${e(whose)}</span>${open ? '' : `<small>${e(text.split('\n')[0]!)}</small>`}</span>${icon('chev')}</summary>${open ? `${words(text)}` : ''}</details>`
 const crew = (by: string) => face({ name: by.toLowerCase().replaceAll(' ', '-'), title: by, status: 'idle', running: false, busy: false, thread: [] } as unknown as CrewRole, 'thread')
 
+// What Marlotte writes above their answer names the step or question, in the crew's words (desktop/rulings.cjs). The rest is theirs.
+const HEAD = /^I (?:accepted a result|sent back a result|answered a question)\.\n\nVoyage: .*\n(?:Step|Question): .*/
+const theirs = (text: string) => { const head = HEAD.exec(text)?.[0] ?? ''; return worded(head) + ownWords(text.slice(head.length)) }
+
 // What is recorded in the owner's name without their press always stands open. A message that can't be told apart says
 // who made it. What they selected in a Page comes after their words.
 export function said(i: { id: string; text: string; parts?: OwnPart[]; unsplit?: boolean; about?: OwnAbout }, isOpen: (id: string) => boolean): string {
   const picked = i.about?.passage, n = picked && !picked.words ? picked.count ?? picked.blocks.length : 0
-  if (!i.parts && !i.unsplit && !picked) return ownWords(i.text)
+  if (!i.parts && !i.unsplit && !picked) return theirs(i.text)
   const parts: OwnPart[] = i.parts ?? [{ text: i.text }]
   return `<div data-own-parts>${i.unsplit ? '<small>Put together by Marlotte</small>' : ''}${parts.map((p, n) => {
     if (p.unpressed) return `<div data-own-quote="${n}">${words(p.text)}<small>Recorded under your name, not pressed here</small></div>`
-    return p.by || p.quote ? line(n, p.by ? crew(p.by) : '', p.by ? `${p.by}’s answer` : p.quote!, p.text, isOpen(`${i.id} ${n}`)) : `<p>${ownWords(p.text)}</p>`
+    return p.by || p.quote ? line(n, p.by ? crew(p.by) : '', p.by ? `${p.by}’s answer` : p.quote!, p.text, isOpen(`${i.id} ${n}`)) : `<p>${theirs(p.text)}</p>`
   }).join('')}${picked ? line('about', icon('page'), n > 1 ? `${n} blocks you selected` : 'What you selected', read(picked.text, true), isOpen(`${i.id} about`)) : ''}</div>`
 }
 // Words put in the box for them go above those already there, and in place of the app's start with nothing after it.

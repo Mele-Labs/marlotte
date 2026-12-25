@@ -7,7 +7,7 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
 process.env.MARLOTTE_DIALOGUE_STAGE = process.argv[2]
-const { open, v, crewRole, until, pw, EXE } = require('./mission-press.cjs'), { start: start2 } = require('./voyage-press.cjs')
+const { open, v, crewRole, until, pw, EXE } = require('./mission-press.cjs'), { start: start2 } = require('./voyage-press.cjs'), { OURS } = require('../../desktop/quiz.cjs')
 const shots = process.argv[3]
 if (shots) fs.mkdirSync(shots, { recursive: true })
 const at = '2026-12-23T17:20:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }
@@ -81,6 +81,30 @@ const sent = async browser => {
       if (shots) { await card.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, `sent-${claims ? 'checks' : 'none'}-${width}-${theme}.png`) }) }
     } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
     await context.close()
+  }
+}
+// Beside a result that changed after he accepted it: what was reported, what Marlotte wrote, and what he answered.
+const talked = async browser => {
+  const step = 'Add `tides next <harbor>` with tests', result = '`tides next` and `tides warn` now live side by side. `node tides.js next Rockport` prints the next tide and how long until it, and `node tides.js Rockport` prints the full day as before.'
+  const own = [{ kind: 'you', text: `I accepted a result.\n\nVoyage: Next high \`tide\`\nStep: ${step}` }, { kind: 'you', from: 'Marlotte', text: `“${step}” clashes with “Warn of high water”\n\nVoyage: Next high \`tide\`` },
+    { kind: 'tool', use: 'r1', name: OURS + 'voyage_report', input: { voyage: 'tides', step: 's1', result }, output: 'ok' }]
+  const his = { ...by, by: 'owner', agent: false }, was = steps[0].assignment
+  for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) for (const after of ['accepted it', 'sent it back']) {
+    const w = `${theme} ${width}, changed after he ${after}: `, more = after === 'accepted it' ? { acceptedBefore: { ...his, own: true, judgment: 'Accepted.', acceptedBy: 'owner' } } : { before: [{ ...was.handback, entry: 'hb0', returned: { ...his, reason: 'Shorter.' } }] }
+    const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew, own, journal: { ...base, steps: [{ ...steps[0], assignment: { ...was, ...more } }, steps[1]] } })
+    const picture = async name => { if (shots) { await page.mouse.move(0, 0); await page.waitForTimeout(250); await page.screenshot({ path: path.join(shots, `${name}-${width}-${theme}.png`) }) } }
+    try {
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('nav [data-journey-row]').click(); await until(page, 'journal-title'); await page.locator('[data-voyage-views] [data-view=results]').click()
+      const card = page.locator('[data-result]'), flat = async x => (await x.innerText()).replace(/\s+/g, ' ').trim(); await card.waitFor({ timeout: 5000 })
+      check(w + 'that is said once, above', (await flat(card)).split('Changed after you ' + after).length === 2 && await flat(card.locator('[data-proof]')) === 'Engineer reported 4 checks · No separate check is recorded', await flat(card)); await picture(after === 'accepted it' ? 'changed' : 'changed-back')
+      if (after !== 'accepted it') continue
+      if (width < 1024) await page.locator('[data-beside-toggle]').click()
+      const told = page.locator('[data-beside] [data-result-card]'); await told.scrollIntoViewIfNeeded(); const has = await left(page), drawn = await page.locator('[data-beside] code[data-coded]').allInnerTexts()
+      check(w + 'the conversation prints no backtick', !has.length, has); check(w + 'the step is code in both messages', drawn.filter(x => x === 'tides next <harbor>').length === 2, drawn); check(w + 'code is in line', await sits(page))
+      const [text, button, whole] = await Promise.all(['> div', '> button', ''].map(x => (x ? told.locator(x) : told).evaluate(n => { const r = n.getBoundingClientRect(), c = getComputedStyle(n); return { left: r.left, top: r.top, bottom: r.bottom, width: r.width, inner: n.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) } })))
+      check(w + 'the button is under the text, which has the whole width', button.top >= text.bottom && Math.abs(text.width - whole.inner) < 2 && Math.abs(button.left - text.left) < 2, { text, button, whole }); await picture('talked')
+    } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) } finally { await context.close() }
   }
 }
 // A goal written where the name goes.
@@ -167,7 +191,7 @@ const named = async browser => {
         check(w + 'a long command is cut once, at its end, and its icon keeps its size', cut2.length >= COMMANDS.length && cut2.every(x => x.icon.every(n => n >= 14) && x.icon[1] === x.icon[2]) && COMMANDS.every(c => cut2.some(x => x.says === c && x.parts === 0 && x.over && x.end === 'ellipsis')), cut2); await shot(r.page, 'commands'); await r.context.close()
       } catch (error) { check(w + 'could not go on', false, error.message.split('\n')[0]) }
     }
-    await news(browser); await named(browser); await sent(browser)
+    await news(browser); await named(browser); await sent(browser); await talked(browser)
   } finally { await browser.close() }
   ended(results.length, results.filter(ok => !ok).length)
 })()
