@@ -51,11 +51,15 @@ function commentsOf(list) {
       if ((size += Buffer.byteLength(marked)) > ROOM) break
       all.push({ kind: 'comment', id: c.id, marked })
     }
-    const more = news.length - all.length - (one ? 1 : 0), s = all.length === 1 ? '' : 's'
+    // His own words are going now, so that comment doesn't go again: the Engine couldn't list it in time, or there was no room.
+    const his = [...new Set([asked, ...also])].filter(id => id && id !== one?.id && now(id) && !all.some(x => x.id === id))
+    const more = news.filter(c => !his.includes(c.id)).length - all.length - (one ? 1 : 0), s = all.length === 1 ? '' : 's'
     if (all.length) all[0].marked = `[From Marlotte: ${all.length} comment${s} the owner left on Pages, which you haven’t read yet. Each follows the words it is on. Answer one with report_reply and its number, and your answer stands beside it on the Page.${more ? ` ${more} more come with their next message.` : ''}]\n\n${all[0].marked}`
     if (one) all.push({ kind: 'comment', id: one.id, marked: `[From Marlotte: what the owner says now is also their Comment ${one.number} on that Page. Give your answer there, with report_reply.]\n\n` })
-    // The Engine couldn't say in time, and these go now all the same, as messages. So they don't go again as comments.
-    if (!r.comments) for (const id of new Set([asked, ...also])) if (id && now(id)) all.push({ kind: 'comment', id, marked: `[From Marlotte: ${id === asked ? 'what the owner says now is also their comment on that Page' : 'a message of the owner’s that goes along here is also their comment on the Page it is about'}. Marlotte couldn’t look up its number.]\n\n` })
+    for (const id of his) {
+      const c = news.find(c => c.id === id), called = c ? `Comment ${c.number}` : 'comment'
+      all.push({ kind: 'comment', id, marked: `[From Marlotte: ${id === asked ? `what the owner says now is also their ${called} on that Page` : `a message of the owner’s that goes along here is also their ${called} on the Page it is about`}. ${c ? 'Give your answer there, with report_reply.' : 'Marlotte couldn’t look up its number.'}]\n\n` })
+    }
     return all
   }
   // Whether First mate goes on from a session. `anew` is one that no message was handed to yet, whether or not its id is

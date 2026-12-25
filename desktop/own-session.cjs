@@ -343,10 +343,10 @@ function open(cfg, o) {
     const out = await o.engine.tell(r.name, one.id, said(one.text, { from: one.from, about: one.about, pictures: one.pictures?.map(p => p.name), keys: carried(r).filter(a => a.press === one.id).map(a => a.key) }))
     if (out.state === 'posted') {
       const message = uuidOf(out.messages[0])
-      // Its own record says which message or comment it is again before the press that said so goes.
-      if (one.repeats || one.comment) await r.book.names(message, one)
+      // Its own record says which message or comment it is again. Until that is on disk the press stays, and the next look finds the same message.
+      const tied = !(one.repeats || one.comment) || await r.book.names(message, one)
       unstick(r, one)
-      void put(r, b => ({ ...b, ...(b.carried?.length ? { carried: b.carried.map(a => a.press === one.id ? { ...a, message } : a) } : {}),
+      if (tied) void put(r, b => ({ ...b, ...(b.carried?.length ? { carried: b.carried.map(a => a.press === one.id ? { ...a, message } : a) } : {}),
         sent: (b.sent ?? []).flatMap(({ asked, ...p }) => p.id !== one.id ? { ...p, ...(asked ? { asked } : {}) } : p.pictures ? { ...p, kept: message } : []) }))
     }
     else if (out.state !== 'unknown' && !before) void put(r, press(one.id, ({ asked, ...p }) => p))
