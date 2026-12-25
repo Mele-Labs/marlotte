@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const { AS_NAMED, keep, reader, refTo, shared, workOf } = require('../work.cjs')
+const { AS_NAMED, keep, reader, refTo, shared, under, workOf } = require('../work.cjs')
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 function setup(t) {
@@ -42,10 +42,14 @@ test('each result holds what changed since the last one, committed or not, and t
   assert.match(await first.r.picture(first.got.pictures[0].ticket), /^data:image\/png;base64,iVBOR/)
   assert.equal(await first.r.picture(`work-${one}:a.txt`), null, 'Only a picture that is shown is given')
 
-  write(copy, 'b.txt', 'four\n')
+  write(copy, 'b.txt', 'three\nfour\n')
   const two = await keep(copy, project)
   const second = await shown(two)
-  assert.deepEqual([counts(second.got), second.got.first], [['b.txt +1 -1'], undefined])
+  assert.deepEqual([counts(second.got), second.got.first], [['b.txt +1 -0'], undefined])
+  // Written over before it was committed, what was kept isn't all there, so it goes on from what was, and is named.
+  write(copy, 'b.txt', 'five\nfour\n')
+  const three = await keep(copy, project), third = await shown(three)
+  assert.deepEqual([counts(third.got), third.got.first, new Set(await under(project, three))], [['b.txt +2 -1', 'new.txt +1 -0', 'shot.png +0 -0'], undefined, new Set([one, two])])
   // Gone from the Mac, the copy's results are still there.
   git(project, 'worktree', 'remove', '--force', copy)
   assert.deepEqual(counts((await shown(one)).got).length, 4)
