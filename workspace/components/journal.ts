@@ -1,7 +1,7 @@
 import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
 import { asRead, doing, doingText, FEW, type HomeOrder, homeOrder, nobodyNow, ours, UNPLANNED, type Doing, type Holder as Hand } from './at-work'
 import { faceRow } from './face-row'; import { fold } from './fold'; import { doneCard, mateCard, nextStep, stepCard, type Known } from './now-card'
-import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, ownWord, restHTML, stillOwners, together, type Ask, type Hand as StepHand } from './hand'
+import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, noFiles, ownWord, restHTML, stillOwners, together, type Ask, type Hand as StepHand } from './hand'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, talkWords, type Subject, type Talk } from './discussion'
@@ -604,8 +604,7 @@ export function whySentBack(v: Ready, entry: string): string | undefined {
 function changedFiles(h: Reported): string {
   const w = h.work, few = (w?.as ?? []).filter(x => !x.files.length).sort((a, b) => +!a.title - +!b.title).map(x => x.title ? `“${worded(x.title)}”` : 'other work')
   if (!w) return ''
-  if (!w.files) return '<p class="journey-note" data-work-missing>Its changed files can’t be read on this Mac now.</p>'
-  if (!w.files.length) return '<p class="journey-note">No files changed.</p>'
+  if (!w.files?.length) return noFiles(w)
   return `<section data-work><h3>${w.files.length === 1 ? '1 file changed' : w.files.length + ' files changed'} ${lineTotals(w.files)}</h3>
     ${w.first && w.files.length > 1 ? '<p class="journey-note">Everything changed in this copy of the project so far.</p>' : ''}${(w.as ?? []).filter(x => x.files.length).map(x => `<p class="journey-note" data-work-as>${x.files.map(e).join(', ')} ${x.files.length === 1 ? 'is' : 'are'} the same in “${worded(x.title!)}”, which you haven’t accepted.</p>`).join('')}${few.length ? `<p class="journey-note" data-work-as>A few lines are also in ${few[0] === 'other work' ? 'work' : `${few.slice(0, -1).join(', ')}${few.length > 1 ? ' and ' : ''}${few.at(-1)}, which`} you haven’t accepted. That doesn’t hold this one back.</p>` : ''}
     ${w.files.map(f => changedFile(h.entry, f)).join('')}

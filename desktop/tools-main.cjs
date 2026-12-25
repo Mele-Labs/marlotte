@@ -25,7 +25,8 @@ function serve(journal, voyage, work) {
       if (!voyage.sitting) throw Error('This copy of Marlotte keeps no presses.')
       return Object.fromEntries(entries.filter(voyage.sitting.pressed).map(x => [x.id, voyage.sitting.saw(x)]))
     },
-    ...(work ? { work: ({ role, commits, redo }) => work(role, commits, redo) } : {}),
+    // Where this app starts nobody, nobody has a copy of its own.
+    work: ({ role, commits, redo }) => work ? work(role, commits, redo) : {},
     ...(voyage.handover ? { untold: voyage.handover.untold, bring: voyage.handover.bring } : {}),
   }
   return () => { if (ops === mine) ops = {} }

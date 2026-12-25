@@ -224,7 +224,7 @@ async function start(root) {
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
   presses = voyage?.sitting
   crewHost?.join?.(voyage?.quiz, voyage?.rulings, voyage?.handover)
-  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects)
+  if (crewHost?.projects) voyage?.joinWork?.(crewHost.projects, crewHost.direct)
   // The one list, where this app can take the owner's answers and has every conversation. Another would miss what its crew asks.
   if (voyage?.sitting && crewHost?.hasOwn) attention = require('./attention.cjs').serve({ silent, front: () => !!BrowserWindow.getFocusedWindow(), win: () => BrowserWindow.getAllWindows()[0], reveal, journal: voyage.attention, own: crewHost, record: port.attention, handle, broadcast })
   // What a session's Marlotte tools ask of the open app (tools-server.cjs).

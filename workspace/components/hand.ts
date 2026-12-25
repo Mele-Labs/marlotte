@@ -119,3 +119,9 @@ export const askWord = (a: Ask) => copies(a.apart) ? 'Copy' : a.press === 'there
 export const askHere = (a: Ask) => !!a.press || !!copies(a.apart)
 // Its row among what waits in its Voyage: done on the row itself, or in the conversation of whoever it is.
 export const askRow = (a: Ask) => ({ key: `still:${a.voyage ?? ''}:${a.entry}`, tab: 'overview' as const, name: askedFor(a), ask: a, ...(askHere(a) ? { focus: 'open-' + a.entry } : { asker: a.role }) })
+
+// In place of a result's changed files, where none are listed. `unkept` is the copy of the project they may still be in.
+export function noFiles(w: { unkept?: string; files?: unknown[] }): string {
+  if (w.unkept) return `<p class="journey-note" data-work-unkept>Marlotte didn’t keep this result’s files, so they won’t reach the project by themselves. Any that changed are in <code>${e(w.unkept)}</code>.</p>`
+  return w.files ? '<p class="journey-note">No files changed.</p>' : '<p class="journey-note" data-work-missing>Its changed files can’t be read on this Mac now.</p>'
+}

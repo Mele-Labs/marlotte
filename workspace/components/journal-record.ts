@@ -19,7 +19,8 @@ export type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:strin
 // `as` names those that an earlier step's result has just the same, with neither accepted.
 // `said` is set where what was sent back is said in full beside it.
 export type Reported = Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string; said?: true }
-  work?: { missing?: true; files?: ChangedLines[]; pictures?: { name: string; ticket: string }[]; cut?: true; first?: true; as?: { title?: string; files: string[] }[] }
+  // `unkept` is where the files may be when they weren't kept with the result.
+  work?: { missing?: true; unkept?: string; files?: ChangedLines[]; pictures?: { name: string; ticket: string }[]; cut?: true; first?: true; as?: { title?: string; files: string[] }[] }
   media?: { ticket: string; name: string; kind: 'image' | 'video'; state: string; reason?: string }[] }
 export type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }

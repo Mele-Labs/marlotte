@@ -195,7 +195,7 @@ function fold(voyage, brief, journal, check) {
   // One handback as it is shown, with the owner's send-back of it when it has one.
   function handed(back) {
     need(text(back.body.outcome) && list(back.body.claims, 64) && list(back.body.commits, 64))
-    const returned = ruled('return', r => r.handback === back.id), work = check.work?.of(back.refs)
+    const returned = ruled('return', r => r.handback === back.id), work = check.work?.of(back.refs, back.id)
     if (returned) need(text(returned.body.reason))
     return { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
       refs: refs((back.refs ?? []).filter(r => !workOf([r])), check), ...media(back), ...(work ? { work } : {}), ...source(back),
@@ -1249,7 +1249,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     quiz: quiz && { ...quiz, connect(conversation) { mate = conversation; quiz.connect(conversation); void readOthers() } },
     rulings, handover,
     // Where the crew works, so the files kept with a result (work.cjs) can be read.
-    joinWork(projects) { check.work = require('./work.cjs').reader(projects); void refresh(true) },
+    joinWork(projects, direct) { check.work = require('./work.cjs').reader(projects, direct); void refresh(true) },
     // Pending journal work finished, the journal still open: a quit can be cancelled. Not `rested`, it isn't waited for again: a press is on disk with its key, and `leave` holds those behind it.
     idle: () => sitting?.idle(), merging: () => !!handover?.merging(), // no update while accepted work is being put into the project
     async close(rested = true) { closed = true; if (!rested) sitting?.leave(); forgetConversation(); choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await Promise.all([Promise.race([sitting?.idle(), require('node:timers/promises').setTimeout(rested ? 10_000 : 0, undefined, { ref: false })]).then(() => sitting?.leave()), handover?.close()]) },

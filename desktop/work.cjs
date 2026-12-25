@@ -261,7 +261,8 @@ async function returned(dir, sha, at, tip, accepted) {
 
 // The commit that holds the copy as it is now. Nothing when `folder` isn't a copy of its own: what the
 // owner changed in their own folder can't be told from what the crew did. `redo` has the earlier results of the same step.
-async function keep(folder, project, redo = []) {
+// `still` throws once nobody waits for it any more, and then nothing counts as kept.
+async function keep(folder, project, redo = [], still = () => {}) {
   if (!folder || !project || fs.realpathSync(folder) === fs.realpathSync(project)) return undefined
   const ref = 'refs/marlotte/work/' + basename(folder)
   const temporary = fs.mkdtempSync(join(os.tmpdir(), 'marlotte-work-')), index = join(temporary, 'index')
@@ -284,6 +285,7 @@ async function keep(folder, project, redo = []) {
     const his = new Set([...out.his, ...set.his]), mine = new Set([...out.own, ...set.own])
     const say = [...[...his].map(path => LEFT + JSON.stringify(path)), ...[...mine].map(path => OWN + JSON.stringify(path)), ...[...set.aside].filter(([path]) => !his.has(path) && !mine.has(path)).map(([path, { at, gone }]) => `${gone ? ASIDE : AWAY}${at} ${JSON.stringify(path)}`), ...(set.unsure ? [UNSURE] : [])]
     const sha = await follow(folder, { branch, redo, say, kept: last ? [...new Set([last, ...older])] : [], own, tree, from, index: join(temporary, 'joined') })
+    still()
     if (last && !await holds(folder, last, sha)) await git(folder, ['update-ref', '--no-deref', `${ref}--${last}`, last])
     // Moved only from where it was read, so two at once can't lose one, and never through to a branch it was made to point at.
     await git(folder, ['update-ref', '--no-deref', ref, sha, last || '0'.repeat(sha.length)])
@@ -292,9 +294,11 @@ async function keep(folder, project, redo = []) {
 }
 
 // Reads kept work back from the projects the crew works in. `projects` gives their folders now.
-function reader(projects) {
-  const { open } = require('./evidence-files.cjs')
-  const repos = new Map(), read = new Map()
+function reader(projects, direct = () => false) {
+  const { open } = require('./evidence-files.cjs'), { copies, copyOf } = require('./unkept.cjs')
+  // `bare` has the results whose files weren't kept, by entry, with where they may be. Nothing for one who works in the
+  // project itself, which `direct` says: their files are there.
+  const repos = new Map(), read = new Map(), bare = new Map()
   const at = folder => {
     if (!repos.has(folder)) try { repos.set(folder, open(folder)) } catch { return undefined }
     return repos.get(folder)
@@ -325,10 +329,12 @@ function reader(projects) {
     async find(entries) {
       for (const sha of new Set(entries.map(x => workOf(x.refs)).filter(Boolean)))
         if (!read.has(sha)) try { const got = await look(sha); if (got) read.set(sha, got) } catch { /* shown as not readable now */ }
+      const without = entries.filter(x => !workOf(x.refs)), found = without.length ? (await copies(projects())).filter(c => !direct(c.role)) : []
+      for (const x of without) bare.set(x.id, copyOf(found, x))
     },
-    of(refs) {
+    of(refs, id) {
       const sha = workOf(refs)
-      return sha && (read.get(sha)?.shown ?? { missing: true })
+      return sha ? read.get(sha)?.shown ?? { missing: true } : bare.get(id) && { unkept: bare.get(id) }
     },
     async picture(ticket) {
       for (const { folder, shown } of read.values()) {

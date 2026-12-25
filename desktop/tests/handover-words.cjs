@@ -30,6 +30,14 @@ test('a result says which files an earlier one has just the same, by the step he
   assert.equal(few('X', 'Y', 'Z').match(/A few lines/g).length, 1)
   assert.doesNotMatch(shown(), /data-work-as/)
 })
+test('a result whose files weren’t kept says so on its step, with where they may be, before and after it is accepted', () => {
+  const by = { entry: 'p', caller: 'agent:first-mate', at: '2026-12-16T21:30:00Z' }, unkept = '~/tides/.claude/worktrees/engineer-0a1b2c3d<b>'
+  const shown = (work, more) => page.stepHTML(view({ assignment: { ...by, step: 's1', holder: { role: 'engineer' }, checks: [], handback: { ...by, entry: 'h', seq: 2, outcome: 'Done.', claims: [], commits: [], refs: [], work } }, ...more }), 's1')
+  for (const more of [{}, { status: 'done', accepted: true }]) {
+    assert.match(shown({ unkept }, more), /data-work-unkept>Marlotte didn’t keep this result’s files, so they won’t reach the project by themselves\. Any that changed are in <code>~\/tides\/\.claude\/worktrees\/engineer-0a1b2c3d&lt;b&gt;<\/code>\.</)
+    for (const [work, says] of [[undefined], [{ files: [] }, 'No files changed.'], [{ missing: true }, 'can’t be read on this Mac now']]) { const html = shown(work, more); assert.doesNotMatch(html, /data-work-unkept/); assert.ok(html.includes(says ?? 'Done.')) }
+  }
+})
 test('a result he sent back stays on Results with his words, and its step never says that it wasn’t started', () => {
   const by = { entry: 'p', caller: 'agent:first-mate', at: '2026-12-16T21:30:00Z' }, returned = { ...by, by: 'owner', agent: false, own: true, reason: 'Say it <b>twice</b>.' }
   const sent = (more, a) => view({ assignment: { ...by, step: 's1', holder: { role: 'engineer' }, checks: [], handback: { ...by, entry: 'h', seq: 2, outcome: 'It is said.', claims: [], commits: [], refs: [], returned }, ...a }, ...more })
