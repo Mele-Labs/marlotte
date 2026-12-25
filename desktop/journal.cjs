@@ -605,24 +605,6 @@ async function open(pkg, handle, broadcast, options = {}) {
       /^\/private\/tmp\/d21-crew-[\w-]+\/home$/.test(cfg.home) && cfg.repo === join(cfg.home,'..','repo'))
     require('./crew-state.cjs').verify({...cfg.pilot,home:cfg.home,repo:cfg.repo})
   }
-  // Trusted main only, explicit opt-in: local messaging with roles already
-  // bound outside this app. Only the status stage, only its pinned Voyage.
-  // This storage is never an enrollment: no assignment, Sitting or pilot.
-  let external
-  if (options.externalDialogue !== undefined) {
-    const given = options.externalDialogue
-    need(given !== null && typeof given === 'object' && !Array.isArray(given))
-    external = Object.freeze({...given})
-    need(cfg.statusShip && cfg.voyage && cfg.repo && !enrollment && !source && !cfg.state && !cfg.visuals &&
-      external.home === cfg.home && external.ship === cfg.statusShip && external.repo === cfg.repo &&
-      typeof external.crewStorageId === 'string' && external.crewStorageId)
-    require('./crew-state.cjs').verify(external)
-  }
-  const externalStorage = (ship,crewStorageId,voyage) => {
-    if (!external || ship !== external.ship || crewStorageId !== external.crewStorageId ||
-        voyage !== cfg.voyage || cfg.home !== external.home) return false
-    try { require('./crew-state.cjs').verify(external); return true } catch { return false }
-  }
   const proof = cfg.pilot && options.evidence?.(cfg)
   const check = checker(cfg.repo)
   check.opener = require('./evidence-files.cjs').open(cfg.repo, options.openPath)
@@ -1250,17 +1232,6 @@ async function open(pkg, handle, broadcast, options = {}) {
         if (controller.signal.aborted || !isDeepStrictEqual(rows,reviewSteps())) return null
         return rows[index].choice
       } finally { choosing=undefined }
-    },
-    // A messaging-only thread belongs to a particular Engine, Ship and
-    // Voyage. A current work key alone cannot select a thread or confer access.
-    dialogueKey: workKey,
-    async pinDialogue({ship,home,crewStorageId,voyage,workKey:key}) {
-      // Storage last: the external alternative rereads its directories on every call.
-      const current = () => typeof ship === 'string' && !!ship && !!crewStorageId && cfg.home === home &&
-        view?.voyage?.slug === voyage && typeof key === 'string' && matchesWork(key) &&
-        (cfg.crew ? cfg.crew.ship === ship && cfg.crew.crewStorageId === crewStorageId
-          : externalStorage(ship,crewStorageId,voyage))
-      if (current() && await refresh(true) && current()) return current
     },
     async pinMessage(key) {
       const current = () => typeof key === 'string' && matchesWork(key)

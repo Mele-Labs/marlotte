@@ -104,19 +104,9 @@ If the simulator hangs or loses a reply, the worker reports that the check never
 
 The host permits only simulation with no spend and no provider access. Its 60-second expiry uses the private grant receipt timestamp. The Engine binds plan and step. The trusted adapter supplies revision, source, provider and expiry. This is insufficient for live authorization. A stop can race a send, and local files and clocks require trusted custody.
 
-## Repeatable desktop check
+## Repeatable checks
 
-```sh
-scripts/check-operator-desktop --electron "$ELECTRON" --bin "$ROOT/bin"
-```
-
-This creates and approves a fresh offline test Voyage with the three named checks. It uses hidden Electron only. Expect exit zero, JSON with passed and preserved true, and matching session, attempt and manifest IDs on reopen. The report gives a private evidence directory with receipts, logs and screenshots. Intermediate record numbers depend on scheduling. The check requires an intermediate state and compares the final state with the Engine. Never publish the directory, which includes local access tickets. Retain the report and original evidence when the check fails.
-
-Append `--controls` for a fresh desktop-driven run or `--stop` for interruption during the first check. The hidden harness substitutes the native dialog response and checks its scope, cancellation and rejection of a scripted DOM click. Inspect the captures and compare them with the original receipts. Does the stopped view distinguish interrupted work from work that never began? Can the person tell whether the checks establish the goal? Review [the contract and remaining gaps](repeatable.md) before deciding. The real system dialog, accessibility and real agents still require separate review.
-
-Add `--compose` to test goal entry, proposal, consent and evidence. Add `--stop` with it for interruption. Use `--reconnect` to lose the desktop while work is active, refuse an alternate build folder, reconnect and verify the completed state on reopen. This exercises build pinning, without installing an update.
-
-Run these additional tests against disposable stores. Inspect the original results and explain any gaps.
+Run these tests against disposable stores. Inspect the original results and explain any gaps.
 
 ```sh
 scripts/heavy python3 -IB scripts/crewlib/test_turn.py -v
@@ -143,8 +133,6 @@ A separate watchdog monitors the direct operator through result acknowledgment. 
 
 Match the session, step, attempt, intent, receipts and any evidence with the original operator. Check for local effects even if a report never arrived. Preserve the hold when a clean closing witness or authoritative outcome is missing. There is no automatic replay, takeover or unsealed restore.
 
-For a repeatable trial add `--loss` to the desktop check above. This creates a fresh startup-only Voyage, terminates only that fixture's operator after the worker starts and reopens the record twice. Compare the screenshot with the start receipt and interruption record. Confirm the original files stayed unchanged and no retry is offered.
-
 ## Provider qualification boundary
 
 The offline accounts assignment includes synthetic custody, restart and readiness tests. Bootstrap the shared host record only during explicit first enrollment. Retain its digest independently of the record and both profiles. On restart use the retained digest to reopen the same custody for both providers. Missing, held, partly initialized or replaced records require investigation. Never bootstrap to clear a hold.
@@ -169,7 +157,7 @@ The first comparison opens initially. Opening another closes its sibling. Checks
 
 For a small attachment use a standalone Markdown image line with a label and a base64 data URI of type image/png, audio/wav or video/webm. Inside a preview use `<img src="…" alt="…">`, `<audio src="…" aria-label="…"></audio>` or `<video src="…" aria-label="…"></video>` with the same URIs. Provide a caption or transcript. Native controls require deliberate playback. The initial decoders accept a limited static PNG, PCM WAV and silent VP8 WebM subset. The renderer limits previews to eight per message, 262144 characters each, at most two clips per fragment and 30 seconds per clip. Transport limits may be smaller. The simulated provider response fits in 12288 bytes total. The example video in scripts/crewlib/stages.webm is a synthetic three-stage marker, unrelated to measured progress.
 
-Run scripts/check-operator-desktop with the documented Electron and binary paths and --compose. Compare the three views, refresh continuity and player teardown. Inspect attribution and readability independently. For muted playback and keyboard checks, run `node tools/build.mjs` from workspace, then `REPORTS="$LAB/run/evidence" node tools/reports.cjs` using the lab directory from that trial. The browser test uses offline Chromium. Verify actual audio quality, keyboard and assistive technology with the owner before broader use. Run `node --test desktop/tests/rich.cjs desktop/tests/media.cjs` from the repository root for structural checks. When reviewing a style change, update reportHash to the base64 SHA-256 of the exact CSS string and confirm both desktop and frame policies match.
+Inspect attribution and readability independently. For muted playback and keyboard checks, run `node tools/build.mjs` from workspace, then `REPORTS="$DIR/evidence" node tools/reports.cjs`, where `$DIR` is the directory of an offline run. The browser test uses offline Chromium. Verify actual audio quality, keyboard and assistive technology with the owner before broader use. Run `node --test desktop/tests/rich.cjs desktop/tests/media.cjs` from the repository root for structural checks. When reviewing a style change, update reportHash to the base64 SHA-256 of the exact CSS string and confirm both desktop and frame policies match.
 
 ## Compare measurements
 
