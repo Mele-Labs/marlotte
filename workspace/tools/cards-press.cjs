@@ -110,7 +110,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
-;pieces(6, 914, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 933, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
@@ -653,7 +653,7 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
         check('half written: Remove takes it off this Mac', !saved() && !(await text(box)).includes(HALF), [s.kept(), await text(box)])
         // An answer recorded is done with its words.
         await box.locator('textarea').fill('By post'); await box.locator('[data-quiz-answer]').click(); await title(page, quiz[2].question); await s.show()
-        check('half written: one that was sent isn’t kept', !Object.values(s.kept()).includes('By post') && !/hadn’t sent/.test(await text(box)), [s.kept(), await text(box)])
+        check('half written: one that was sent isn’t kept', !Object.values(s.kept()).includes('By post') && !/(hadn|haven)’t sent/.test(await text(box)), [s.kept(), await text(box)])
         check('half written: no errors', !s.errors.length, s.errors)
       } finally { await s.close() }
     })
