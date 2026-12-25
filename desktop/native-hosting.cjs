@@ -6,6 +6,11 @@ const { presenter } = require('./hosted-prompt.cjs')
 const need = ok => { if (!ok) throw Error('Hosting unavailable') }
 const id = (value, prefix) => typeof value === 'string' && value.startsWith(prefix) && /^[A-Za-z0-9_-]{1,64}$/.test(value.slice(prefix.length))
 
+// One launch is readied at a time. Each takes this Mac's one lock on the Ship's launches (crates/marlotte-approvals
+// pending.rs), which refuses a second one at once, as when two roles start as the app opens.
+let line = Promise.resolve()
+const inTurn = fn => { const mine = line.then(fn); line = mine.catch(() => {}); return mine }
+
 // `agreed(role, facts)` says whether the owner has already agreed to exactly these facts, for a session
 // of their own (own-role.cjs). Without it every binding is shown and answered here.
 // `unusual(role, facts)` is what they are asked when they haven't. With `recovers`, a
@@ -48,7 +53,7 @@ function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeC
         }
       }
       beforeClaim?.()
-      session = await native.prepare({ ship, role, provider, harness, label, ...(restoring ? { saved } : {}) })
+      session = await inTurn(() => { need(!stopped); return native.prepare({ ship, role, provider, harness, label, ...(restoring ? { saved } : {}) }) })
       need(session && !used.has(session))
       used.add(session)
       state.session = session
