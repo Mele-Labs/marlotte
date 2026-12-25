@@ -1,3 +1,4 @@
+import { resultPictures } from './result-pictures'
 import { closingWaits, unsaved, type Unsaved } from './closing-waits'
 import { moduleActions } from './module-actions'
 import type { DeckPort } from './deck'
@@ -2180,21 +2181,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     form.querySelector<HTMLElement>('[data-judge]')!.hidden = on
     form.querySelector('[data-return-open]')!.setAttribute('aria-expanded', String(on))
   }
-  // The pictures of a result, each read once.
-  const shots = new Map<string, Promise<string | undefined>>()
-  const drawPictures = () => {
-    for (const slot of pane.querySelectorAll<HTMLElement>('[data-result-picture]')) {
-      const ticket = slot.dataset.resultPicture!
-      if (!shots.has(ticket)) shots.set(ticket, (port?.picture?.(ticket) ?? Promise.resolve(null)).then(got => typeof got === 'string' ? got : got?.src, () => undefined))
-      void shots.get(ticket)!.then(src => {
-        if (!src) { shots.delete(ticket); slot.textContent = 'This picture can’t be shown now.'; return }
-        const media = document.createElement(slot.dataset.kind === 'video' ? 'video' : 'img')
-        if (media instanceof HTMLVideoElement) { media.controls = true; media.preload = 'metadata' } else media.alt = slot.dataset.name!
-        media.src = src
-        slot.replaceChildren(media)
-      })
-    }
-  }
+  const shots = resultPictures(pane, ticket => port?.picture?.(ticket) ?? Promise.resolve(null), { maker: name => crew?.maker(name), open: () => journey?.open(), talk: name => void startConversation(name) })
   const clear = (text: HTMLTextAreaElement) => {
     if ([invalid.delete(text.id), failed.delete(text.id)].includes(true)) explain(text)
   }
@@ -3370,7 +3357,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const same = readWas && thread && reviewShown && reviewShown === reviewWas ? { read: readWas, thread } : undefined
       if (same) [...same.thread.querySelectorAll('details')].reverse().forEach((d, i) => { d.open = same.read.open[i] ?? false })
       const reviewFocus = same && same.read.focused >= 0 ? [...same.thread.querySelectorAll<HTMLElement>('summary')].reverse()[same.read.focused] : undefined
-      drawPictures()
+      shots.draw()
       let focusedPatch: HTMLElement | undefined
       for (const el of pane.querySelectorAll<HTMLElement>('[data-change-file][open] pre')) {
         const saved = patches.get(el.closest<HTMLElement>('[data-change-file]')!.dataset.evidence!)
@@ -3506,6 +3493,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
+        shots.draw()
         asRead.crew = crew?.snapshot()
         paintBrief()
         waiting?.()
@@ -4262,6 +4250,15 @@ function voyageComposer(port: CrewPort) {
   return paint
 }
 
+function crewCrumb(path: HTMLElement) {
+  const where = document.createElement('span')
+  where.dataset.crewCrumb = ''
+  where.hidden = true
+  where.innerHTML = 'Crew<span aria-hidden="true">/</span>'
+  path.before(where)
+  return where
+}
+
 function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const port = (window as Window & { offlineVoyage?: { crew?: CrewPort } }).offlineVoyage?.crew
   if (!port) return
@@ -4311,11 +4308,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const chartEntry = label.querySelector<HTMLElement>('[data-crew-chart]')
   if (chartEntry) chartEntry.onclick = () => void visit('@chart')
   // Breadcrumb for role conversations.
-  const where = document.createElement('span')
-  where.dataset.crewCrumb = ''
-  where.hidden = true
-  where.innerHTML = 'Crew<span aria-hidden="true">/</span>'
-  path.before(where)
+  const where = crewCrumb(path)
   let view: CrewView = { state: 'loading', roles: [] }
   let chosen: string | undefined
   // What the owner left on each role's page: unsent words, the source disclosure, where
@@ -5121,9 +5114,11 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const field = talk(firstMate).el.querySelector<HTMLTextAreaElement>('textarea[data-crew-composer]')
     if (still && text && field && !field.value.trim()) talk(firstMate).start({ text })
   }
+  // Who a picture goes to that `name` made: them, or First mate if they can't be written to.
+  const maker = (name: string) => { const to = [name, firstMate].find(ownRole); return to ? { name: to, title: role(to)!.title, picture: talk(to).picture } : undefined }
   const unsaid = (slug: string) => ownRole(firstMate) ? talk(firstMate).unsaid(slug) : undefined
   const reader = port.own && commentReader(port.own, firstMate, (about, text) => side?.discuss(about, text))
-  return { mate: () => ownRole(firstMate) ? reader : undefined, message: (role: string, id: string) => talks.get(role)?.message(id), unkept: () => [...talks.values()].flatMap(t => t.unkept()), close: () => Promise.all([...talks.values()].map(t => t.close())), write, showWork: () => showWork(talk(firstMate), side), work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), toRun: (name: string, id: string) => visit(name).then(() => talk(name).toRun(id)), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
+  return { mate: () => ownRole(firstMate) ? reader : undefined, maker, message: (role: string, id: string) => talks.get(role)?.message(id), unkept: () => [...talks.values()].flatMap(t => t.unkept()), close: () => Promise.all([...talks.values()].map(t => t.close())), write, showWork: () => showWork(talk(firstMate), side), work, unsaid, beside: () => side?.toggle(), discuss: (about: OwnOpen) => side?.discuss(about), visible: () => !pane.hidden, focus: () => pane.focus(), visit: (name: string) => visit(name), toRun: (name: string, id: string) => visit(name).then(() => talk(name).toRun(id)), quit, leave, contact, setup, voyage, home: paintHome, voyages: () => talks.forEach(t => t.voyages()), worked: () => talks.get(firstMate)?.worked(), snapshot: () => view, place, start, own: ownRole, askAbout }
 }
 
 // Crew structure editor.

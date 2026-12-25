@@ -3,52 +3,133 @@
 //
 //   MARLOTTE_DIALOGUE_STAGE=<staged src> node workspace/tools/picture-marks-press.cjs [folder for pictures]
 //
+// A crew member's picture is in picture-results-press.cjs.
+//
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
-const fs = require('node:fs'), path = require('node:path'), { ended } = require('./ending.cjs')
-const { open, crew, pw, EXE } = require('./mission-press.cjs')
-const shots = process.argv[2], results = []
-if (shots) fs.mkdirSync(shots, { recursive: true })
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { ended } = require('./ending.cjs')
+const { open, pw, EXE } = require('./mission-press.cjs'), kit = require('./picture-marks-kit.cjs'), { pink, fingers } = kit
+const results = []
 const check = (what, ok, saw) => { results.push(!!ok); console.log((ok ? 'PASS ' : 'FAIL ') + what + (ok ? '' : ' | ' + JSON.stringify(saw))) }
-const theirs = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' ? { ...r, own: true, status: 'idle', thread: [{ kind: 'role', text: 'Here it is.', at: r.since }] } : r) }
-const standIn = () => {
-  const p = window.__press, own = window.offlineVoyage.crew.own, m = p.mate
-  p.files = []
-  own.draft.picture = async src => { if (p.unkept) return false; p.files.push(src); return String(p.files.length).padStart(64, '0') }
-  own.act = async r => {
-    if (r.action !== 'send') return { ok: true }
-    p.own.push(r)
-    const id = 'n' + (m.items.length + 1)
-    m.items.push({ id, at: new Date().toISOString(), rev: ++m.rev, kind: 'you', text: r.text, pictures: r.pictures.map(x => x.name), images: r.pictures.map(x => p.files[+x.file - 1]) })
-    m.order.push(id); m.rev++; p.tell('own')
-    return { ok: true, id }
-  }
+// ---- By finger, too large, and not kept ----
+async function byFinger(browser, start) {
+  try {
+    const s = await start({ width: 390, theme: 'midnight' }), marks = () => s.layer.locator('[data-mark-count]').innerText()
+    await s.said.click(); await s.canvas.waitFor(); await s.rest()
+    const b = await s.canvas.boundingBox(), to = await fingers(s), size = async () => { const { width, height } = await s.canvas.boundingBox(); return [Math.round(width), Math.round(height)] }
+    check('with nothing drawn and nothing written there is nothing to send', await s.layer.locator('[type=submit]').isDisabled())
+    await s.line.fill('Look'); check('words make it ready', await s.layer.locator('[type=submit]').isEnabled())
+    await s.line.fill(''); check('and without them it isn’t', await s.layer.locator('[type=submit]').isDisabled())
+    await to('touchStart', [.2, .2]); for (let n = 1; n < 12; n++) await to('touchMove', [.2 + n / 20, .2 + n / 40]); await to('touchEnd'); await s.rest()
+    check('a finger draws one line, and moves nothing', await marks() === '1 mark' && (await s.canvas.boundingBox()).y === b.y)
+    // The first finger is down well before the other, and has moved.
+    await to('touchStart', [.4, .4]); for (let n = 1; n < 4; n++) await to('touchMove', [.4 - n / 40, .4])
+    await to('touchStart', [.33, .4], [.6, .6]); for (let n = 1; n < 10; n++) await to('touchMove', [.33 - n / 40, .4 - n / 40], [.6 + n / 40, .6 + n / 40])
+    const near = await s.canvas.evaluate(c => c.hasAttribute('data-mark-close'))
+    await to('touchEnd', [.1, .2]); for (let n = 1; n < 6; n++) await to('touchMove', [.1 + n / 20, .3]); await to('touchEnd'); await s.rest()
+    check('a pinch brings it closer and leaves no mark, nor does the finger that is lifted last', near && await marks() === '1 mark' && await s.act('undo').isVisible(), [near, await marks()])
+    await s.shot('7-close')
+    await to('touchStart', [.3, .5]); for (let n = 1; n < 12; n++) await to('touchMove', [.3 + n / 30, .5]); await to('touchEnd'); await s.rest()
+    check('one finger draws while it is close', await marks() === '2 marks')
+    const wide = await pink(s.page, await s.page.evaluate(() => window.__press.files.at(-1)))
+    check('and the mark is in the whole picture, at its own size', wide[0] > 300 && wide[1] === 390 && wide[2] === 844, wide)
+    for (let n = 0; n < 2; n++) { await to('touchStart', [.5, .5]); await to('touchEnd') }; await s.rest()
+    check('two taps show all of it again, and mark nothing', await marks() === '2 marks' && !await s.canvas.evaluate(c => c.hasAttribute('data-mark-close')) && String(await size()) === String([Math.round(b.width), Math.round(b.height)]))
+    await s.page.evaluate(() => { window.__press.unkept = true }); await s.ring(.5, .5, .2, .05); await s.rest()
+    check('one that can’t be kept says so', /can’t be kept on this Mac/.test(await s.layer.locator('[data-mark-says]').innerText()))
+    await s.shot('6-unkept')
+    await s.layer.locator('[type=submit]').click(); await s.rest(500)
+    check('and it can still be sent, with its marks', (await s.sent())[0]?.pictures[0].src?.startsWith('data:image/png'), (await s.sent()).length)
+    await s.context.close()
+    const blank = await browser.newPage(), noise = await blank.evaluate(() => { const c = document.createElement('canvas'); c.width = 3000; c.height = 2000; const x = c.getContext('2d'), d = x.createImageData(3000, 2000); for (let k = 0; k < d.data.length; k++) d.data[k] = k % 4 === 3 ? 255 : Math.random() * 256; x.putImageData(d, 0, 0); return c.toDataURL('image/jpeg', .8) })
+    await blank.close()
+    const l = await start({ width: 390, theme: 'midnight', own: [{ kind: 'you', text: 'Large.', images: [noise], pictures: ['Large.jpg'] }] })
+    await l.said.click(); await l.canvas.waitFor(); await l.rest(); await l.ring(.5, .5, .3, .2)
+    await l.thumbs.waitFor({ timeout: 20000 })
+    const file = await l.page.evaluate(() => window.__press.files.at(-1)), [on, w, h] = await pink(l.page, file)
+    check('one that is too large with its marks is made smaller, and keeps its shape', file.length <= 5_000_000 && w < 3000 && on > 100 && Math.abs(w / h - 1.5) < .01, [noise.length, file.length, on, w, h])
+    await l.context.close()
+  } catch (e) { check('could not go on by finger', false, e.message.split('\n').slice(0, 3)) }
+}
+// ---- On a trackpad, about nothing drawn, while First mate asks, and with the message full ----
+async function besides(start, screen) {
+  try {
+    const s = await start({ width: 1440, theme: 'midnight' }), close = () => s.canvas.evaluate(c => c.hasAttribute('data-mark-close'))
+    await s.said.click(); await s.canvas.waitFor(); await s.rest()
+    const b = await s.canvas.boundingBox(), wheel = (deltaX, deltaY, ctrlKey) => s.canvas.evaluate((c, [deltaX, deltaY, ctrlKey]) => { const r = c.getBoundingClientRect(); return c.dispatchEvent(new WheelEvent('wheel', { deltaX, deltaY, ctrlKey, clientX: r.x + r.width / 4, clientY: r.y + r.height / 4, bubbles: true, cancelable: true })) }, [deltaX, deltaY, ctrlKey])
+    const kept = await wheel(0, 30, false); for (let n = 0; n < 8; n++) await wheel(0, -12, true); await s.rest(60)
+    check('the trackpad’s pinch brings it closer, and the app itself stays as it is', !kept && await close() && (await s.canvas.boundingBox()).width > b.width * 1.5 && await s.page.evaluate(() => visualViewport.scale) === 1)
+    await wheel(60, 60, false); await s.ring(.5, .5, .1, .1); await s.rest()
+    check('it is drawn on there', await s.layer.locator('[data-mark-count]').innerText() === '1 mark')
+    await s.canvas.dblclick(); await s.rest()
+    check('two clicks show all of it again', !await close() && await s.layer.locator('[data-mark-count]').innerText() === '1 mark')
+    await s.act('undo').click(); await s.line.fill('Is this the old one?'); await s.line.press('Enter'); await s.rest(500)
+    const [one] = await s.sent()
+    check('words about a picture with nothing drawn on it take the picture along, as it came', one?.text === 'Is this the old one?' && one.pictures.length === 1 && one.pictures[0].name === 'Home.png' && await s.page.evaluate(n => window.__press.files[n - 1], +one.pictures[0].file) === screen, one)
+    await s.context.close()
+
+    const a = await start({ width: 390, theme: 'midnight', own: [{ kind: 'you', text: 'Here.', images: [screen], pictures: ['Home.png'] }] })
+    await a.page.evaluate(() => { const p = window.__press, m = p.mate; m.items.push({ id: 'ask', at: new Date().toISOString(), rev: ++m.rev, kind: 'tool', use: 't9', name: 'AskUserQuestion', running: true, ask: { state: 'waiting', request: 'r1' }, input: { questions: [{ question: 'Which one?', header: 'Which', options: [{ label: 'This' }, { label: 'That' }] }] } }); m.order.push('ask'); m.state = 'waiting'; m.rev++; p.tell('own') })
+    await a.box.locator('[data-own-ask] :text("Which one?")').first().waitFor(); await a.rest()
+    await a.said.click(); await a.canvas.waitFor(); await a.rest(); await a.ring(.5, .5, .2, .1); await a.rest()
+    await a.shot('8-asked')
+    await a.layer.locator('[type=submit]').click(); await a.rest(500)
+    const acts = await a.page.evaluate(() => window.__press.own.map(r => r.action).filter(x => x !== 'open'))
+    check('while First mate asks something it goes as a message, and answers nothing', String(acts) === 'send' && (await a.sent())[0].pictures.length === 1 && await a.box.locator('[data-own-ask] :text("Which one?")').first().isVisible(), acts)
+    await a.shot('9-asked-sent')
+    await a.context.close()
+
+    const f = await start({ width: 390, theme: 'midnight' }), png = Buffer.from(screen.split(',')[1], 'base64')
+    await f.box.locator('input[type=file]').setInputFiles(Array.from({ length: 20 }, (_, n) => ({ name: `${n}.png`, mimeType: 'image/png', buffer: png }))); await f.thumbs.nth(19).waitFor()
+    await f.said.click(); await f.canvas.waitFor(); await f.rest(); await f.ring(.5, .5, .2, .1); await f.rest()
+    check('with 20 things in the message it says why this one isn’t in it', /can carry 20/.test(await f.layer.locator('[data-mark-says]').innerText()) && await f.thumbs.count() === 20)
+    await f.shot('10-full')
+    await f.layer.locator('[type=submit]').click(); await f.rest()
+    check('and it isn’t sent without the marks', await f.layer.count() === 1 && !(await f.sent()).length)
+    await f.context.close()
+  } catch (e) { check('could not go on beside the drawing', false, e.message.split('\n').slice(0, 3)) }
+}
+// ---- Closed with marks, and opened again: the app's own record of the box, on disk ----
+async function reopened(start) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'picture-marks-')); fs.chmodSync(dir, 0o700)
+  try {
+    const again = async () => {
+      const box = require('../../desktop/own-box.cjs')(dir), r = { name: 'first-mate' }
+      const s = await start({ width: 390, theme: 'midnight', prepare: async context => {
+        await context.exposeFunction('boxHost', async (what, now) => {
+          if (what === 'picture') return box.picture(now)
+          if (what === 'read') { const { text, pictures = [] } = box.box(r); return { text, pictures: pictures.map(p => ({ ...p, src: box.shots.read(p.file) })) } }
+          const words = box.written(now.text, now.pictures ?? [], now.about, now.pieces); return box.hold(r, words, b => ({ ...box.beyond(b), ...words }))
+        })
+        await context.addInitScript(() => { const d = window.offlineVoyage.crew.own.draft; d.read = () => window.boxHost('read'); d.keep = (_, now) => window.boxHost('keep', now); d.picture = src => window.boxHost('picture', src) })
+      } })
+      await s.page.evaluate(() => { window.offlineVoyage.crew.own.draft.picture = src => window.boxHost('picture', src) })
+      return s
+    }
+    const s = await again()
+    await s.said.click(); await s.canvas.waitFor(); await s.rest(); await s.ring(.22, .475, .19, .032); await s.line.fill('Leave this out.'); await s.rest(900)
+    const drawn = await s.thumbs.locator('img').getAttribute('src')
+    // As it is, with the picture still open.
+    await s.context.close()
+    const t = await again()
+    await t.thumbs.waitFor(); await t.rest()
+    check('closed with a picture open and opened again, the marks and the words are in the message', await t.thumbs.locator('img').getAttribute('src') === drawn && await t.box.locator('textarea[data-crew-composer]').inputValue() === 'Leave this out.')
+    await t.thumbs.locator('[data-own-picture-open]').click(); await t.canvas.waitFor(); await t.rest()
+    check('it opens with its marks, and is ready to send', /marked left/.test(await t.canvas.getAttribute('aria-label')) && await t.layer.locator('[type=submit]').isEnabled(), await t.canvas.getAttribute('aria-label'))
+    await t.ring(.7, .8, .1, .05); await t.rest(); await t.layer.locator('[type=submit]').click(); await t.rest(500)
+    const [one] = await t.sent()
+    check('and more can be drawn on it', one?.pictures.length === 1 && /, marked left, bottom right$/.test(one.pictures[0].name), one)
+    await t.context.close()
+  } catch (e) { check('could not go on after closing', false, e.message.split('\n').slice(0, 3)) }
+  fs.rmSync(dir, { recursive: true, force: true })
 }
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   // A screen of the app itself, as someone would send one.
-  const first = await open(browser, { width: 390, height: 844, theme: 'fieldnotes', crew: theirs })
+  const first = await open(browser, { width: 390, height: 844, theme: 'fieldnotes', crew: kit.theirs })
   await first.page.locator('#home-crew-first-mate').waitFor()
   const screen = 'data:image/png;base64,' + (await first.page.screenshot()).toString('base64')
   await first.context.close()
-
-  async function start({ width, theme, own }) {
-    const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own: own ?? [{ kind: 'you', text: 'Here is Home on my phone.', images: [screen], pictures: ['Home.png'] }, { kind: 'role', text: 'I see it. What should change?' }] })
-    await page.evaluate(standIn)
-    await page.locator('#home-crew-first-mate').click(); await page.locator('[data-home-whole]').click()
-    await page.waitForFunction(() => document.activeElement?.closest('section.crew [data-own-box]'))
-    const at = `${width} ${theme}`, layer = page.locator('[data-mark-picture]'), canvas = layer.locator('canvas'), line = layer.locator('textarea'), box = page.locator('[data-own=first-mate] [data-own-box]')
-    return { page, context, at, layer, canvas, line, box, thumbs: box.locator('[data-own-piece=picture]'), said: page.locator('[data-own=first-mate] [data-own-item=you] [data-own-picture-open]'),
-      act: what => layer.locator(`[data-mark-act=${what}]`), rest: (ms = 350) => page.waitForTimeout(ms), sent: () => page.evaluate(() => window.__press.own.filter(r => r.action === 'send')),
-      shot: name => shots && page.screenshot({ path: path.join(shots, `${width}-${theme}-${name}.png`) }),
-      // A ring by hand, from its middle and its size, as parts of the picture.
-      async ring(x, y, rx, ry) {
-        const b = await canvas.boundingBox()
-        for (let n = 0; n <= 34; n++) { const a = -2 + n / 32 * 6.5, wob = 1 + .04 * Math.sin(n * 1.7); await page.mouse.move(b.x + b.width * (x + rx * wob * Math.cos(a)), b.y + b.height * (y + ry * wob * Math.sin(a))); if (!n) await page.mouse.down() }
-        await page.mouse.up()
-      } }
-  }
-  // How much of a picture is the pen's own color.
-  const pink = (page, src) => page.evaluate(async src => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 240 && Math.abs(d[k + 1] - 46) < 14 && Math.abs(d[k + 2] - 116) < 14) n++; return [n, c.width, c.height] }, src)
+  const start = o => kit.start(browser, { ...o, own: o.own ?? [{ kind: 'you', text: 'Here is Home on my phone.', images: [screen], pictures: ['Home.png'] }, { kind: 'role', text: 'I see it. What should change?' }] })
 
   for (const [width, theme] of [[390, 'midnight'], [390, 'fieldnotes'], [1440, 'midnight'], [1440, 'fieldnotes']]) try {
     const s = await start({ width, theme })
@@ -84,31 +165,9 @@ const standIn = () => {
     check(`nothing went wrong, ${s.at}`, !(await s.page.evaluate(() => window.__press.errors)).length, await s.page.evaluate(() => window.__press.errors))
     await s.context.close()
   } catch (e) { check(`could not go on at ${width} ${theme}`, false, e.message.split('\n').slice(0, 3)) }
-  // ---- By finger, too large, and not kept ----
-  try {
-    const s = await start({ width: 390, theme: 'midnight' }), cdp = await s.context.newCDPSession(s.page)
-    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 })
-    await s.said.click(); await s.canvas.waitFor(); await s.rest()
-    const b = await s.canvas.boundingBox(), to = (type, ...all) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: all.map(([x, y], id) => ({ x: b.x + b.width * x, y: b.y + b.height * y, id })) })
-    await to('touchStart', [.2, .2]); for (let n = 1; n < 12; n++) await to('touchMove', [.2 + n / 20, .2 + n / 40]); await to('touchEnd'); await s.rest()
-    check('a finger draws one line, and moves nothing', await s.layer.locator('[data-mark-count]').innerText() === '1 mark' && (await s.canvas.boundingBox()).y === b.y)
-    await to('touchStart', [.2, .6]); await to('touchStart', [.2, .6], [.8, .8]); for (let n = 1; n < 8; n++) await to('touchMove', [.2 + n / 20, .6], [.8 - n / 20, .8]); await to('touchEnd'); await s.rest()
-    check('a second finger draws nothing', await s.layer.locator('[data-mark-count]').innerText() === '2 marks', await s.layer.locator('[data-mark-count]').innerText())
-    await s.page.evaluate(() => { window.__press.unkept = true }); await s.ring(.5, .5, .2, .05); await s.rest()
-    check('one that can’t be kept says so', /can’t be kept on this Mac/.test(await s.layer.locator('[data-mark-says]').innerText()))
-    await s.shot('6-unkept')
-    await s.layer.locator('[type=submit]').click(); await s.rest(500)
-    check('and it can still be sent, with its marks', (await s.sent())[0]?.pictures[0].src?.startsWith('data:image/png'), (await s.sent()).length)
-    await s.context.close()
-    const blank = await browser.newPage(), noise = await blank.evaluate(() => { const c = document.createElement('canvas'); c.width = 3000; c.height = 2000; const x = c.getContext('2d'), d = x.createImageData(3000, 2000); for (let k = 0; k < d.data.length; k++) d.data[k] = k % 4 === 3 ? 255 : Math.random() * 256; x.putImageData(d, 0, 0); return c.toDataURL('image/jpeg', .8) })
-    await blank.close()
-    const l = await start({ width: 390, theme: 'midnight', own: [{ kind: 'you', text: 'Large.', images: [noise], pictures: ['Large.jpg'] }] })
-    await l.said.click(); await l.canvas.waitFor(); await l.rest(); await l.ring(.5, .5, .3, .2)
-    await l.thumbs.waitFor({ timeout: 20000 })
-    const file = await l.page.evaluate(() => window.__press.files.at(-1)), [on, w, h] = await pink(l.page, file)
-    check('one that is too large with its marks is made smaller, and keeps its shape', file.length <= 5_000_000 && w < 3000 && on > 100 && Math.abs(w / h - 1.5) < .01, [noise.length, file.length, on, w, h])
-    await l.context.close()
-  } catch (e) { check('could not go on by finger', false, e.message.split('\n').slice(0, 3)) }
+  await byFinger(browser, start)
+  await besides(start, screen)
+  await reopened(start)
   await browser.close()
   ended(results.length, results.filter(ok => !ok).length)
 })()

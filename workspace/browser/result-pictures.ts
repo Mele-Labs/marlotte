@@ -1,0 +1,86 @@
+import type { OwnAbout, OwnPicture } from '../components/own-session'
+import type { From } from './picture-marks'
+
+type Maker = { name: string; title: string; picture(p: OwnPicture, from: From): Promise<'sent' | 'left' | undefined> }
+
+// The pictures and videos of a result, each read once. A picture opens large, to draw on and send to whoever made it, and
+// what became of that is said under it for as long as the app is open.
+export function resultPictures(pane: HTMLElement, read: (ticket: string) => Promise<string | { src?: string } | null>, crew: { maker(name: string): Maker | undefined; open(): OwnAbout | undefined; talk(name: string): void }) {
+  const shots = new Map<string, Promise<string | undefined>>(), srcs = new Map<string, string>(), told = new Map<string, { to: Maker; how: 'sending' | 'sent' | 'left' }>()
+  // The picture the keyboard is on. The page is drawn again with news, and then it goes back there.
+  let on: string | undefined
+  document.addEventListener('focusin', ev => {
+    const at = ev.target as HTMLElement
+    if (at !== pane) on = at.matches('[data-picture-open]') ? at.closest<HTMLElement>('[data-result-picture]')?.dataset.resultPicture : undefined
+  })
+  const slots = () => [...pane.querySelectorAll<HTMLElement>('[data-result-picture]')]
+  function say(slot: HTMLElement) {
+    const t = told.get(slot.dataset.resultPicture!), line = slot.closest('figure')?.querySelector<HTMLElement>('[data-picture-went]')
+    if (!t || !line) return
+    line.textContent = t.how === 'sending' ? `Sending to ${t.to.title}` : t.how === 'sent' ? `Sent to ${t.to.title}.` : `It didn’t go. It’s back in your message to ${t.to.title}.`
+    if (t.how === 'sending') return
+    const go = document.createElement('button')
+    go.type = 'button'
+    go.textContent = 'Open the conversation'
+    go.onclick = ev => { ev.stopPropagation(); crew.talk(t.to.name) }
+    line.append(' ', go)
+  }
+  async function open(slot: HTMLElement, src: string) {
+    const { resultPicture: ticket = '', name = '', by = '', entry, said = '' } = slot.dataset, to = crew.maker(by), open = crew.open()
+    if (!to) return
+    const about: OwnAbout | undefined = open?.kind === 'Voyage' ? { kind: 'Result', id: `${entry} in Voyage ${open.id}`, name: said } : open
+    const tell = (how: 'sending' | 'sent' | 'left') => { told.set(ticket, { to, how }); for (const s of slots()) if (s.dataset.resultPicture === ticket) say(s) }
+    // The page may have been drawn again since.
+    const back = () => slots().find(s => s.dataset.resultPicture === ticket)?.querySelector<HTMLElement>('[data-picture-open]')?.focus({ preventScroll: true })
+    const how = await to.picture({ src, name }, { about, sending: () => tell('sending'), back })
+    if (how) tell(how)
+  }
+  // The same picture as before the page was drawn again, so nothing on it moves.
+  const before = new Map<string, HTMLImageElement | HTMLVideoElement>()
+  function mediaOf(ticket: string, kind: string | undefined, name: string, src: string) {
+    const had = before.get(ticket)
+    if (had && !pane.contains(had)) return had
+    const media = document.createElement(kind === 'video' ? 'video' : 'img')
+    if (media instanceof HTMLVideoElement) { media.controls = true; media.preload = 'metadata' } else media.alt = name
+    media.src = src
+    before.set(ticket, media)
+    return media
+  }
+  function fill(slot: HTMLElement, src: string) {
+    const { resultPicture: ticket = '', kind, name = '', by = '' } = slot.dataset
+    if (slot.querySelector('video, [data-picture-open]')) return say(slot)
+    const media = mediaOf(ticket, kind, name, src)
+    if (media instanceof HTMLVideoElement || !crew.maker(by)) return slot.replaceChildren(media)
+    // Under its name, and the same line for as long as the page keeps it, so it is read out when it changes.
+    if (!slot.parentElement!.querySelector('[data-picture-went]')) {
+      const went = document.createElement('p')
+      went.dataset.pictureWent = ''
+      went.setAttribute('role', 'status')
+      slot.parentElement!.append(went)
+    }
+    const press = document.createElement('button'), again = on === ticket
+    press.type = 'button'
+    press.dataset.pictureOpen = ''
+    press.setAttribute('aria-label', `Open ${name} to draw on it`)
+    press.append(media)
+    press.onclick = ev => { ev.stopPropagation(); void open(slot, src) }
+    slot.replaceChildren(press)
+    if (again && [null, document.body, pane].includes(document.activeElement as HTMLElement | null)) press.focus({ preventScroll: true })
+    say(slot)
+  }
+  return {
+    draw() {
+      if (!slots().some(s => s.dataset.resultPicture === on)) on = undefined
+      for (const slot of slots()) {
+        const ticket = slot.dataset.resultPicture!, ready = srcs.get(ticket)
+        if (ready) { fill(slot, ready); continue }
+        if (!shots.has(ticket)) shots.set(ticket, read(ticket).then(got => (typeof got === 'string' ? got : got?.src) || undefined, () => undefined))
+        void shots.get(ticket)!.then(src => {
+          if (src) { srcs.set(ticket, src); return fill(slot, src) }
+          shots.delete(ticket)
+          slot.textContent = 'This picture can’t be shown now.'
+        })
+      }
+    },
+  }
+}

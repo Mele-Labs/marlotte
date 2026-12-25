@@ -10,7 +10,7 @@
 .development [data-mark-hint] { display: flex; align-items: center; gap: var(--talk-space-6); margin: 0; padding-inline-end: var(--talk-space-12); color: var(--ink-2); }
 .development [data-mark-tools] { display: flex; }
 .development [data-mark-picture] :is([data-mark-hint], [data-mark-tools])[hidden] { display: none; }
-.development [data-mark-stage] { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; padding: var(--talk-space-4) var(--talk-space-12) var(--talk-space-16); }
+.development [data-mark-stage] { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; touch-action: none; padding: var(--talk-space-4) var(--talk-space-12) var(--talk-space-16); }
 .development [data-mark-stage] canvas { display: block; border-radius: var(--r-lg); cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .development [data-mark-picture] form { flex: none; margin: 0; padding: var(--talk-space-12) var(--talk-space-12) max(var(--talk-space-16), env(safe-area-inset-bottom)); border-radius: var(--mark-sheet) var(--mark-sheet) 0 0; background: var(--elevated); }
 .development [data-mark-line] { box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--talk-space-8); width: 100%; max-width: 44em; margin: 0 auto; }
@@ -18,7 +18,7 @@
 .development [data-mark-line] textarea { flex: 1; min-width: 0; box-sizing: border-box; min-height: var(--desk-target); max-height: 7.5em; padding: var(--mark-pad) var(--talk-space-4); border: 0; outline: 0; resize: none; background: none; color: var(--ink); font: inherit; font-size: max(var(--mark-type), 1em); line-height: var(--mark-line); }
 .development [data-mark-line] textarea::placeholder { color: var(--ink-2); }
 .development [data-mark-line] button { flex: none; display: grid; place-items: center; width: var(--desk-target); height: var(--desk-target); padding: 0; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
-.development [data-mark-line] button:disabled { opacity: .45; }
+.development [data-mark-line] button:disabled { background: none; color: var(--ink-2); }
 .development [data-mark-picture] button:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--mark-in); }
 .development [data-mark-says] { max-width: 44em; margin: 0 auto var(--talk-space-8); }
 .development [data-mark-says]:empty { display: none; }
@@ -26,4 +26,8 @@
 @media (min-width: 48em) { .development [data-mark-picture] form { box-sizing: border-box; width: 100%; max-width: 46em; margin: 0 auto var(--talk-space-16); padding-bottom: var(--talk-space-12); border-radius: var(--mark-sheet); } }
 /* The way to it: the picture itself. */
 .development [data-own] button[data-own-picture-open] { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; cursor: zoom-in; }
-.development [data-own] button[data-own-picture-open]:focus-visible { outline: var(--pref-ring) solid var(--focus); }
+.development button[data-picture-open] { display: block; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; cursor: zoom-in; }
+.development [data-picture-went] { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--talk-space-4); margin: 0; color: var(--ink-2); }
+.development [data-picture-went] button { padding-inline: 0; text-decoration: underline; }
+.development [data-picture-went]:empty { display: none; }
+.development :is([data-own] button[data-own-picture-open], button[data-picture-open]):focus-visible { outline: var(--pref-ring) solid var(--focus); }

@@ -1,6 +1,7 @@
 import { sends } from '../application/preferences'
-import type { OwnItem, OwnPicture } from '../components/own-session'
-import { markedName, pictureHTML, plainName, type Line, type Point } from '../components/picture-marks'
+import type { OwnAbout, OwnItem, OwnPicture } from '../components/own-session'
+import { markedName, pictureHTML, plainName, type Line } from '../components/picture-marks'
+import { board, draw } from './picture-board'
 
 // A picture opened large, to draw on and send back. What is drawn is never in the picture it is drawn on: the marked one is
 // a new picture in the message box, and is kept there as any other (own-pictures.ts), from the first line drawn. The words
@@ -20,10 +21,14 @@ type Host = {
   write(words: string): void
   // The app doesn't close before this is over.
   awaits(on: Promise<void>): void
+  // What was sent has gone, or is in the box again.
+  settled(): Promise<unknown>
   file(src: string): Promise<string | false>
-  send(): void
+  send(about?: OwnAbout): void
   done(): void
 }
+// Opened from outside the conversation: what it is of, and `back` puts the keyboard where it was.
+export type From = { about?: OwnAbout; sending(): void; back(): void }
 // `now` is what the message box has of it: the picture as it came, or with its marks. `all` is each state of the drawing, for Undo.
 type Work = { src: string; name: string; came?: OwnPicture; now?: OwnPicture; all: Line[][] }
 
@@ -32,22 +37,6 @@ const MOST = 5_000_000
 const loaded = (src: string) => new Promise<HTMLImageElement>((go, no) => { const i = new Image(); i.onload = () => go(i); i.onerror = no; i.src = src })
 const read = (b: Blob) => new Promise<string>((go, no) => { const r = new FileReader(); r.onload = () => go(String(r.result)); r.onerror = no; r.readAsDataURL(b) })
 
-// Drawn over what is there, the same on the screen and in the picture that is sent: one color with an edge around it, so
-// it is seen on light, on dark and on that color.
-function draw(pen: CanvasRenderingContext2D, lines: readonly Line[], w: number, h: number, look: CSSStyleDeclaration) {
-  const wide = Math.max(w, h) * .0065
-  pen.lineCap = pen.lineJoin = 'round'
-  for (const [color, by] of [['--mark-edge', 1.9], ['--mark-pen', 1]] as const) for (const line of lines) {
-    pen.strokeStyle = look.getPropertyValue(color)
-    pen.lineWidth = wide * by
-    pen.beginPath()
-    pen.moveTo(line[0][0] * w, line[0][1] * h)
-    for (let n = 1; n < line.length - 1; n++) pen.quadraticCurveTo(line[n][0] * w, line[n][1] * h, (line[n][0] + line[n + 1][0]) / 2 * w, (line[n][1] + line[n + 1][1]) / 2 * h)
-    const end = line.at(-1)!
-    pen.lineTo(end[0] * w, end[1] * h)
-    pen.stroke()
-  }
-}
 // The picture with its marks, looked at for size once they are on it. Smaller rather than not at all.
 async function marked(image: HTMLImageElement, src: string, lines: readonly Line[], look: CSSStyleDeclaration): Promise<string | undefined> {
   const jpeg = src.startsWith('data:image/jpeg')
@@ -67,65 +56,12 @@ async function marked(image: HTMLImageElement, src: string, lines: readonly Line
   }
 }
 
-// The picture as large as there is room for, and the pen on it. `drew` is told of each line, once it is drawn.
-function board(canvas: HTMLCanvasElement, image: HTMLImageElement, lines: () => readonly Line[], drew: (line: Line) => void) {
-  const stage = canvas.parentElement!, pen = canvas.getContext('2d')!
-  let line: Line | undefined, by: number | undefined, wide = 0, high = 0
-  function paint() {
-    if (!wide) return
-    pen.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-    pen.clearRect(0, 0, wide, high)
-    pen.drawImage(image, 0, 0, wide, high)
-    draw(pen, line ? [...lines(), line] : lines(), wide, high, getComputedStyle(canvas))
-  }
-  function fit() {
-    const room = getComputedStyle(stage), w = stage.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight), h = stage.clientHeight - parseFloat(room.paddingTop) - parseFloat(room.paddingBottom)
-    const size = Math.max(0, Math.min(w / image.naturalWidth, h / image.naturalHeight, 1))
-    wide = image.naturalWidth * size
-    high = image.naturalHeight * size
-    canvas.style.width = wide + 'px'
-    canvas.style.height = high + 'px'
-    canvas.width = Math.round(wide * devicePixelRatio)
-    canvas.height = Math.round(high * devicePixelRatio)
-    paint()
-  }
-  const at = (ev: PointerEvent): Point => { const r = canvas.getBoundingClientRect(), to = (n: number) => Math.min(1, Math.max(0, n)); return [to((ev.clientX - r.x) / r.width), to((ev.clientY - r.y) / r.height)] }
-  canvas.addEventListener('pointerdown', ev => {
-    if (by !== undefined || !ev.isPrimary || ev.button) return
-    ev.preventDefault()
-    // The keyboard of a phone goes, so there is room to draw.
-    canvas.closest('dialog')!.focus()
-    by = ev.pointerId
-    canvas.setPointerCapture(by)
-    line = [at(ev)]
-  })
-  canvas.addEventListener('pointermove', ev => {
-    if (ev.pointerId !== by || !line) return
-    const all = ev.getCoalescedEvents()
-    line.push(...(all.length ? all : [ev]).map(at))
-    paint()
-  })
-  function over(ev: PointerEvent) {
-    if (ev.pointerId !== by || !line) return
-    const drawn = line, far = Math.max(...drawn.map(([x, y]) => Math.hypot((x - drawn[0][0]) * wide, (y - drawn[0][1]) * high)))
-    by = line = undefined
-    // A tap marks nothing, nor does what the system took over.
-    if (ev.type === 'pointerup' && far >= 6) drew(drawn)
-    else paint()
-  }
-  canvas.addEventListener('pointerup', over)
-  canvas.addEventListener('pointercancel', over)
-  const sizes = new ResizeObserver(fit)
-  sizes.observe(stage)
-  return { paint, end: () => sizes.disconnect() }
-}
-
 // Puts what is drawn into the message box: one after another, and only the newest of what was drawn meanwhile. `says` is
 // told why it can't or isn't safe there, or nothing, and `lost` whether the marks in sight aren't in the message.
 function keeper(host: Host, work: Work, image: HTMLImageElement, look: CSSStyleDeclaration, says: (why: string) => void) {
-  let on: Promise<void> | undefined, again = false, lost = false
+  let on: Promise<void> | undefined, again = false, lost = false, along = false
   async function one() {
-    const lines = work.all.at(-1)!, src = lines.length ? await marked(image, work.src, lines, look) : work.came?.src
+    const lines = work.all.at(-1)!, src = lines.length || along && work.src.length > MOST ? await marked(image, work.src, lines, look) : along ? work.src : work.came?.src
     if (again) return
     lost = true
     if (lines.length && !src) return says('This picture is too large to send with marks on it.')
@@ -139,13 +75,16 @@ function keeper(host: Host, work: Work, image: HTMLImageElement, look: CSSStyleD
     says(!next || file ? '' : 'This can’t be kept on this Mac. Send it before you quit.')
   }
   async function write() { while (again) { again = false; await one() } }
+  const keep = () => { again = true; if (!on) { on = write().finally(() => { on = undefined }); host.awaits(on) } }
   return {
-    keep() { again = true; if (!on) { on = write().finally(() => { on = undefined }); host.awaits(on) } },
+    keep,
+    // Words about a picture go with it, though nothing is drawn on it.
+    along() { if (work.now || along) return; along = true; keep() },
     async safe() { await on; return !lost },
   }
 }
 
-function show(host: Host, work: Work, image: HTMLImageElement, from: HTMLElement) {
+function show(host: Host, work: Work, image: HTMLImageElement, from: HTMLElement | From): Promise<boolean> {
   const box = host.box(), layer = document.createElement('dialog')
   layer.dataset.markPicture = ''
   layer.setAttribute('aria-label', plainName(work.name))
@@ -157,7 +96,7 @@ function show(host: Host, work: Work, image: HTMLImageElement, from: HTMLElement
   const tools = get('[data-mark-tools]'), hint = get('[data-mark-hint]'), send = get<HTMLButtonElement>('[type=submit]'), clear = get<HTMLButtonElement>('[data-mark-act=clear]'), undoes = get<HTMLButtonElement>('[data-mark-act=undo]')
   const lines = () => work.all.at(-1)!, kept = keeper(host, work, image, getComputedStyle(layer), why => { says.textContent = why })
   const pen = board(canvas, image, lines, line => { work.all.push([...lines(), line]); changed() })
-  let sent = false
+  let sent = false, wrote = false
 
   function stands() {
     const n = lines().length
@@ -165,7 +104,8 @@ function show(host: Host, work: Work, image: HTMLImageElement, from: HTMLElement
     tools.hidden = work.all.length < 2
     hint.hidden = !tools.hidden
     clear.disabled = !n
-    send.disabled = !host.box().sending.ready
+    // Ready once there is something to say of this picture, whatever else is in the message.
+    send.disabled = !host.box().sending.ready || !n && !work.now && !words.value.trim()
   }
   function changed() {
     const n = lines().length
@@ -183,13 +123,14 @@ function show(host: Host, work: Work, image: HTMLImageElement, from: HTMLElement
   async function go() {
     if (send.disabled || sent) return
     sent = true
+    if (words.value.trim()) kept.along()
     // Never without the marks that are in sight.
     sent = await kept.safe()
     if (sent) layer.close()
   }
   const grow = () => { words.style.height = 'auto'; words.style.height = words.scrollHeight + 'px' }
   words.value = box.words
-  words.addEventListener('input', () => { host.write(words.value); grow() })
+  words.addEventListener('input', () => { host.write(words.value); wrote = true; stands(); grow() })
   layer.addEventListener('submit', ev => { ev.preventDefault(); void go() })
   layer.addEventListener('click', ev => {
     const what = (ev.target as Element).closest<HTMLElement>('[data-mark-act]')?.dataset.markAct
@@ -203,25 +144,39 @@ function show(host: Host, work: Work, image: HTMLImageElement, from: HTMLElement
   })
   // The app around it has its own keys and presses, and Escape there stops the crew.
   for (const name of ['keydown', 'click', 'input', 'submit', 'paste', 'pointerdown', 'pointerup']) layer.addEventListener(name, ev => ev.stopPropagation())
-  layer.addEventListener('close', () => { pen.end(); layer.remove(); if (sent) host.send(); if (!sent && from.isConnected) from.focus({ preventScroll: true }); else host.done() })
   layer.showModal()
   layer.focus()
   stands()
   grow()
+  return new Promise(over => layer.addEventListener('close', () => {
+    // Put away with words about it, they are in the message, and so is it.
+    if (!sent && wrote && words.value.trim()) kept.along()
+    pen.end()
+    layer.remove()
+    const outside = from instanceof HTMLElement ? undefined : from
+    if (sent) { host.send(outside?.about); outside?.sending() }
+    if (outside) outside.back()
+    else if (from instanceof HTMLElement && !sent && from.isConnected) from.focus({ preventScroll: true })
+    else host.done()
+    over(sent)
+  }))
 }
 
 export function pictureMarks(host: Host) {
   let works: Work[] = []
   // One of the message box, or one in the conversation. One that has marks in the box already goes on from them.
-  async function open(picture: OwnPicture, own: boolean, from: HTMLElement) {
+  async function open(picture: OwnPicture, own: boolean, from: HTMLElement | From): Promise<'sent' | 'left' | undefined> {
     const { pictures } = host.box()
     works = works.filter(w => w.now && pictures.includes(w.now))
     let work = works.find(w => own ? w.now === picture : !w.came && w.src === picture.src)
     if (!work) works.push(work = { src: picture.src, name: picture.name, ...(own ? { came: picture, now: picture } : {}), all: [[]] })
     const image = await loaded(work.src).catch(() => undefined)
-    if (image) show(host, work, image, from)
+    if (!image || !await show(host, work, image, from)) return
+    await host.settled()
+    return work.now && host.box().pictures.includes(work.now) ? 'left' : 'sent'
   }
   return {
+    open: (picture: OwnPicture, from: From) => open(picture, false, from),
     // A press on a picture in the box or in the conversation, whose lines `item` gives.
     pressed(target: Element, item: (id: string) => OwnItem | undefined): boolean {
       const from = target.closest<HTMLElement>('[data-own-picture-open]'), n = from?.dataset.ownPictureOpen, id = target.closest<HTMLElement>('[data-id]')?.dataset.id, i = id ? item(id) : undefined
