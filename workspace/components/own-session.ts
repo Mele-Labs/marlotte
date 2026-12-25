@@ -408,6 +408,7 @@ function eventWords(i: OwnItem & { kind: 'event' }, title: string, all: readonly
     'recalled-part': `New conversation. ${t} was given the latest part of the one above. The oldest part was too long.`,
     'no-tools': `Marlotte’s tools aren’t available in this conversation, so ${t} can’t change Voyages or Pages here.`,
     unread: `Marlotte couldn’t read its record of what ${t} was given, so it can’t tell about some messages. The old record is kept on this Mac.`,
+    'stop-unsaved': `Marlotte couldn’t save your Stop yet. If Marlotte closes before it can, ${t} may start again when you open it.`,
     unsaved: `Marlotte couldn’t save where ${t} works. The conversation is recorded, but after you reopen Marlotte ${t} starts a new conversation.`,
   }
   const plain = i.event === 'failed' && i.text ? failureWords(i.text) : undefined

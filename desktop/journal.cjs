@@ -664,7 +664,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   const handover = rulings && require('./handover.cjs').open({ ...sitting.lets, every: rulings.every, closed: rulings.closed, unread: rulings.unread, row: rulings.row, read: rulings.read, pressed: sitting.pressed, saw: sitting.saw, log: require('./merge.cjs').log(cfg.crew?.hostDir ?? cfg.state), mayMerge: () => view?.state === 'ready' && !view.lost, changed: () => { if (!closed) { broadcast('voyage-changed'); quiz.moved() } } })
   // Reads those that are new here or changed, one at a time and never in the way of the one on screen. The ones
   // the conversation names go first, open or not. One that couldn't be read waits for the next recheck.
-  let looking = false
+  let looking = false, mate
   async function readOthers() {
     if (!quiz?.joined() || looking || closed) return
     looking = true
@@ -1154,9 +1154,9 @@ async function open(pkg, handle, broadcast, options = {}) {
     handle('voyage-drafts-read', () => drafts.read())
     handle('voyage-drafts-keep', (_, kept) => drafts.keep(kept))
   }
-  // What the owner is told of an answer that nothing was written down of.
+  // An answer is something said to First mate, so it ends an earlier Stop. Otherwise, what the owner is told of one that nothing was written down of.
   const answered = act => {
-    try { act(); return true } catch (error) {
+    try { act(); mate?.spoke?.(); return true } catch (error) {
       if (error instanceof Sitting.TooLong) return 'too-long'
       if (error instanceof Sitting.Unsaved) return 'not-saved'
       if (error instanceof Sitting.Moved) return 'changed'
@@ -1247,7 +1247,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     refresh: () => refresh(true),
     sitting,
     // First mate's conversation joins it with connect(). See quiz.cjs.
-    quiz: quiz && { ...quiz, connect(conversation) { quiz.connect(conversation); void readOthers() } },
+    quiz: quiz && { ...quiz, connect(conversation) { mate = conversation; quiz.connect(conversation); void readOthers() } },
     rulings, handover,
     // Where the crew works, so the files kept with a result (work.cjs) can be read.
     joinWork(projects) { check.work = require('./work.cjs').reader(projects); void refresh(true) },

@@ -215,6 +215,7 @@ if (journaling) {
   emit('quiz.cjs', read(desktop + '/quiz.cjs'))
   emit('rulings.cjs', read(desktop + '/rulings.cjs'))
   emit('handover.cjs', read(desktop + '/handover.cjs'))
+  emit('after-stop.cjs', read(desktop + '/after-stop.cjs'))
   emit('merge.cjs', read(desktop + '/merge.cjs'))
   emit('landing.cjs', read(desktop + '/landing.cjs'))
   emit('planned.cjs', read(desktop + '/planned.cjs'))

@@ -4,7 +4,7 @@
 const { CREW: TITLES } = require('./goal.cjs')
 
 // `askedBy` gives what a start is asked with (own-start.cjs), and the rest is own-session.cjs's own.
-function lines({ role, carried, carriedBy, delivered, working, settling, moving, askedBy, send, again, withdraw, gather, assign, project, path }) {
+function lines({ role, carried, carriedBy, delivered, working, settling, moving, askedBy, spoke, send, again, withdraw, gather, assign, project, path }) {
   // One crew member's conversation, for what the app itself takes to it.
   const conversations = r => ({
     title: r.title,
@@ -18,11 +18,14 @@ function lines({ role, carried, carriedBy, delivered, working, settling, moving,
     delivered: () => delivered(r),
     // Apart from the message box, whose words are the owner's own.
     // What it is about can have a longer name than a message carries.
-    write: async (text, about, keys, sender, by) => { await settling()?.catch(() => {}); const out = await send(r, { text, about: about && { ...about, name: about.name.slice(0, 500).toWellFormed() }, keys, from: by, apart: true }, askedBy(r, sender)); return out.ok === true },
-    // When the owner's Stop ended it, while nobody has started it since.
+    // With no `sender` it goes by itself, so never after the owner's Stop. It stands there as not sent then.
+    write: async (text, about, keys, sender, by) => { const asked = askedBy(r, sender); await settling()?.catch(() => {}); const out = await send(r, { text, about: about && { ...about, name: about.name.slice(0, 500).toWellFormed() }, keys, from: by, apart: true }, asked); return out.ok === true },
+    // The owner's Stop, while it holds (own-start.cjs).
     stopped: () => r.stopped,
-    // The press that carries this, once more under its own key. With no `sender` it goes by itself, so never after a Stop.
-    again: (key, sender) => { const a = carried(r).find(a => a.key === key); return !!a && !moving.has(r) && again(r, { id: a.message ?? a.press }, askedBy(r, sender, !sender)).ok === true },
+    // The owner answered them elsewhere in the app, which ends it as a message does.
+    spoke: () => spoke(r),
+    // The press that carries this, once more under its own key. With no `sender` it goes by itself.
+    again: (key, sender) => { const a = carried(r).find(a => a.key === key); return !!a && !moving.has(r) && again(r, { id: a.message ?? a.press }, askedBy(r, sender)).ok === true },
     // The press that carries this never went, and something else goes in its place.
     withdraw: key => { const a = carried(r).find(a => a.key === key); return !!a && withdraw(r, a.press) },
     // One that couldn't be read yet, tried again.

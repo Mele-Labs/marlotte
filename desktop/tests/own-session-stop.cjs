@@ -113,8 +113,7 @@ test('what waited for the start when Stop was pressed waits for the owner, and i
   await me.until('them to stand still', () => mine(me).every(([, how]) => how !== 'sending'))
   await wait(500)
   assert.deepEqual([me.page().state, programs(me) - was], ['off', 0])
-  // Both waited, and which of them is shown first isn't said here.
-  assert.deepEqual(mine(me).toSorted(), [['Hello', 'went'], ['Second', 'not-sent'], ['Third', 'not-sent']])
+  assert.deepEqual(mine(me), [['Hello', 'went'], ['Second', 'not-sent'], ['Third', 'not-sent']])
   for (const text of ['Second', 'Third']) { await me.act('again', { id: me.order().find(i => i.text === text).id }); await me.idle() }
   assert.deepEqual([mine(me).map(([, how]) => how), programs(me) - was], [['went', 'went', 'went'], 1])
   await me.close()
@@ -197,7 +196,7 @@ test('a role that couldn’t be given back as it was is still ended', { timeout:
   await me.close()
 })
 
-test('what Marlotte tells First mate isn’t sent once more by itself after Stop, and being told to leave a step doesn’t undo a Stop', { timeout: 60_000, skip }, async () => {
+test('what Marlotte tells First mate isn’t sent once more by itself after Stop, and nor is that a step is to be left', { timeout: 60_000, skip }, async () => {
   const me = await known('stop-told'), was = programs(me), start = hold(me, 'waiting for its turn')
   let mate
   me.s.join({ connect() {}, look() {}, follow() {}, card() {}, given() {}, equipped() {} }, undefined, { connect: crew => { mate = crew.member('first-mate') }, look() {}, asking: () => [] })
@@ -208,8 +207,108 @@ test('what Marlotte tells First mate isn’t sent once more by itself after Stop
   mate.again('report:ve_1'); await wait(500)
   assert.deepEqual([me.page().state, programs(me) - was, mate.delivered()['report:ve_1']], ['off', 0, 'not-sent'])
   assert.ok(mate.stopped())
-  await mate.write('Stop work on this step.', undefined, ['stop:tides'], undefined, 'Marlotte'); await me.until('it to be told', () => mate.delivered()['stop:tides'] === 'sent')
-  assert.ok(mate.stopped())
-  await me.idle(); await me.say('Go on'); await me.idle()
+  // Nor does being told to leave a step, which they aren't on.
+  await mate.write('Stop work on this step.', undefined, ['stop:tides'], undefined, 'Marlotte'); await wait(500)
+  assert.deepEqual([programs(me) - was, !!mate.stopped()], [0, true])
+  await me.say('Go on'); await me.idle()
   await me.close()
+})
+
+test('messages sent while it starts stand and go in the order they were written', { timeout: 60_000, skip }, async () => {
+  const fs = require('node:fs'), me = await known('start-order'), start = hold(me, 'waiting for its turn'), said = ['Hello', 'One', 'Two', 'Three'], order = () => mine(me).map(([text]) => text)
+  void look(me)
+  await start.reached
+  fs.writeFileSync(require('node:path').join(world.home, 'handed'), '')
+  for (const text of said.slice(1)) { await press(me, 'send', { text }); assert.deepEqual(order(), said.slice(0, order().length)) }
+  start.on()
+  await me.until('all to have gone', () => mine(me).every(([, how]) => how === 'went') && me.page().state === 'idle' && !me.page().items.some(i => i.queued))
+  assert.deepEqual(order(), said)
+  assert.deepEqual(world.lines('handed').flatMap(({ text }) => text.match(/\b(One|Two|Three)\b/g) ?? []).filter((w, n, all) => all.indexOf(w) === n), said.slice(1))
+  await me.close()
+})
+
+test('after a start that failed, Try again sends them in the order they were written', { timeout: 60_000, skip }, async () => {
+  const me = await known('start-failed'), { take } = me.crew.roles, reached = Promise.withResolvers(), on = Promise.withResolvers()
+  me.crew.roles.take = async () => { me.crew.roles.take = take; reached.resolve(); await on.promise; return { refused: 'engine' } }
+  void press(me, 'send', { text: 'One' }); await reached.promise
+  for (const text of ['Two', 'Three']) await press(me, 'send', { text })
+  await wait(300) // all three wait for this one start
+  on.resolve()
+  await me.until('all to stand still', () => mine(me).every(([, how]) => how !== 'sending'))
+  assert.deepEqual(mine(me), [['Hello', 'went'], ['One', 'not-sent'], ['Two', 'not-sent'], ['Three', 'not-sent']])
+  await press(me, 'retry')
+  await me.until('all to have gone', () => mine(me).every(([, how]) => how === 'went') && me.page().state === 'idle' && !me.page().items.some(i => i.queued))
+  assert.deepEqual(mine(me).map(([text]) => text), ['Hello', 'One', 'Two', 'Three'])
+  assert.deepEqual(me.crew.messages.filter(m => m.from === 'owner').map(m => m.body.split('\n')[0]).slice(-3), ['One', 'Two', 'Three'])
+  await me.close()
+})
+
+// Everything that can set one of them to work, and whether it may after the owner's Stop. `before` is what stood when they pressed it.
+const CALLERS = [
+  ['a message of theirs', true, x => x.press('send', { text: 'Go on' })],
+  ['their words on a comment', true, x => x.press('send', { text: 'What about this?', comment: randomUUID() })],
+  ['Ask again, on what the Stop cut short,', true, x => x.press('repeat', { id: x.items().find(i => i.unanswered === 'stopped').id })],
+  ['Send again, on what waited,', true, async x => { await x.crew.write('A step was reported.', undefined, ['report:ve_1'], undefined, 'Marlotte'); await x.until(() => x.items().some(i => i.stuck)); return x.press('again', { id: x.items().find(i => i.stuck).id }) }],
+  ['Try again', true, x => x.press('retry')],
+  ['an answer of theirs, once it is recorded,', true, x => { x.crew.spoke(); return x.crew.write('The owner answered.', undefined, ['ve_1:ve_2'], undefined, 'Marlotte') }],
+  ['Approve', true, x => x.approve(), { role: 'engineer' }],
+  ['Approve, with the clock set back since,', true, x => x.approve(new Date(Date.now() - 36e5)), { role: 'engineer' }],
+  ['Start on a step', true, async x => { await x.until(() => x.hand()?.state === 'halted'); assert.equal(x.steps.start(x.hand().start), true) }, { role: 'engineer', before: x => x.approve() }],
+  ['a handover they approved before it', false, () => {}, { role: 'engineer', before: x => x.approve() }],
+  ['news for First mate', false, x => x.crew.write('A step was reported.', undefined, ['report:ve_1'], undefined, 'Marlotte')],
+  ['news sent once more by itself', false, async x => { await x.crew.write('A step was reported.', undefined, ['report:ve_1'], undefined, 'Marlotte'); await x.until(() => x.crew.delivered()['report:ve_1'] === 'not-sent'); x.crew.again('report:ve_1') }],
+  ['being told to leave a step', false, x => x.crew.write('Stop work on this step.', undefined, ['stop:tides'], undefined, 'Marlotte')],
+  ['a message that waited for the turn to end', false, () => {}, { before: x => x.press('send', { text: 'And then this', later: true }) }],
+  ['looking at the conversation', false, x => x.look()],
+  ['a new conversation', false, x => x.press('new')],
+  ['the Ship’s folder chosen again', false, x => x.press('project')],
+]
+for (const [n, [what, may, act, { role = 'first-mate', before } = {}]] of CALLERS.entries()) test(`after a Stop, ${what} ${may ? 'sets them to work' : 'sets nobody to work'}`, { timeout: 120_000, skip }, async () => {
+  // One press ends the turn and two the program. Opened again, there is no program either way.
+  for (const [presses, opened] of [[1, false], [2, false], [1, true]]) {
+    const name = `stop-by-${n}-${presses}-${opened}`, { step, approve, connect } = require('./fixtures/one-step.cjs')(), how = `${presses} press${presses > 1 ? 'es' : ''}${opened ? ', opened again' : ''}`
+    let me = await session(name), steps, crew
+    const join = () => {
+      me.crew.window = {}; steps = connect(me)
+      const given = steps.connect
+      me.s.join({ connect() {}, look() {}, follow() {}, card() {}, given() {} }, undefined, { ...steps, connect: c => { crew = c.member(role); given(c) } })
+    }
+    join()
+    const page = () => me.s.page(role), until = async test => { for (let i = 0; i < 200 && !test(); i++) { steps.look(); await wait(25) } assert.ok(test(), `${how}: ${test} ${JSON.stringify(page()).slice(0, 1500)}`) }
+    const x = { press: (action, more) => me.s.act({ role, action, ...more }, {}, true), look: () => me.s.act({ role, action: 'open' }, {}), items: () => page().items, until, approve, hand: () => steps.steps('tides', [{ ...step }])[0].hand, get crew() { return crew }, get steps() { return steps } }
+    await me.act('project'); await me.say('Hello'); await me.idle()
+    await x.press('send', { text: 'take your time over it' }); await until(() => page().items.some(i => i.writing))
+    await before?.(x)
+    for (let i = 0; i < presses; i++) await x.press('stop')
+    await until(() => page().state === (presses > 1 ? 'off' : 'idle'))
+    await me.settled()
+    if (opened) { await me.close(); me = await session(name); join(); await until(() => !page().reading) }
+    const turns = () => world.lines('handed').length, was = [programs(me), turns()]
+    assert.ok(crew.stopped(), how)
+    await act(x)
+    if (may) { await until(() => !crew.stopped() && !['off', 'starting'].includes(page().state)); if (what !== 'Try again') await until(() => turns() > was[1]) }
+    else {
+      for (let i = 0; i < 16; i++) { steps.look(); await wait(50) }
+      assert.deepEqual([programs(me), turns(), !!crew.stopped()], [...was, true], how)
+    }
+    await me.close()
+  }
+})
+
+test('a Stop the disk doesn’t take ends the program all the same, is answered soon, and says so once', { timeout: 60_000, skip }, async () => {
+  for (const how of ['throws', 'hangs']) {
+    const me = await known('stop-disk-' + how), go = Promise.withResolvers()
+    await press(me, 'send', { text: 'stay busy' }); await me.until('it to be busy', p => p.state === 'working'); await me.settled()
+    world.hooks.beforeSaved = () => { if (how === 'throws') throw Error('no space left'); return go.promise }
+    try {
+      const from = Date.now()
+      await me.act('stop')
+      const answer = me.act('stop').then(out => [out, Date.now() - from])
+      await me.until('it to end', p => p.state === 'off')
+      const off = Date.now() - from, [out, ms] = await answer
+      assert.deepEqual(out, { ok: true }); assert.ok(off < 2000, `it ended after ${off} ms`); assert.ok(ms < 5000, `the press was answered after ${ms} ms`)
+      assert.equal(me.order().filter(i => i.event === 'stop-unsaved').length, 1, how)
+    } finally { world.hooks.beforeSaved = undefined; go.resolve() }
+    await me.close()
+  }
 })

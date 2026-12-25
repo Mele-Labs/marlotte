@@ -202,7 +202,7 @@ function open({ sitting, now, voyages, stands = (_, steps) => steps, gone = () =
   const once = z => z.voyage + ' ' + missing(z, talk.delivered()).map(r => r.key).join() + (overtaken(z) ? ' again ' + talk.thread().length : '')
   function goes(z) {
     const given = talk.delivered()
-    return !talk.lost() && (missing(z, given).some(proved) || overtaken(z)) && !missing(z, given).some(r => given[r.key] === 'dropped') && !tried.has(once(z))
+    return !talk.stopped?.() && !talk.lost() && (missing(z, given).some(proved) || overtaken(z)) && !missing(z, given).some(r => given[r.key] === 'dropped') && !tried.has(once(z))
   }
   // Recorded, and with First mate only once the owner does something.
   const stuck = (z, how) => ['not-sent', 'unsure', 'held'].includes(how) || (['no', 'late', 'changed'].includes(how) && !goes(z) && missing(z, talk.delivered()).some(proved))

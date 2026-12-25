@@ -159,7 +159,7 @@ function open(cfg, o) {
   const hooks = hooksOf({ config: () => env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), touch, save, bounded })
 
   // ---- What was said and done ----
-  // At the end, in front of those that wait there. One sent again waits where it stands, however far up.
+  // At the end, in front of those that wait there: a message only in front of what is behind it. One sent again waits where it stands, however far up.
   function enter(r, line, waits) {
     let at = r.thread.length
     while (at && waits(r.thread[at - 1])) at--
@@ -167,7 +167,7 @@ function open(cfg, o) {
   }
   function push(r, item) {
     const line = Object.assign(item, { id: item.id ?? randomUUID(), at: item.at ?? now().toISOString() })
-    enter(r, line, i => i.later ? !line.later : i.sending || (i.queued && !line.queued))
+    enter(r, line, i => i.later ? !line.later : line.queued ? i.sending && !i.queued : !line.sending && (i.sending || i.queued))
     return touch(r, line)
   }
   const event = (r, event, more) => push(r, { ...more, kind: 'event', event })
@@ -198,7 +198,7 @@ function open(cfg, o) {
       const str = v => typeof v === 'string' ? v : undefined, { held, renewed } = kept
       Object.assign(r, { project: str(kept.project), folder: str(kept.folder), tree: /^[a-z0-9-]+$/.test(kept.tree) ? kept.tree : undefined, direct: kept.direct === true, session: str(kept.session), anew: kept.anew === true, recall: (kept.retell ?? kept.anew) === true, asked: { mode: MODES.includes(kept.mode) ? kept.mode : undefined, model: str(kept.model), effort: /^[a-z]{1,20}$/.test(kept.effort) ? kept.effort : undefined },
         held: /^cl_\w+$/.test(held?.claim) && /^rq_\w+$/.test(held.request) ? { claim: held.claim, request: held.request } : undefined,
-        stopped: Number.isNaN(Date.parse(kept.stopped)) ? undefined : kept.stopped, readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
+        stopped: Number.isSafeInteger(kept.stopped?.after) ? { after: kept.stopped.after } : undefined, readying: kept.readying === true, began: Number.isNaN(Date.parse(kept.began)) ? undefined : kept.began, gone: Number.isNaN(Date.parse(kept.gone)) ? undefined : kept.gone,
         owed: (Array.isArray(kept.owed) ? kept.owed : []).filter(o => (o?.who === 'role' || (o?.who === 'run' && /^ms_\w[\w-]*$/.test(o.first))) && UUID.test(o.id) && typeof o.text === 'string' && !Number.isNaN(Date.parse(o.at))),
         ...(!Number.isNaN(Date.parse(kept.started?.from)) && Array.isArray(kept.started.ids) ? { started: { from: kept.started.from, ids: kept.started.ids.filter(id => /^ms_\w[\w-]*$/.test(id)) } } : {}),
         // Known before Claude Code starts again, so the window can say what goes without what he attached.
@@ -516,7 +516,7 @@ function open(cfg, o) {
       write(r, { type: 'control_request', request_id: id, request })
     })
   }
-  const { askedBy, off, start, end } = require('./own-start.cjs')({ begin, leave, state, event, save, now })
+  const { askedBy, off, start, stop: halt, end, spoke } = require('./own-start.cjs')({ begin, leave, state, event, save, changed: () => changed(), wait, presses: () => handover?.latest?.() ?? 0 })
   const unsettled = error => console.error('Crew role not settled:', error.message)
   // `win` is where the owner pressed. Without it nothing can be asked, and no role is taken that isn't held.
   async function begin(r, win) {
@@ -627,7 +627,6 @@ function open(cfg, o) {
     for (const { reject } of r.calls.values()) reject(Error('Ended'))
     r.calls.clear()
     const was = r.state, meant = r.leaving || closed, cutting = r.cutting
-    if (cutting) r.stopped ??= now().toISOString()
     settle(r)
     // All it said has been read by now, and it says so before it begins on a message. So what it hadn't begun on
     // was never read, and goes with the next one.
@@ -943,7 +942,7 @@ function open(cfg, o) {
   const leaveStale = async r => { if ((r.lost || r.stale) && !working(r)) { if (r.stale) env = undefined; await leave(r) } }
   async function resend(r, i, missed, by) {
     await Promise.all([leaveStale(r), notes.look(r)])
-    const ready = ((r.child && !r.starting) || await start(r, by).catch(() => false)) && r.child && !r.leaving
+    const ready = await start(r, by).catch(() => false) && r.child && !r.leaving
     if (ready) return hand(r, i, missed)
     for (const x of [...missed, i]) { delete x.sending; touch(r, x) }
   }
@@ -1105,7 +1104,7 @@ function open(cfg, o) {
   // The turn is over. The first that waited for it goes, unless Claude Code has another to read already. After Stop, or
   // a turn that failed, they stay until the owner sends or removes them, whatever is said after.
   function next(r) {
-    if (!r.passed) return hold(r)
+    if (!r.passed || r.stopped) return hold(r)
     const i = !r.thread.some(i => i.queued || i.sending) && r.thread.find(i => i.later === true)
     if (i) void release(r, i).then(out => { if (!out.ok) hold(r) })
   }
@@ -1311,7 +1310,7 @@ function open(cfg, o) {
     await Promise.all([leaveStale(r), notes.look(r)])
     // What the last one had begun is finished before another begins.
     await r.toolsEnd
-    if (!r.child || r.starting) { if (!(await start(r, by, carriedBy(r, press).some(k => k.startsWith('stop:'))))) return 'start' }
+    if (!(await start(r, by))) return 'start'
     if (!r.child || r.leaving) return 'state'
     // Something said before may be there though nobody saw the answer.
     if ((!r.whole || owing(r).some(p => p.asked)) && !(await gather(r))) return 'record'
@@ -1341,6 +1340,7 @@ function open(cfg, o) {
     if (r.state === 'starting' || r.cutting) { await end(r); return { ok: true } }
     if (!working(r)) return { refused: 'state' }
     r.cutting = true
+    void halt(r)
     r.rev = ++revision
     changed()
     control(r, { subtype: 'interrupt' }).catch(() => {})
@@ -1379,7 +1379,7 @@ function open(cfg, o) {
     await settling
     changed()
     // There to talk to at once, when it has its role already.
-    if (r.held) void start(r, askedBy(r, undefined, true)).catch(() => {})
+    if (r.held) void start(r).catch(() => {})
     return { ok: true }
   }
   // In a copy of its own, or in the project itself. A session can't move, so another one starts.
@@ -1495,14 +1495,14 @@ function open(cfg, o) {
   // `pressed`: the owner pressed Send or Start for this one. Only that can give it a role it doesn't hold.
   async function act(request, win, pressed) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role) && !closed)
-    const r = role(request.role), by = askedBy(r, pressed ? win : undefined)
+    const r = role(request.role), by = askedBy(r, pressed ? win : undefined, true)
     if (moving.has(r) && ['open', 'retry', 'send', 'again', 'repeat', 'place', 'new', 'project'].includes(request.action)) return CHANGING
     switch (request.action) {
       // Looking at a conversation never asks for anything: only a press can put a question up.
       case 'open': {
         const read = await gather(r)
         if (r.starting) return { ok: await r.starting }
-        return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r, askedBy(r, undefined, true)) } : { ok: !!r.child }
+        return r.project && r.held && !r.child && !r.trouble && read === true ? { ok: await start(r) } : { ok: !!r.child }
       }
       case 'retry': r.trouble = undefined; env = undefined
         if (!await start(r, by)) return { refused: 'start' }
@@ -1521,7 +1521,7 @@ function open(cfg, o) {
       case 'halt': case 'type': return runs.act(r, request)
       case 'answer': return pressed ? answer(r, request) : { refused: 'state' }
       case 'project': return pick(r, win)
-      case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r, askedBy(r, undefined, true)).catch(() => {}); return out }
+      case 'new': { const out = await renew(r); if (out.ok && r.held) void start(r).catch(() => {}); return out }
       case 'place': return place(r, request.value)
       case 'mode': case 'model': case 'effort': return choose(r, request.action, request.value)
     }
@@ -1573,7 +1573,7 @@ function open(cfg, o) {
   // The window the owner pressed in, the only place starting a session can ask them anything. `true` is for a press on
   // record (handover.cjs), which may be from before the app was opened again: any window of the app.
   const from = sender => sender === true ? o.window?.() : sender && !sender.isDestroyed?.() ? require('electron').BrowserWindow.fromWebContents(sender) : undefined
-  const { conversations, crew } = require('./crew-line.cjs').lines({ role, carried, carriedBy, delivered, working, settling: () => settling, moving, askedBy: (r, sender, looks) => askedBy(r, from(sender), looks), send, again, withdraw, gather,
+  const { conversations, crew } = require('./crew-line.cjs').lines({ role, carried, carriedBy, delivered, working, settling: () => settling, moving, askedBy: (r, sender) => askedBy(r, from(sender), !!sender), spoke, send, again, withdraw, gather,
     assign: (claim, step) => o.engine.assign(claim, step), project: () => project,
     // Where the owner's own programs are, as in a terminal.
     path: async () => (env ??= await terminalEnv({ ...process.env, HOME: home })).PATH })
