@@ -108,7 +108,7 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       check('focus lands on the title', await s.focused() === 'Conversations', await s.focused())
       check('Org chart is not offered', !(await s.shown('nav [data-crew-chart]')))
       await s.page.evaluate(c => window.__press.setCrew(c), crew)
-      check('a crew takes that line’s place', await s.shown('#rail-crew') && !(await s.shown('nav [data-crew-rail-empty]')))
+      check('a crew takes that line’s place', await s.page.locator('nav [data-crew-rail-empty]').waitFor({ state: 'hidden', timeout: 10_000 }).then(() => s.shown('#rail-crew'), () => false))
       check('a crew brings the message box back', await s.page.locator('.page textarea').waitFor().then(() => true, () => false))
       await s.close()
     })
