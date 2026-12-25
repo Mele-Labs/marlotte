@@ -241,6 +241,14 @@ impl World {
         self.dir.path().join("Application Support/Marlotte")
     }
 
+    /// The data's folder is there, and an Engine that was written down.
+    pub fn engine_ran(&self) {
+        for (dir, file) in [("Fleet", "fleet.lock"), ("Updates", "engine.json")] {
+            fs::create_dir_all(self.data().join(dir)).unwrap();
+            fs::write(self.data().join(dir).join(file), "{}").unwrap();
+        }
+    }
+
     /// Puts `engined` in the installed app as its `marlotte-fleetd`.
     pub fn install_engined(&self, engined: &str) {
         fs::create_dir_all(self.app().join("Contents/MacOS")).unwrap();

@@ -9,8 +9,8 @@ use rusqlite::ErrorCode;
 use crate::exchange::{self, Copy, KEPT};
 use crate::install::{Aside, SetAside};
 use crate::log::{stamp, Op};
-use crate::store;
-use crate::{left, UpdateError, Updater};
+use crate::store::{self, STORE};
+use crate::{left, Held, UpdateError, Updater};
 
 /// Whether the store at `path` is damaged, gone or empty. An error when that cannot be told: one that only cannot be read
 /// now is neither.
@@ -52,6 +52,25 @@ impl Updater {
         self.set_aside().is_some_and(|aside| matches!(self.fate(&aside), Ok(Fate::Exchanged | Fate::Replaces)))
     }
 
+    /// [`begin`](Self::begin), for an update. Refused while the data is gone: the update would keep a copy of nothing, and the
+    /// way back would then leave later data in place for a build that cannot open it.
+    pub fn begin_install(&self) -> Result<Held<'_>, UpdateError> {
+        let held = self.begin()?;
+        self.data_is_there()?;
+        Ok(held)
+    }
+
+    /// An error when there is no data though there has been. Before a first open there is none, and that is fine.
+    pub(crate) fn data_is_there(&self) -> Result<(), UpdateError> {
+        // One that is damaged can't be copied, which stops the update by itself.
+        if !matches!(store::schema(&self.live()), Ok(None | Some(0))) {
+            return Ok(());
+        }
+        let copied = |copy: &Path| !matches!(store::schema(&copy.join(STORE)), Ok(None | Some(0)));
+        let had = left::last(&self.layout).is_some() || !self.kept_data().is_empty() || self.snapshots().iter().any(|copy| copied(copy));
+        if had { Err(UpdateError::DataGone) } else { Ok(()) }
+    }
+
     fn set_aside(&self) -> Option<Aside> {
         self.aside()?;
         self.state().aside.map(|SetAside { aside, .. }| aside)
@@ -63,9 +82,9 @@ impl Updater {
         let fate = match &now {
             Ok(now) if *now == aside.state => Fate::Exchanged,
             _ if hurt(&live)? => {
-                // Both names start with a time. The app writes down each Engine as it starts it, and nothing else writes here.
-                let untouched = left::last(&self.layout).is_some_and(|engine| engine < aside.kept);
-                if !untouched {
+                // The app writes down each Engine as it starts it, and nothing else writes here. A clock can't be asked: it can
+                // have been set back since.
+                if aside.engine.is_none() || left::last(&self.layout) != aside.engine {
                     return Ok(Fate::Stays);
                 }
                 Fate::Replaces
@@ -120,7 +139,6 @@ impl Updater {
 mod tests {
     use std::fs;
     use std::process::{Command, Stdio};
-    use std::time::SystemTime;
 
     use crate::common::{Dir, World};
     use crate::kill::{self, pages_in, Doing, B61, STORE};
@@ -129,9 +147,6 @@ mod tests {
     /// 61 is in its place again after 60, gone back to, was never opened, and what 60 was given is damaged.
     fn world(dir: Dir) -> World {
         let world = kill::before(Doing::NeverOpened, false, dir);
-        let engine = world.data().join("Updates/engine.json");
-        fs::write(&engine, "{}").unwrap();
-        fs::File::options().write(true).open(engine).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
         world.updater(B61).roll_back_unconfirmed().unwrap().unwrap();
         let kept = world.data().join("Updates/kept").join(world.updater(B61).aside().unwrap()).join("Fleet/reports/1");
         fs::create_dir_all(&kept).unwrap();

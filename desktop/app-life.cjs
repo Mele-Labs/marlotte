@@ -57,6 +57,8 @@ async function open(views) {
   })
   return mine
 }
+/** The window is up. The build works once every page answers. */
+const up = async views => mine?.up(async () => { const { answer, SILENT } = require('./closing.cjs'); return views.size > 0 && !(await Promise.all([...views].map(v => answer(v, 'true')))).includes(SILENT) })
 // Closing, with the updates that wait for it. `crew`, `attention` and the rest are what main.cjs opened.
 function closes({ views, crew, attention, voyage, work, chat, reveal, handle, broadcast }) {
   const { answer, SILENT, Phase, closer } = require('./closing.cjs')
@@ -77,7 +79,7 @@ function closes({ views, crew, attention, voyage, work, chat, reveal, handle, br
   // The page is gone or hangs, so nothing can be asked in the window, or read from it.
   const lost = ({ crew: at, runs, merging }) => ask({ message: 'Marlotte isn’t answering. Quit anyway?', detail: 'Something you just wrote may not be saved.' + (at.length || runs.length || merging ? ' What’s still running will stop.' : '') })
   // Nothing writes any more: the Engine stops, the last copy is made, and an update that waits goes on.
-  const end = mine && (async () => { await mine.stop(); await phase.end() })
+  const end = mine && (async answered => { await mine.stop(answered); await phase.end() })
   const closing = closer({
     app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew, attention, voyage, work, chat, why, note, reveal, leave, lost, end, phase,
   })
@@ -85,6 +87,6 @@ function closes({ views, crew, attention, voyage, work, chat, reveal, handle, br
 }
 
 module.exports = {
-  installed, failed, opens, shut, why, note, open, closes,
+  installed, failed, opens, shut, why, note, open, closes, up,
   set plan(is) { plan = is }, get mine() { return mine }, get small() { return small },
 }

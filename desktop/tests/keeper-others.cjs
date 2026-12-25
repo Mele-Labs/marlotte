@@ -204,7 +204,7 @@ test('a file of a copy that is gone from it is told apart from one that is damag
 
 /** One start of the installed app's keeper, with a stand-in for the Engine: what the owner is told once the window is there. They
  *  close all of it, unless not `closes`. With `kill` it is killed right before that many of its writes, and gives nothing. */
-async function opened({ top, base }, { kill = -1, closes = true, says = () => {} } = {}) {
+async function opened({ top, base }, { kill = -1, closes = true, says = () => {}, shown: seen = () => {}, ended = () => {} } = {}) {
   const engine = path.join(top, 'engine'), port = path.join(top, 'port.cjs'), sock = JSON.stringify(path.join(base, 'fixture/fleet.sock'))
   stood.push(engine)
   fs.writeFileSync(engine, `#!${process.execPath}\nif (process.argv[2] === 'upgrade') process.exit(0); process.on('SIGTERM', () => process.exit(0)); if (process.ppid === 1) process.exit(); require('node:fs').writeFileSync(${JSON.stringify(path.join(top, 'pid'))}, String(process.pid)); setInterval(() => { if (process.ppid === 1) process.exit() }, 50); require('node:fs').rmSync(${sock}, { force: true }); require('node:http').createServer((q, s) => s.end('{}')).listen(${sock})\n`, { mode: 0o700 })
@@ -216,9 +216,10 @@ async function opened({ top, base }, { kill = -1, closes = true, says = () => {}
   try {
     const shown = await ask(1, 'open', { base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies'), engine, update: '/usr/bin/true', aside: [], every: 60_000 })
     if (!shown) return
+    await seen()
     if (closes) for (const [n, one] of shown.notes.entries()) await ask(3 + n, 'closed', one.id)
     if (!child.connected) return
-    await ask(2, 'stop')
+    ended(await ask(2, 'stop'))
     return shown.notes
   } finally {
     child.kill()
@@ -228,6 +229,26 @@ async function opened({ top, base }, { kill = -1, closes = true, says = () => {}
     fs.rmSync(path.join(top, 'pid'), { force: true })
   }
 }
+
+test('the record of the last Engine goes before the next one starts, so one that can’t be written down is never taken for none', async t => {
+  const at = place(t), record = path.join(at.base, 'Updates/engine.json')
+  at.put('Updates/engine.json', '{"pid":1}')
+  // The updater here writes nothing down.
+  await opened(at, { shown: () => assert.ok(!fs.existsSync(record)) })
+})
+
+test('at a quit the copy says nothing of the Engine, so whether that still answered is said too', async t => {
+  const at = place(t), said = [], ended = it => said.push(it)
+  await opened(at, { ended })
+  await opened(at, { ended, async shown() {
+    // It is gone, and won't start again.
+    const pid = Number(read(path.join(at.top, 'pid')))
+    fs.writeFileSync(path.join(at.top, 'engine'), '#!/bin/sh\nexit 1\n')
+    process.kill(pid, 'SIGKILL')
+    await new Promise(go => setTimeout(go, 1500))
+  } })
+  assert.deepEqual(said, [{ whole: true, answered: true }, { whole: true, answered: false }])
+})
 
 test('after data is put back the owner is told what isn’t there, and not of what still is, also the second time', async t => {
   const at = place(t), { base, put } = at, keep = keeper({ base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies') })

@@ -6,7 +6,8 @@ const { test } = require('node:test')
 const fs = require('node:fs'), path = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
 const { keeper } = require('../keeper.cjs')
-const { since, stored } = require('../bring-wrote.cjs')
+const { proof } = require('../presses.cjs')
+const { since, stored, wrote } = require('../bring-wrote.cjs')
 
 const crew = 'fixture.crew-hosts/marlotte', at = { profile: 'Profile', crew }
 const [A, B, C] = ['a', 'b', 'c'].map(x => `${x.repeat(8)}-1111-4111-8111-111111111111`)
@@ -17,6 +18,8 @@ const pressed = { id: A, at: '2026-12-24T10:00:00.000Z', text: 'Pressed, not gon
 const box = { text: 'Half a sentence', since: '2026-12-24T09:00:00.000Z', sent: [{ ...pressed, later: true }], carried: [{ key: 've_1:ve_2', press: A }] }
 const answer = { key: 'desktop-1', target: 've_9', state: 'sending', at: 1, input: { voyage: 'reminders', kind: 'decision', supersedes: 've_9', body: { resolution: 'Yes' } } }
 const note = { key: B, place: { key: 'page:' + C, title: 'Plan' }, words: 'A note' }
+
+const PROOF = proof({ key: answer.key, body: answer.input.body })
 
 test('what opening writes by itself is not the owner’s', () => {
   const drafts = (drafts, now = {}) => [{ [DRAFTS]: { at: 1, ...drafts } }, { [DRAFTS]: { at: 2, ...now } }]
@@ -31,9 +34,11 @@ test('what opening writes by itself is not the owner’s', () => {
     'a note whose draft became a Page': [{ 'report-drafts-v1/drafts.json': { at: 1, drafts: { ['page:' + C]: note } } }, { 'report-drafts-v1/drafts.json': { at: 2, drafts: { 'page:other': { ...note, place: { key: 'page:other', title: 'Plan' } } } } }],
     'a sent note that found its Page': [{ [`report-outbox-v1/${B}.json`]: { key: B, draft: C, refused: false, input: { note: 'n' } } }, { [`report-outbox-v1/${B}.json`]: { key: B, refused: true, input: { note: 'n' } } }],
     'an answer that was cut off': [{ [PENDING]: { version: 1, actions: [answer] } }, { [PENDING]: { version: 1, actions: [{ ...answer, state: 'refused', reason: 'interrupted', tried: true, at: 2 }] } }],
-    'the press of an answer that was held': [{ [PENDING]: { version: 1, actions: [answer] }, [PRESSES]: '' }, { [PENDING]: { version: 1, actions: [answer] }, [PRESSES]: '["told"]\n["for","desktop-1","decision ve_9"]\n["desktop-1","digest"]\n' }],
+    'the press of an answer that was held': [{ [PENDING]: { version: 1, actions: [answer] }, [PRESSES]: '' }, { [PENDING]: { version: 1, actions: [answer] }, [PRESSES]: '["told"]\n["for","desktop-1","decision ve_9"]\n' + PROOF + '\n' }],
+    'an answer of an older build, taken into this one’s folder too': [{ [PENDING]: { version: 1, actions: [answer] } }, { [PENDING]: { version: 1, actions: [answer] }, 'sitting-def456/pending.json': { version: 1, actions: [answer] } }],
     'that it goes by the presses': [{ [PRESSES]: '["key","proof"]\n' }, { [PRESSES]: '["key","proof"]\n["told"]\n' }],
     'what became of a message': [{ [MESSAGES]: { version: 1, count: 1, messages: { [A]: { ids: { [A]: 'given' } } } } }, { [MESSAGES]: { version: 1, count: 2, messages: { [A]: { ids: { [A]: 'unsure' }, lost: true } } } }],
+    'that Git can tell now': [{ [MERGES]: '["on","reminders","main"]\n' }, { [MERGES]: '["on","reminders","main"]\n["ended","k","2026-12-24T10:00:00.000Z"]\n' }],
     'how a merge ended': [{ [MERGES]: '["on","reminders","main"]\n["making","k",1,"c"]\n' }, { [MERGES]: '["on","reminders","main"]\n["making","k",1,"c"]\n["came","k",2,"in",{}]\n' }],
     'a conversation’s own file': [{ 'first-mate.own.json': { session: 's' } }, { 'first-mate.own.json': { session: 's', stopped: { at: 1 } } }],
   })) assert.deepEqual(found(had, now), [], what)
@@ -58,6 +63,43 @@ test('what the owner wrote or pressed since is named, whatever opening changed b
     'a message taken back': [{ [MESSAGES]: { messages: { [A]: { ids: { [A]: 'given' } } } } }, { [MESSAGES]: { messages: { [A]: { ids: { [A]: 'given' }, removed: true } } } }, `${words} (marlotte)`],
     'a Page not saved yet': [{ [`page-drafts-v1/${A}.json`]: { text: 'x' } }, { [`page-drafts-v1/${A}.json`]: { text: 'y' } }, `${words} (page-drafts-v1)`],
   })) assert.deepEqual(found(had, now), [says], what)
+})
+
+test('an option that was picked, and anything in a form that this doesn’t know, is the owner’s', () => {
+  const words = folder => `words that aren’t sent or saved yet (${folder})`, V = 'voyage-drafts-v1/drafts.json', N = 'report-drafts-v1/drafts.json', O = `report-outbox-v1/${B}.json`
+  const one = (file, had, now, folder) => [{ [file]: had }, { [file]: now }, words(folder)], sent = (more, input) => ({ version: 1, actions: [{ ...answer, ...more, input: { ...answer.input, ...input } }] })
+  const pending = (now, had = sent()) => one(PENDING, had, now, 'sitting-abc123'), messages = (now, more) => one(MESSAGES, { version: 1, count: 1, messages: { [A]: { ids: {} } } }, { version: 1, count: 1, messages: { [A]: { ids: {}, ...now } }, ...more }, 'marlotte')
+  for (const [what, [had, now, says]] of Object.entries({
+    'an option picked': one(V, { at: 1, fields: {} }, { at: 2, fields: { 'answer-ve_9-0': false, 'answer-ve_9-1': true, 'answer-ve_9-text': '' } }, 'voyage-drafts-v1'),
+    'another field beside the answers on a Voyage': one(V, { at: 1, fields: {} }, { at: 1, fields: {}, picked: true }, 'voyage-drafts-v1'),
+    'an answer with a note beside it': pending(sent({}, { body: { resolution: 'Yes', note: 'Only on phones' } })),
+    'an accept turned into a send-back with the same words': pending(sent({}, { kind: 'return', body: { assignment: 've_1', handback: 've_2', reason: 'Fine' } }), sent({}, { kind: 'acceptance', body: { assignment: 've_1', accepted_by: 'owner', judgment: 'Fine' } })),
+    'another field in an answer': pending(sent({ said: 'No' })),
+    'another list beside the answers': pending({ version: 2, actions: [], answers: [{ target: 've_9', said: 'No' }] }, { version: 1, actions: [] }),
+    'another list beside the messages': messages({}, { waiting: [{ text: 'words' }] }),
+    'words in what became of a message': messages({ said: 'words' }),
+    'another list beside the notes': one(N, { at: 1, drafts: {} }, { at: 1, drafts: {}, later: [{ words: 'x' }] }, 'report-drafts-v1'),
+    'the same note on a second Page': one(N, { at: 1, drafts: { p: note } }, { at: 1, drafts: { p: note, q: { ...note, place: { ...note.place, key: 'page:' + A } } } }, 'report-drafts-v1'),
+    'a sent note with other words': one(O, { key: B, refused: false, input: { note: 'n' } }, { key: B, refused: false, input: { note: 'other' } }, 'report-outbox-v1'),
+    'another field in a sent note': one(O, { key: B, input: { note: 'n' } }, { key: B, input: { note: 'n' }, more: 'x' }, 'report-outbox-v1'),
+    'words where a merge ended': one(MERGES, '', '["ended","k","the owner’s words"]\n', 'marlotte'),
+    'more than when a merge ended': one(MERGES, '', '["ended","k","2026-12-24T10:00:00.000Z","words"]\n', 'marlotte'),
+    'more than how a merge went': one(MERGES, '', '["came","k",2,"in",{"said":"words"}]\n', 'marlotte'),
+    'a message box in another form': one(DRAFTS, { at: 1 }, { at: 1, extra: 5 }, 'own-drafts-v1'),
+    'the same draft for another Page': [{ [`page-drafts-v1/${A}.json`]: { text: 'x' } }, { [`page-drafts-v1/${A}.json`]: { text: 'x' }, [`page-drafts-v1/${B}.json`]: { text: 'x' } }, words('page-drafts-v1')],
+    'a held answer pressed with other words': [{ [PENDING]: sent() }, { [PENDING]: sent(), [PRESSES]: '["desktop-1","digest"]\n' }, 'answers you gave'],
+    'a held answer that was let into the project': [{ [PENDING]: sent() }, { [PENDING]: sent(), [PRESSES]: '["in","desktop-1","2026-12-24T10:00:00.000Z","reminders"]\n' }, 'answers you gave'],
+  })) {
+    assert.deepEqual(found(had, now), [says], what)
+    // And alone, as the first look at a Marlotte that was never brought anything finds it.
+    const [file, value] = Object.entries(bytes(now)).at(-1)
+    if (!what.startsWith('a message box')) assert.equal(wrote(file, value, at), says, what)
+  }
+})
+
+test('a Marlotte that was only opened has nothing in it', () => {
+  for (const [file, value] of Object.entries(bytes({ [DRAFTS]: { at: 1, 'first-mate': { text: '', since: '2026-12-24T09:00:00.000Z' } }, 'voyage-drafts-v1/drafts.json': { at: 1, fields: { a: false, b: '' } }, 'report-drafts-v1/drafts.json': { at: 1, drafts: {} },
+    'report-seen-v1/drafts.json': { at: 1, seen: {} }, [PENDING]: { version: 1, actions: [] }, [MESSAGES]: { version: 1, count: 0, messages: {} }, [PRESSES]: '["told"]\n', [MERGES]: '', [`page-permits-v1/${A}.json`]: { ok: true } }))) assert.equal(wrote(file, value, at), undefined, file)
 })
 
 test('a file of a kind that nothing here knows is compared to the byte', () => {

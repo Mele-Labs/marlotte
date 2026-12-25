@@ -26,6 +26,8 @@ pub enum UpdateError {
     WrittenSince(Since),
     /// Another program is replacing the app, or the last update is not settled yet. Nothing was changed.
     UnderWay,
+    /// The data is not there, or it is empty, and there has been some. Nothing was changed.
+    DataGone,
     /// Reading, writing or moving a file failed.
     Io { cause: String },
     /// The Engine a switch replaced could not be stopped, or the new one could not be started.
@@ -52,6 +54,7 @@ impl UpdateError {
             Self::WrittenSince(_) => "writtenSince",
             Self::UnderWay => "underWay",
             Self::EngineBusy { .. } => "engineBusy",
+            Self::DataGone => "dataGone",
             Self::EngineRestartFailed { .. } => "engineStopped",
             Self::Io { .. } => "unknown",
         }
@@ -72,6 +75,7 @@ impl fmt::Display for UpdateError {
             Self::SignatureMismatch { cause } => write!(f, "signature mismatch: {cause}"),
             Self::UnpackFailed { cause } => write!(f, "unpack failed: {cause}"),
             Self::NoPreviousBuild => write!(f, "no previous build is kept"),
+            Self::DataGone => write!(f, "Marlotte's data is not there, or it is empty, so nothing was installed"),
             Self::WrittenSince(Since { written, .. }) => write!(
                 f,
                 "going back would leave {} Pages, {} Voyages, {} messages, {} reports, {} decisions, {} rules{}",

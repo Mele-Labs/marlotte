@@ -364,7 +364,7 @@ async function start(root) {
       if (!silent) (small ?? win).show(win)
       else win.rendered = true
       small?.up()
-      up ??= mine?.up().catch((error) => why('The new build was not confirmed', error))
+      up ??= life.up(views).catch((error) => why('The new build was not confirmed', error))
     })
   })
   function reveal(win) { if (win && !silent) { win.show(); app.focus({ steal: true }) } }
@@ -402,7 +402,7 @@ async function start(root) {
     const v = win.webContents
     views.add(v)
     v.on('console-message', ({ level, message }) => { if (['warning', 'error'].includes(level)) log.note(`window ${level}: ${message}`) })
-    v.on('render-process-gone', (_, { reason }) => log.note('window stopped: ' + reason))
+    v.on('render-process-gone', (_, { reason }) => { log.note('window stopped: ' + reason); mine?.broke(reason) })
     if (voyage) {
       for (const event of ['did-start-navigation', 'render-process-gone', 'destroyed'])
         v.on(event, voyage.dismiss)

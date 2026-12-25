@@ -190,7 +190,7 @@ mod tests {
                 left: inode(&layout.previous()),
                 before: Some("before-61".into()),
                 undoing: false,
-                aside: Some(crate::Aside { kept: "newer".into(), state: "as left".into() }),
+                aside: Some(crate::Aside { kept: "newer".into(), state: "as left".into(), engine: None }),
             };
             write_json(&layout.pending(), &pending).unwrap();
             let state = State { previous: Some("build-60-abcdef0".into()), skipped: vec!["build-59-abcdef0".into()], before: Some("before-61".into()), aside: None };
@@ -236,7 +236,7 @@ mod tests {
         assert!(!layout.previous().exists());
         assert!(!layout.pending().exists());
         let state: State = read_json(&layout.state()).unwrap();
-        let aside = SetAside { build: "build-60-abcdef0".into(), aside: crate::Aside { kept: "newer".into(), state: "as left".into() } };
+        let aside = SetAside { build: "build-60-abcdef0".into(), aside: crate::Aside { kept: "newer".into(), state: "as left".into(), engine: None } };
         assert_eq!(state, State { previous: None, skipped: vec!["build-59-abcdef0".into(), "build-61-abcdef0".into()], before: Some("before-61".into()), aside: Some(aside) });
         let recovery: Recovery = read_json(&layout.recovery()).expect("recovered.json, as on_launch writes it");
         assert_eq!(recovery.message(), "Nightly 61 didn't start");

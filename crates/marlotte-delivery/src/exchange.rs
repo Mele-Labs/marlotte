@@ -88,7 +88,7 @@ pub(crate) fn prepare<'a>(layout: &'a Layout, lock: store::Lock, copy: Copy, now
         Ok(state)
     })();
     match ready {
-        Ok(state) => Ok(Ready { layout, aside: Aside { kept, state }, _lock: lock }),
+        Ok(state) => Ok(Ready { layout, aside: Aside { kept, state, engine: crate::left::last(layout) }, _lock: lock }),
         Err(error) => {
             let _ = tidy(layout);
             Err(error)

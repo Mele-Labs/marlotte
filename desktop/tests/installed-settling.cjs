@@ -84,14 +84,25 @@ function keeper(answers) {
   it.postMessage = ({ id, op }) => { if (op in answers) setImmediate(() => it.emit('message', { id, result: answers[op] })) }
   return it
 }
-test('an update whose window was up stays, however soon it is quit, and one that never got there or lost its last copy doesn’t', async t => {
+const ENDED = { whole: true, answered: true }
+test('an update whose window was up stays, however soon it is quit, and one that never got there, doesn’t work or lost its last copy doesn’t', async t => {
   t.mock.method(setup, 'project', () => {})
   t.mock.method(setup, 'crew', () => ({ state: {} }))
   for (const [what, answers, up, confirms] of [
-    ['quit before the first copy was made', { open: {}, stop: true }, true, 1],
-    ['quit after it', { open: {}, start: null, stop: true }, true, 1],
-    ['quit before the window', { open: {}, stop: true }, false, 0],
-    ['no whole last copy', { open: {}, stop: false }, true, 0],
+    ['quit before the first copy was made', { open: {}, stop: ENDED }, {}, 1],
+    ['quit after it', { open: {}, start: null, answers: true, stop: ENDED }, {}, 1],
+    ['quit before the window', { open: {}, stop: ENDED }, undefined, 0],
+    ['no whole last copy', { open: {}, stop: { ...ENDED, whole: false } }, {}, 0],
+    ['an Engine that was gone by then', { open: {}, stop: { ...ENDED, answered: false } }, {}, 0],
+    ['a page that didn’t answer the quit', { open: {}, stop: ENDED }, { closed: false }, 0],
+    ['nobody to say whether it did', { open: {}, stop: ENDED }, { closed: undefined }, 0],
+    ['a page that crashed', { open: {}, stop: ENDED }, { gone: 'crashed' }, 0],
+    ['a page that ended as its window was closed', { open: {}, stop: ENDED }, { gone: 'clean-exit' }, 1],
+    // The first copy is there, and none of these works yet. The quit is asked again.
+    ['an Engine that is gone after the first copy', { open: {}, start: null, answers: false, stop: { ...ENDED, answered: false } }, {}, 0],
+    ['a page that hangs after the first copy', { open: {}, start: null, answers: true, stop: ENDED }, { page: false, closed: false }, 0],
+    ['a page that crashed before the first copy', { open: {}, start: null, answers: true, stop: ENDED }, { gone: 'oom' }, 0],
+    ['a busy Mac, and all is well by the quit', { open: {}, start: null, answers: false, stop: ENDED }, {}, 1],
   ]) {
     const at = place(t)
     fs.writeFileSync(path.join(at.dir, 'launch'), 'pending')
@@ -100,8 +111,31 @@ test('an update whose window was up stays, however soon it is quit, and one that
     installed = require('../installed.cjs')
     assert.equal(at.start('clear').action, 'open', what)
     const mine = await installed.open(at.pkg, { fork: () => keeper(answers), say() {}, tell() {}, gone() {}, doing() {} })
-    if (up) { const done = mine.up().catch(() => {}); if ('start' in answers) await done }
-    await mine.stop()
+    if (up) {
+      const { page = true, gone } = up
+      if (gone) mine.broke(gone)
+      void mine.up(async () => page).catch(() => {})
+      if ('start' in answers) await new Promise(go => setTimeout(go, 200))
+    }
+    await mine.stop(up && 'closed' in up ? up.closed : true)
     assert.equal(at.asked().filter(line => line === 'confirm').length, confirms, what)
   }
+})
+test('a build that only answers later is confirmed then, once', async t => {
+  t.mock.method(setup, 'project', () => {})
+  t.mock.method(setup, 'crew', () => ({ state: {} }))
+  const at = place(t), answers = { open: {}, start: null, answers: false, stop: ENDED }
+  fs.writeFileSync(path.join(at.dir, 'launch'), 'pending')
+  delete require.cache[require.resolve('../installed.cjs')]
+  installed = require('../installed.cjs')
+  at.start('clear')
+  const mine = await installed.open(at.pkg, { fork: () => keeper(answers), say() {}, tell() {}, gone() {}, doing() {} }), confirmed = () => at.asked().filter(line => line === 'confirm').length
+  const up = mine.up(async () => true)
+  await new Promise(go => setTimeout(go, 200))
+  assert.equal(confirmed(), 0)
+  answers.answers = true
+  await up
+  assert.equal(confirmed(), 1)
+  await mine.stop(true)
+  assert.equal(confirmed(), 1)
 })

@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, SystemTime};
 
 use common::{AcceptAll, FakeDisk, World};
 use marlotte_delivery::{helper, Parts};
@@ -60,12 +61,15 @@ fn pages(path: &Path) -> Vec<String> {
     pages
 }
 
+fn record(world: &World) -> PathBuf {
+    world.data().join("Updates/engine.json")
+}
+
 /// The app writes down the Engine it has just started.
 fn engine_started(world: &World) {
-    std::thread::sleep(Duration::from_millis(5));
+    static NEXT: AtomicU32 = AtomicU32::new(1);
     fs::create_dir_all(world.data().join("Updates")).unwrap();
-    fs::write(world.data().join("Updates/engine.json"), "{}").unwrap();
-    std::thread::sleep(Duration::from_millis(5));
+    fs::write(record(world), json!({ "pid": NEXT.fetch_add(1, Ordering::Relaxed) }).to_string()).unwrap();
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -327,4 +331,62 @@ fn once_the_data_is_right_again_the_status_can_tell() {
     fs::remove_file(format!("{}-wal", live(&world).display())).unwrap();
     fs::write(live(&world), whole).unwrap();
     assert_eq!(run(&world, &["status"])["dataGoesBack"], json!(false));
+}
+
+#[test]
+fn only_the_very_record_that_was_there_says_that_no_engine_was_started() {
+    type Then = fn(&World);
+    let cases: [(&str, Then); 4] = [
+        // The clock was ahead as the data was set aside, and has been put right since.
+        ("a clock that was put back", |world| {
+            engine_started(world);
+            fs::File::options().write(true).open(record(world)).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        }),
+        // The app removes the record just before it starts an Engine.
+        ("an Engine that could not be written down", |world| fs::remove_file(record(world)).unwrap()),
+        ("a build from before this", |world| {
+            let state = world.data().join("Updates/state.json");
+            let mut now: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+            assert!(now["aside"]["aside"].as_object_mut().unwrap().remove("engine").unwrap().is_string());
+            fs::write(state, now.to_string()).unwrap();
+        }),
+        ("neither has a record", |world| {
+            fs::remove_file(record(world)).unwrap();
+            let state = world.data().join("Updates/state.json");
+            let mut now: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+            now["aside"]["aside"]["engine"] = Value::Null;
+            fs::write(state, now.to_string()).unwrap();
+        }),
+    ];
+    for (what, then) in cases {
+        let world = world(Return);
+        then(&world);
+        harm(&world, Harm::Damaged);
+        let status = start(&world, what);
+        assert_eq!(fs::read(live(&world)).unwrap(), b"no store at all", "{what}");
+        assert!(status["aside"].is_string(), "{what}");
+    }
+}
+
+#[test]
+fn an_update_is_refused_while_the_data_is_gone_and_goes_on_before_there_was_any() {
+    for state in [Fresh, Updated, WentBack] {
+        for with in [Harm::Gone, Harm::AllGone, Harm::Empty] {
+            let world = world(state);
+            world.offer_local(13);
+            let (build, had) = (world.installed(), copies(&world));
+            harm(&world, with);
+            let mut out = Vec::new();
+            let args = ["apply", "--app-pid", "42", "--tag", "local-13-abcdef0", "--data"].map(String::from).into_iter().chain([world.data().display().to_string()]).collect::<Vec<_>>();
+            assert!(helper::run(&args, world.app(), &build, &Mac(&world), &mut &b"go\n"[..], &mut out).is_err());
+            let said = String::from_utf8(out).unwrap();
+            assert!(!said.contains("\"ready\""), "{state:?}, {with:?}: the app is not asked to quit for it: {said}");
+            assert_eq!((world.installed(), copies(&world) == had), (build, true), "{state:?}, {with:?}");
+            assert_eq!(serde_json::from_str::<Value>(said.lines().last().unwrap()).unwrap()["kind"], "dataGone", "{state:?}, {with:?}");
+        }
+    }
+    let new = World::new(OLD);
+    new.offer_local(10);
+    run(&new, &["apply", "--app-pid", "42", "--tag", NEW]);
+    assert_eq!(new.installed(), NEW);
 }

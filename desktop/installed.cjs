@@ -15,7 +15,8 @@
 //              the daily app's. So a folder that is refused has nothing written in it, and no log either
 //     keep     the Engine starts, on exactly this folder and with nothing of the app's environment. From 2 seconds on, a small
 //              window says that Marlotte is opening (opening.cjs)
-//     confirm  once the window is up, marlotte-update is told that this build works, or as it quits if that comes first
+//     confirm  once the window is up, marlotte-update is told that this build works, or as it quits if that comes first. It
+//              works when its Engine answers, its page answers, and no page has crashed. Until then the update stays open
 // Quitting goes the other way: the window, the crew, the Engine, the last copy, and then an update if one waits.
 const fs = require('node:fs')
 const path = require('node:path')
@@ -141,7 +142,7 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
     waiting.delete(message.id)
     message.error === undefined ? asked?.resolve(message.result) : asked?.reject(Object.assign(Error(message.error), { plain: message.plain, slow: message.slow }))
   })
-  let ending = false, whole = false, shown = false, confirming
+  let ending = false, whole = false, shown = false, broke = false, confirming
   // Once, however it comes to it.
   const confirm = () => confirming ??= updater(own.update, ['confirm', ...data])
   keeper.on('exit', code => {
@@ -156,14 +157,15 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
     gone()
   })
   // False when something may be in no copy. Once, however often it is asked.
-  stop = () => stopping ??= (async () => {
-    const kept = await ask('stop').catch(error => { say(error.message); return false })
+  // `answered` is whether the window did, as it was closed.
+  stop = answered => stopping ??= (async () => {
+    const { whole: kept, answered: serves } = await ask('stop').catch(error => { say(error.message); return {} })
     if (!kept) say('It stopped without a last copy')
     ending = true
     keeper?.kill()
     // Quit before the first copy was made: the window was up and the last copy is whole, so the build works all the same.
-    if (kept && shown && launch.launch === 'pending') await confirm().catch(error => say(`The new build was not confirmed: ${error.message}`))
-    return kept
+    if (kept && serves && answered && shown && !broke && launch.launch === 'pending') await confirm().catch(error => say(`The new build was not confirmed: ${error.message}`))
+    return !!kept
   })()
   // Whatever stops it here, the Engine doesn't stay behind.
   try { const mine = await opened(); whole = true; return mine } catch (error) { await stop(); throw error }
@@ -179,13 +181,20 @@ async function open(pkg, { fork, say, tell, gone, doing }) {
       pins: { bridgeDigest: it.pins.bridge, launcherDigest: it.pins.launcher, journalDigest: createHash('sha256').update(JSON.stringify(journal)).digest('hex') },
       launch, data, program: own.update,
       updater: args => updater(own.update, args),
-      /** The window is up: the build works, and copies begin. */
-      async up() {
+      /** The window is up: copies begin, and the build works once `answers` says that its page does. A busy Mac can take a while,
+       *  so it is asked again. */
+      async up(answers) {
         shown = true
         for (const one of kept.notes ?? []) tell(one, () => ask('closed', one.id).catch(error => say(`An alert will be shown again: ${error.message}`)))
         await ask('start')
-        if (launch.launch === 'pending') await confirm()
+        if (launch.launch !== 'pending') return
+        while (!stopping && !broke) {
+          if (await answers() && await ask('answers') && !stopping && !broke) return confirm()
+          await new Promise(go => setTimeout(go, 1000))
+        }
       },
+      /** A page crashed. What it does after that says nothing for this build. */
+      broke(reason) { broke ||= reason !== 'clean-exit' },
       halt: () => ask('halt'),
       resume: () => ask('resume'),
       stop,

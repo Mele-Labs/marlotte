@@ -98,6 +98,9 @@ async function begin(spec) {
   }
   if (quits) return {}
   doing('engine')
+  // The updater goes by this record: while it is the same, no Engine was started and nobody wrote. So it goes first, as writing down
+  // the next one can fail.
+  fs.rmSync(path.join(spec.base, 'Updates/engine.json'), { force: true })
   keeping = await keep.supervise({ engine: spec.engine, env, every: spec.every, patience: spec.patience, quits: () => quits, say, by: 'desktop/keeper.cjs', started,
     tell: (title, message) => port.postMessage({ tell: { title, message } }), gone: () => port.postMessage({ gone: true }) })
   return { notes: untold.all() }
@@ -108,13 +111,16 @@ const does = {
   // The owner has read it.
   closed: id => untold.closed(id),
   start: () => keeping.start(),
+  answers: () => keep.answers(),
   halt: () => keeping.halt(),
   resume: () => keeping.resume(),
-  // One that is still opening comes to its end first, so no Engine is left behind.
+  // One that is still opening comes to its end first, so no Engine is left behind. The copy is made from the file, which says
+  // nothing of the Engine, so whether that still answered is said beside it.
   async stop() {
     quits = true
     await opening?.catch(() => {})
-    return await keeping?.stop() ?? true
+    const answered = !!keeping && await keep.answers()
+    return { whole: await keeping?.stop() ?? true, answered }
   },
 }
 port.on('message', async ({ data: { id, op, input } }) => {

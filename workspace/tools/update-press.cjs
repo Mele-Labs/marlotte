@@ -71,7 +71,7 @@ const SAYS = {
   notMarlotte: /Build 1533 couldn’t be confirmed as Marlotte, so it wasn’t installed\./, noEarlier: /There’s no earlier build to go back to\./,
   writtenSince: /Something was written since you looked, so look again\./, underWay: /Another update is under way\./,
   engineBusy: /Your data is still in use, so nothing was changed\. Try again in a moment\./, engineStopped: /Engine didn’t start again\. Nothing was changed\. Restart Marlotte to go on\./,
-  unknown: /That didn’t work\. You’re still on Build 1531\./,
+  dataGone: /Your data isn’t where it should be, so nothing was changed\. Quit Marlotte and open it again\./, unknown: /That didn’t work\. You’re still on Build 1531\./,
 }
 // The window was closed on the question, which let go of it. The row says so until it was read, and what to press is that again.
 async function letGo(browser, width) {

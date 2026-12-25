@@ -312,7 +312,7 @@ fn command(args: &[String], app: PathBuf, build: &str, host: &dyn Host, input: &
         }
         "apply" => {
             let (tag, pid) = (args.tag.ok_or_else(|| needs("--tag"))?, args.app_pid.ok_or_else(|| needs("--app-pid"))?);
-            let _whole = updater.begin()?;
+            let _whole = updater.begin_install()?;
             let check = updater.check(args.channel)?;
             let build = check.builds.iter().find(|build| build.tag == tag).ok_or_else(|| format!("{tag} is not offered"))?;
             let downloaded = updater.download(build, &mut |bytes, total| say(out, &json!({ "bytes": bytes, "total": total })))?;

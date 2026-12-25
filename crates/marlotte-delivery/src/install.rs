@@ -55,6 +55,10 @@ pub struct Aside {
     pub kept: String,
     /// The state of the data that took its place, as it was put there.
     pub state: String,
+    /// The record of the last Engine started before that. While it is still that very one, none was started since. None when
+    /// there was none, or when a build without this set the data aside: then nobody can tell.
+    #[serde(default)]
+    pub engine: Option<String>,
 }
 
 impl Recovery {

@@ -7,7 +7,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { closer, Phase } = require('../closing.cjs')
 
-function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal, notes, leave, lost } = {}) {
+function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, reveal, notes, leave, lost, end } = {}) {
   const log = []
   const views = new Set()
   const crew = {
@@ -35,7 +35,7 @@ function app({ windows = ['a'], busy = [], ready = () => true, voyage, told, rev
   const a = { exit: (code) => log.push(`exit ${code}`) }
   const phase = new Phase()
   phase.takes = () => {}
-  const c = closer({ app: a, phase, leave: leave && (() => { log.push('leave?'); return leave(crew) }), lost: lost && ((what) => { log.push('lost? ' + [...what.crew, what.merging && 'merging'].filter(Boolean)); return lost() }), views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')), note: (line) => notes?.push(line) })
+  const c = closer({ app: a, phase, leave: leave && (() => { log.push('leave?'); return leave(crew) }), lost: lost && ((what) => { log.push('lost? ' + [...what.crew, what.merging && 'merging'].filter(Boolean)); return lost() }), views, windowOf: (v) => views.has(v) ? v.window : null, crew, attention: told && { close: () => log.push('attention.close') }, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') }, reveal: reveal && (() => log.push('reveal')), note: (line) => notes?.push(line), end })
   return { c, log, views, crew, made, phase }
 }
 
@@ -62,6 +62,19 @@ test('what the Mac was told is taken down before the crew stops, and only when t
   stuck.crew.close = async () => { throw new Error('stuck') }
   await stuck.c.close([...stuck.made], true)
   assert.deepEqual(stuck.log, ['prepare a', 'attention.close', 'exit 1'])
+})
+
+test('what comes last hears whether every page answered the quit', async () => {
+  const heard = [], end = async answered => { heard.push(answered) }, quit = async (given, close = it => it.c.close([...it.made], true)) => { const it = app({ end, ...given }); await close(it); assert.match(it.log.at(-1), /^exit/) }
+  await quit({})
+  await quit({ windows: ['a', 'b'] })
+  // Words are left behind on the owner's own say, which the page was there to hear.
+  await quit({ ready: () => false, leave: () => true })
+  await quit({ ready: () => Promise.reject(Error('gone')), lost: () => true })
+  await quit({ windows: ['a', 'b'], ready: name => name === 'a' || Promise.reject(Error('gone')), lost: () => true })
+  // No window is left to answer.
+  await quit({}, it => { it.views.clear(); it.c.gone(); return new Promise(setImmediate) })
+  assert.deepEqual(heard, [true, true, true, false, false, undefined])
 })
 
 test('closing one window of several leaves the crew running and asks nothing', async () => {

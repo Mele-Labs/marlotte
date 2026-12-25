@@ -649,6 +649,7 @@ impl Updater {
     fn install(&self, staged: &Staged, windows: Vec<WindowState>) -> Result<(), UpdateError> {
         let layout = &self.layout;
         let to = &staged.build.tag;
+        self.data_is_there()?;
         // When a build that failed upgraded the data, the running one cannot open it either, and the copy it can open stays.
         // First, as data that is gone would have a copy of nothing push out a good one.
         let earlier = self.earlier_data(&self.running)?;

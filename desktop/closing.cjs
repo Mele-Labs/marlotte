@@ -149,8 +149,8 @@ function closer({ app, views, windowOf, crew, attention, voyage, work, chat, why
       if (quit || !views.size) {
         await work?.close?.()
         await chat?.close()
-        // Nothing writes any more, so the Engine goes and the last copy is made.
-        await end?.()
+        // Nothing writes any more, so the Engine goes and the last copy is made. An update is told whether the page answered.
+        await end?.(ready.length > 0 && !silent)
         exiting = true
         app.exit(0)
       }

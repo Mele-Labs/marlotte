@@ -112,7 +112,7 @@ const ALL: [Doing; 7] = [Doing::Switch, Doing::Back, Doing::Confirm, Doing::Back
 pub(crate) fn before(doing: Doing, whole: bool, dir: Dir) -> World {
     let mut world = World::new_in(dir, B60);
     world.older.refuses.set(whole);
-    fs::create_dir_all(world.data().join("Fleet")).unwrap();
+    world.engine_ran();
     store(&world).execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE page_version (ship, page, revision); PRAGMA user_version = 9;").unwrap();
     write(&world, "a");
     world.publish(B61, &["nightly"]);

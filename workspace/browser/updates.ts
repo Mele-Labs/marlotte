@@ -71,6 +71,7 @@ export function problemSays(p: Problem, v: Pick<UpdateView, 'build' | 'offer'>):
     case 'writtenSince': return 'Something was written since you looked, so look again.'
     case 'underWay': return 'Another update is under way. Try again once it’s finished.'
     case 'engineStopped': return 'Marlotte’s Engine didn’t start again. Nothing was changed. Restart Marlotte to go on.'
+    case 'dataGone': return 'Your data isn’t where it should be, so nothing was changed. Quit Marlotte and open it again.'
     case 'engineBusy': return 'Your data is still in use, so nothing was changed. Try again in a moment.'
   }
   if (p.kind in LET_GO) return LET_GO[p.kind]!
