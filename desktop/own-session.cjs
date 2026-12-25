@@ -41,7 +41,7 @@ const messages = require('./own-messages.cjs')
 const { attached } = require('./marked-pictures.cjs'), { quoted, outside, toldApart, mineIn, packed } = require('./marks.cjs')
 const { selected, recall, runWords, RAN } = require('./recall.cjs')
 const { TOOL, voyageOf } = require('./quiz.cjs'), { shown } = require('./moved.cjs')
-const kept = require('./work.cjs')
+const kept = require('./work.cjs'), { keeping } = require('./unkept.cjs')
 const { agents, first: agent } = require('./agents/index.cjs')
 
 const NAME = /^[a-z][a-z0-9-]{0,63}$/
@@ -1635,15 +1635,10 @@ function open(cfg, o) {
     },
     picture,
   }
-  // Keeps what a role has changed in its copy, for the result it is about to report (work.cjs).
-  // Commits it names that aren't in what it works in come back as `missing`, and then nothing is kept. `redo` is what was kept for the same step before.
-  const work = async (name, commits = [], redo = []) => {
-    const r = role(name), missing = []
-    for (const c of r.folder ? commits : []) if (!/^[0-9a-f]{4,64}$/i.test(c) || !await kept.holds(r.folder, c, 'HEAD')) missing.push(c)
-    return missing.length ? { missing } : { work: await kept.keep(r.folder, r.project, redo) }
-  }
-  const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))]
-  return { join: joinQuiz, work, projects, typed, stopped, planless, settled, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  // What a role changed in its copy is kept for the result it is about to report.
+  const work = keeping(role)
+  const projects = () => [...new Set([...roles.values()].map(r => r.project).filter(Boolean))], direct = name => !!roles.get(name)?.direct
+  return { join: joinQuiz, work, projects, direct, typed, stopped, planless, settled, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(r => working(r) || played(r).length).map(r => ({ name: r.name, working: working(r), runs: played(r).map(i => i.id), commands: played(r).map(i => i.command) })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 

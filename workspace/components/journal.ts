@@ -1,7 +1,7 @@
 import { crewLamp, loading, voyageLamp, type Lamp } from './lamp'
 import { asRead, doing, doingText, FEW, type HomeOrder, homeOrder, nobodyNow, ours, UNPLANNED, type Doing, type Holder as Hand } from './at-work'
 import { faceRow } from './face-row'; import { fold } from './fold'; import { doneCard, mateCard, nextStep, stepCard, type Known } from './now-card'
-import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, ownWord, restHTML, stillOwners, together, type Ask, type Hand as StepHand } from './hand'
+import { apartWords, askedFor, askers, askPress, askRow, askWord, handHTML, lacksWords, moveHTML, noFiles, ownWord, restHTML, stillOwners, together, type Ask, type Hand as StepHand } from './hand'
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { talkActions, talkCollapsed, talkState, talkWords, type Subject, type Talk } from './discussion'
@@ -601,11 +601,10 @@ export function whySentBack(v: Ready, entry: string): string | undefined {
 }
 
 // The files a result changed, each opening on what changed in it, and any pictures among them.
-function changedFiles(h: Reported): string {
+function changedFiles(a: Assignment, h: Reported): string {
   const w = h.work, few = (w?.as ?? []).filter(x => !x.files.length).sort((a, b) => +!a.title - +!b.title).map(x => x.title ? `“${worded(x.title)}”` : 'other work')
   if (!w) return ''
-  if (!w.files) return '<p class="journey-note" data-work-missing>Its changed files can’t be read on this Mac now.</p>'
-  if (!w.files.length) return '<p class="journey-note">No files changed.</p>'
+  if (!w.files?.length) return noFiles(w, a.handback?.entry !== h.entry || h.returned ? undefined : a.accepted ? 'accepted' : 'waits')
   return `<section data-work><h3>${w.files.length === 1 ? '1 file changed' : w.files.length + ' files changed'} ${lineTotals(w.files)}</h3>
     ${w.first && w.files.length > 1 ? '<p class="journey-note">Everything changed in this copy of the project so far.</p>' : ''}${(w.as ?? []).filter(x => x.files.length).map(x => `<p class="journey-note" data-work-as>${x.files.map(e).join(', ')} ${x.files.length === 1 ? 'is' : 'are'} the same in “${worded(x.title!)}”, which you haven’t accepted.</p>`).join('')}${few.length ? `<p class="journey-note" data-work-as>A few lines are also in ${few[0] === 'other work' ? 'work' : `${few.slice(0, -1).join(', ')}${few.length > 1 ? ' and ' : ''}${few.at(-1)}, which`} you haven’t accepted. That doesn’t hold this one back.</p>` : ''}
     ${w.files.map(f => changedFile(h.entry, f)).join('')}
@@ -618,7 +617,7 @@ const pictures = (a: Assignment, h: Reported) => {
 // What was said of one result, and what is there to see of it.
 // The first paragraph is the result, and what follows is one thing each.
 const told = (text: string) => { const [first, ...more] = text.trim().split(/\n\s*\n/); return `<p data-outcome>${worded(first)}</p>${more.length ? `<ul data-outcome-more>${more.map(m => `<li>${worded(m)}</li>`).join('')}</ul>` : ''}` }
-const said = (a: Assignment, h: Reported) => `${told(h.outcome)}${changedFiles(h)}${pictures(a, h)}${h.claims.length
+const said = (a: Assignment, h: Reported) => `${told(h.outcome)}${changedFiles(a, h)}${pictures(a, h)}${h.claims.length
   ? `<h3>What ${e(doer(a))} checked</h3><ul>${h.claims.map(c => '<li>' + worded(c) + '</li>').join('')}</ul>` : ''}`
 
 // What an assignment's record holds: the handback, the checks, and the owner's accept or send-back.
@@ -1431,7 +1430,7 @@ function resultCard(v: Ready, x: Handback): string {
     ${claim || redone(a) ? `<p data-stands${a.redo ? '' : ' data-waits'}>${a.redo ? '' : diamond}<span>${claim || redone(a) + '.'}</span></p>` : ''}${x.earlier || claim ? '' : relinedHTML(a.acceptedBefore?.asked, x.step)}
     <dl><dt>Asked for</dt><dd>${x.step.outcome ? worded(x.step.outcome) : 'The plan doesn’t say'}</dd><dt>What came of it</dt><dd>${says}</dd></dl>
     <button type="button" data-proof${bad ? '="bad"' : p.result ? '="good"' : ''} ${x.earlier ? `data-open-handback="${id}"` : `data-open-step="${e(x.step.id)}"`}>${icon(bad ? 'refused' : p.result ? 'done' : 'ring')}<span>${meta([p.result || own || (p.flags.length ? '' : 'No checks recorded'), ...p.flags, verification({ ...a, ...(claim ? { claimed: undefined } : { acceptedBefore: undefined }) }, own ? 'No separate check is recorded' : p.result ? undefined : '')])}</span>${icon('chev')}</button>
-    ${accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}${a.redo ? `<p class="journey-note" data-redo>${redoText(a)}</p>` : ''}
+    ${h.work?.unkept ? changedFiles(a, h) : ''}${accept(a, handbackTitle(x), v.sitting, x.earlier ? 'Earlier result' : '')}${a.redo ? `<p class="journey-note" data-redo>${redoText(a)}</p>` : ''}
   </article>`
 }
 

@@ -11,7 +11,7 @@ const { randomUUID } = require('node:crypto'), decision = require('./decision-te
 const hold = require('./plan-hold.cjs'), missionNames = require('./mission-names.cjs'), lines = require('./plan-lines.cjs'), playbooks = require('./playbooks.cjs')
 const approval = require('./plan-approval.cjs'), presses = require('./presses.cjs'), acceptance = require('./acceptance.cjs')
 const { earlier, refTo } = require('./work.cjs'), { planPage } = require('./ship-search.cjs')
-const reportFiles = require('./report-files.cjs'), goal = require('./goal.cjs'), { CREW, unmanned } = goal
+const reportFiles = require('./report-files.cjs'), goal = require('./goal.cjs'), { CREW, unmanned } = goal, unkept = require('./unkept.cjs')
 
 const { cli: CLI, home: HOME, binding: BINDING, presses: PRESSES } = workerData ?? {}
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -344,6 +344,8 @@ const tools = [
       const by = open?.body.holder.role, other = hold.reports(v, step, by)
       if (other && by) throw new Said(`This step is with ${other}, who reports it. Nothing was recorded.`)
       let assignment = by === v.me ? open.id : undefined
+      const keep = () => unkept.asked(app, Said, { role: v.me, commits, redo: earlier(v.all, step, judgments) }, v, list, read)
+      const early = !assignment && !other && v.me === 'first-mate' && await keep()
       if (!assignment) try {
         if (other) throw new Said('', 'prohibited')
         assignment = await record({ voyage, kind: 'assignment', body: { step, holder: { role: v.me } } })
@@ -353,9 +355,7 @@ const tools = [
         const { told } = await app({ op: 'untold', role: v.me, voyage, step, result }).catch(() => ({}))
         throw new Said(`Nobody gave you “${now.title}”${other ? `, which is with ${other}` : ''}, so it can’t go on the Voyage as its result. ${told ? 'First mate has been told what you did, and decides whether it becomes part of the plan.' : 'First mate couldn’t be told.'} Tell the owner in your reply what you did and where it is${told ? '' : ', and that First mate doesn’t know yet'}.`)
       }
-      // Where the app can't keep the files, the result is recorded without them and its screen says so.
-      const { work, missing } = await app({ op: 'work', role: v.me, commits, redo: earlier(v.all, step, judgments) }, 60_000).catch(() => ({}))
-      if (missing) throw new Said(`Not in your copy’s history: ${missing.join(', ')}. Name only commits that are on your branch there, or leave them out. No result was recorded.`)
+      const { work } = early || await keep()
       await record({ voyage, kind: 'handback', ...(work ? { refs: [refTo(work)] } : {}), body: { assignment, outcome: result, ...(checked?.length ? { claims: checked } : {}), ...(commits?.length ? { commits } : {}) } })
       return { voyage, step, recorded: true, waiting_on: 'owner' }
     } },

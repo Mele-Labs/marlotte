@@ -119,3 +119,11 @@ export const askWord = (a: Ask) => copies(a.apart) ? 'Copy' : a.press === 'there
 export const askHere = (a: Ask) => !!a.press || !!copies(a.apart)
 // Its row among what waits in its Voyage: done on the row itself, or in the conversation of whoever it is.
 export const askRow = (a: Ask) => ({ key: `still:${a.voyage ?? ''}:${a.entry}`, tab: 'overview' as const, name: askedFor(a), ask: a, ...(askHere(a) ? { focus: 'open-' + a.entry } : { asker: a.role }) })
+
+// In place of a result's changed files, where none are listed. `unkept` is the copy of the project they may still be in, and
+// `stands` says whether the owner can accept it or did. One sent back, or that another took the place of, has neither.
+export function noFiles(w: { unkept?: string; files?: unknown[] }, stands?: 'waits' | 'accepted'): string {
+  if (w.unkept) return `<p data-work-unkept>${stands === 'accepted' ? 'Marlotte had no files for this result, so it put none into the project.' : `Marlotte has no files for this result${stands ? ', so accepting it puts none into the project' : ''}.`}</p>
+    <p class="journey-note">If it changed any, they are in the project itself already, or may be in <code>${e(w.unkept)}</code>.${stands === 'waits' ? ' Ask First mate if you’re unsure.' : ''}</p>`
+  return w.files ? '<p class="journey-note">No files changed.</p>' : '<p class="journey-note" data-work-missing>Its changed files can’t be read on this Mac now.</p>'
+}
