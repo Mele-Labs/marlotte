@@ -382,7 +382,7 @@ for (const by of [ENGINEER, 'agent:first-mate@marlotte', OWNER, 'person:sam'])
   })
 
 // First mate's own tools, as the app gives them to a session that holds the role.
-async function tools(w) {
+async function tools(w, work) {
   const cli = (...args) => JSON.parse(execFileSync(w.cli, ['--json', ...args], { env: { MARLOTTE_FLEET_HOME: w.home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' })).result
   const owner = async (op, input) => {
     const data = JSON.stringify({ op, v: 1, input, idempotency_key: randomUUID() })
@@ -396,7 +396,7 @@ async function tools(w) {
   const { claim, code } = cli('crew', 'claim', '--ship', 'harbor', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
   await owner('crew.bind', { claim, code })
   const app = { cli: w.cli, home: w.home, crew: { hostDir: w.state } }, { session, serve } = require('../tools-main.cjs')
-  const stop = serve(app, w.port()), mine = session(app, join(w.home, 'bindings', claim + '.token'))
+  const stop = serve(app, w.port(), work), mine = session(app, join(w.home, 'bindings', claim + '.token'))
   after(() => { stop(); return mine.close() })
   return async (name, input) => {
     const { isError, content: [{ text }] } = (await mine.answer({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } })).result
@@ -405,7 +405,7 @@ async function tools(w) {
   }
 }
 real('First mate’s tools say what the owner pressed is theirs, and what another program recorded isn’t', async () => {
-  const w = await accepted(), use = await tools(w), { voyage } = w
+  const redo = [], w = await accepted(), use = await tools(w, (role, commits, before) => { redo.push(before); return {} }), { voyage } = w
   const work = async () => { const { accepted, said_to_be_accepted_by: by } = (await use('voyage_read', { voyage })).work[0]; return [accepted, by] }
   assert.deepEqual(await work(), [true, undefined])
   const choices = [{ choice: 'By hand' }, { choice: 'By program' }]
@@ -422,4 +422,12 @@ real('First mate’s tools say what the owner pressed is theirs, and what anothe
   // A newer result isn't the one they accepted.
   w.report('There are 4.')
   assert.equal((await work())[0], false)
+  // Reported again, a step's files are compared with its own earlier results, and never with another step's.
+  const by = 'agent:first-mate@marlotte', kept = c => ({ refs: [{ kind: 'url', id: 'marlotte:work/' + c.repeat(40) }] })
+  w.plan({}, [{ id: 't', title: 'Tell them', outcome: 'A letter', status: 'running' }])
+  w.record('handback', { assignment: w.work, outcome: 'There are 5.' }, kept('b'))
+  const given = w.record('assignment', { step: 't', holder: { role: 'first-mate' } }, { by }), first = w.record('handback', { assignment: given, outcome: 'It is written.' }, { by, ...kept('a') })
+  w.record('return', { assignment: given, handback: first, reason: 'Shorter' }, { by: OWNER })
+  await use('voyage_report', { voyage, step: 't', result: 'It is shorter.' })
+  assert.deepEqual(redo, [['a'.repeat(40)]])
 })

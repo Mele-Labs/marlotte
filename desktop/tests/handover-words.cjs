@@ -143,6 +143,8 @@ test('each thing that stands still is named under Needs you with the one press t
     [ask('apart', { press: 'bring', on: 'half', apart: { why: 'half', bring: 'half' } }), /Once it can, Marlotte takes out the ones that went in\. ?/, /data-quiz-press="bring" data-quiz-on="half"[^>]*>Try again</],
     [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'dropped', bring: 've_1', leave: 've_1' } }), /the plan has dropped its step since\. ?(?:Tides )?Leave it out/, /data-quiz-press="leave" data-quiz-on="ve_1"[^>]*>Leave it out</],
     [ask('apart', { press: 'bring', on: 've_1', apart: { why: 'half', bring: 've_1' } }), /“Send it” is only partly in the project/, /data-quiz-press="bring"[^>]*>Try again</],
+    [ask('clash', { why: 'back' }), /Work that “Send it” took out is in the project, and First mate hasn’t settled it/, /data-open-asker="first-mate"/],
+    [ask('clash', { why: 'missing' }), /“Send it” isn’t whole in the project, and First mate hasn’t settled it/, /data-open-asker="first-mate"/],
     [ask('clash'), /“Send it” clashes with the project, and First mate hasn’t settled it/, /data-open-asker="first-mate"/],
     [ask('cannot'), /Marlotte can’t start Engineer for “Send it”/, /data-open-asker="first-mate"/],
   ]) for (const html of [homeHTML(view({}, [named(a)])), journalHTML(view({}, [named(a)]))]) {

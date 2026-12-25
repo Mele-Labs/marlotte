@@ -130,7 +130,7 @@ class Landing {
     if (this.dropped(s)) return ask('dropped', { ...bring, ...leave })
     const early = this.beneath.get(id)
     if (this.ins(s.word) && !last && !early?.length) return { has: 'crew', hand: { ...hand, state: 'coming' } }
-    if (last?.how === 'clash') return this.mates(v, s, 'clash', Date.parse(last.at) || 0, { ...hand, state: 'clash' })
+    if (last?.how === 'clash') return this.mates(v, s, 'clash', Date.parse(last.at) || 0, { ...hand, state: 'clash', ...(at.lost ? { why: at.lost.back ? 'back' : 'missing' } : {}) })
     // It goes by itself once they have accepted that too. What nobody can accept any more is asked about.
     if (this.ins(s.word) && !last) {
       const of = list => list.map(x => x.from), kept = early.filter(x => x.kept), loose = early.filter(x => x.dropped), asked = early.filter(x => x.asked)
@@ -396,7 +396,7 @@ class Landing {
     const in_the_project = this.placed.get(sha)?.asks ? 'unknown' : false
     if (state === 'left') return { in_the_project, branch, commit: trueOf(sha), left_out: 'The owner said to leave this out. Leave it out unless they ask for it.' }
     return { in_the_project, branch, commit: trueOf(sha), ...(this.placed.get(sha)?.kept ? { reverted: this.undo(sha) } : {}), ...(state === 'coming' ? { next: 'Marlotte is putting it in now.' }
-      : state === 'clash' ? { next: 'It clashes with the project, or came into it without all of its files. Settle that in your own copy, as Marlotte’s message says, and report the step again.' }
+      : state === 'clash' ? { next: `${why === 'back' ? 'It is in the project, and so is work it had taken out, which came in with an earlier step.' : why === 'missing' ? 'Git has it in the project, and files it changed came without it.' : 'It clashes with the project.'} Settle that in your own copy, as Marlotte’s message says, and report the step again.` }
       : { wait: state === 'under' && why === 'half' ? `The merge of ${of[0]} is only partly in the project. The owner sees that under Needs you, and this goes in after it.` : why === 'asked' ? `It goes in once the owner has said about ${of.join(', ')}.` : of ? `It would also bring in work the owner hasn’t accepted: ${of.join(', ')}. It goes in by itself once they have.` : 'It waits for the owner, who sees why under Needs you and presses there when it can go.', ...(why ? { why } : {}), ...(on ? { on } : {}) }) }
   }
 }

@@ -15,7 +15,7 @@ function setup(name) {
   fs.writeFileSync(join(project, 'main.txt'), START); git(project, 'add', 'main.txt'); git(project, 'commit', '-qm', 'Main'); git(copy, 'merge', '-q', 'main')
   const write = files => { for (const [file, text] of Object.entries(files)) text === null ? fs.rmSync(join(copy, file)) : fs.writeFileSync(join(copy, file), text) }
   const commit = (files, words = 'Crew') => { write(files); git(copy, 'add', '-A'); git(copy, 'commit', '-qm', words) }
-  return { ...r, write, commit, kept: () => keep(copy, project), fresh: name => git(copy, 'checkout', '-q', '-f', '-b', name, 'main'),
+  return { ...r, write, commit, kept: redo => keep(copy, project, redo), fresh: name => git(copy, 'checkout', '-q', '-f', '-b', name, 'main'),
     changed: sha => git(project, 'diff', '--name-only', sha + '^1', sha).split('\n').filter(Boolean), has: (sha, of) => git(project, 'merge-base', sha, of) === of }
 }
 const shownOf = async (project, sha) => { const r = reader(() => [project]), refs = [refTo(sha)]; await r.find([{ refs }]); return r.of(refs) }
@@ -103,6 +103,48 @@ test('work that was written over in part is named, and never followed, committed
     const one = await r.kept(); over(r); const two = await r.kept()
     assert.deepEqual([r.has(two, one), await under(r.project, two)], [false, [one]], how)
   }
+})
+test('a step done over is compared with its own earlier result, however little is left of that', async () => {
+  const over = { 'count.txt': 'There are 3 notes.\n' }, first = { 'count.txt': '3\n', 'notes.txt': 'one\nTWO\n' }
+  for (const [how, again] of Object.entries({
+    'its one line written over': r => { r.write(over) },
+    'committed since': r => { r.commit(over) },
+    'amended': r => { r.write(over); git(r.copy, 'commit', '-qa', '--amend', '-m', 'Again') },
+  })) {
+    const r = setup('over again ' + how); if (how === 'amended') r.commit(first); else r.write(first)
+    const one = await r.kept(); again(r); const two = await r.kept([one])
+    assert.deepEqual([r.has(two, one), r.changed(two), await under(r.project, two), await truly(r.project, two)], [true, ['count.txt'], [one], two], how)
+    assert.equal((await shownOf(r.project, two)).first, undefined, how)
+    // In the project it replaces the first, and that isn't work the project lost.
+    git(r.project, 'merge', '-q', '--no-ff', '-m', 'in', two); assert.deepEqual([read(r.project, 'count.txt'), await lost(r.project, one, 'main')], [over['count.txt'], false], how)
+    // Another step that writes over it in the same way goes on from neither.
+    if (how === 'its one line written over') { r.write({ 'count.txt': 'Many\n' }); const other = await r.kept(); assert.deepEqual([r.has(other, one), r.has(other, two)], [false, false]) }
+  }
+  // Three times over, and the copy set back in between: still only what changed since the last.
+  const r = setup('over reset'); r.commit({ ...A, 'count.txt': '3\n' }); const one = await r.kept(); git(r.copy, 'reset', '-q', '--hard', 'main'); r.write({ ...A, 'count.txt': 'Three\n' }); const two = await r.kept([one])
+  git(r.copy, 'checkout', '-q', '-f', '-b', 'again', 'main'); r.write({ ...A, 'count.txt': 'Three in all\n' }); const three = await r.kept([one, two])
+  assert.deepEqual([r.has(two, one), r.changed(two), r.has(three, two), r.changed(three), await truly(r.project, three)], [true, ['count.txt'], true, ['count.txt'], three])
+})
+test('a step done over takes nothing of another step with it unnamed, whether that lies under it or on top', async () => {
+  // Under it, and still there: followed, and named as waiting. Written over: not followed, and named.
+  for (const gone of [false, true]) {
+    const r = setup('over under ' + gone); r.write({ 'a.txt': 'alpha one\nalpha two\n' }); const other = await r.kept(); r.write({ 'count.txt': '3\n' }); const one = await r.kept()
+    r.write({ 'count.txt': 'Three\n', ...(gone ? { 'a.txt': 'alpha one\n' } : {}) }); const two = await r.kept([one]), names = await under(r.project, two)
+    assert.deepEqual([r.has(two, one), r.has(two, other), names.includes(other), await truly(r.project, two)], [!gone, !gone, true, two])
+    if (!gone) assert.deepEqual(r.changed(two), ['count.txt'])
+  }
+  // On top, by a third step: kept if it is all there, and named. Left behind in a copy set back, it isn't claimed.
+  for (const back of [false, true]) {
+    const r = setup('over on top ' + back); r.write({ 'count.txt': '3\n' }); const one = await r.kept(); r.write({ 'c.txt': 'charlie one\ncharlie two\n' }); const third = await r.kept()
+    if (back) r.write({ 'c.txt': null }); r.write({ 'count.txt': 'Three\n' }); const two = await r.kept([one])
+    assert.deepEqual([r.has(two, one), r.has(two, third), r.changed(two), (await under(r.project, two)).includes(third), await truly(r.project, two)], [true, !back, ['count.txt'], !back, two])
+  }
+  // With an unaccepted step beneath that the copy was set back from, nothing of it is claimed.
+  const r = setup('over reset under'); r.commit(A); const other = await r.kept(); r.commit({ 'count.txt': '3\n' }); const one = await r.kept()
+  git(r.copy, 'reset', '-q', '--hard', 'main'); r.write({ 'count.txt': 'Three\n' }); const two = await r.kept([one])
+  assert.deepEqual([r.has(two, other), r.has(two, one), r.changed(two), await under(r.project, two)], [false, false, ['count.txt'], []])
+  // One kept in some other project is no trouble.
+  assert.equal(await r.kept(['0'.repeat(40)]).then(sha => r.has(sha, two)), true)
 })
 test('work moved and edited is named, and two new files that only begin alike aren’t', async () => {
   const body = name => Array.from({ length: 8 }, (_, i) => `${name} ${i}\n`).join(''), head = "const test = require('node:test')\n"
@@ -249,6 +291,20 @@ test('a file an earlier step never committed, taken out by the next, is told onc
     // Settled by hand, it is over.
     git(r.project, 'rm', '-q', 'a.js'); git(r.project, 'commit', '-qm', 'Out'); await in_('s2')
   }
+})
+test('a file taken out by one step and written again by the next is there on purpose once both are in', async () => {
+  const [S3, S4, S5] = ['s3', 's4', 's5'].map((id, i) => ({ id, title: ['Show the tide', 'Add snooze', 'Warn'][i], outcome: 'It does.', role: 'engineer' }))
+  const r = setup('written again'), w = world({ steps: [S3, S4, S5], project: r.project }), in_ = id => w.until(() => w.hand(id).hand?.placed); w.crew['first-mate'].busy = undefined; w.approve(); await w.go(); await until(() => w.told('engineer').length)
+  const tides = 'High at 9:15\n', kept = []
+  for (const [id, change] of [['s3', { 'tides.txt': tides }], ['s4', { 'tides.txt': null }], ['s5', { 'tides.txt': tides }]]) {
+    r.write(change); fs.writeFileSync(join(r.copy, id + '.txt'), id + '\n'); git(r.copy, 'add', id + '.txt'); git(r.copy, 'commit', '-qm', id); kept.push(await r.kept())
+    if (id !== 's3') w.put('tides', MATE, 'assignment', { step: id, holder: { role: 'engineer' } }); w.report(id, 'tides', [refTo(kept.at(-1))]); w.mark(id, 'done')
+  }
+  w.crew.engineer.state = 'idle'; w.accept('s3'); await in_('s3'); w.accept('s4')
+  await w.until(() => w.hand('s4').hand?.why === 'back'); assert.deepEqual([read(r.project, 's4.txt'), read(r.project, 'tides.txt'), w.hand('s4').hand.state], ['s4\n', tides, 'clash'])
+  await w.until(() => w.told('first-mate').some(t => t.includes('took out work that is in the project')))
+  // The last step has it on purpose, so nothing is left to settle.
+  w.accept('s5'); await in_('s5'); await in_('s4'); assert.equal(read(r.project, 'tides.txt'), tides)
 })
 test('moved by the owner’s own hand onto a commit kept wrongly, the project is seen to lack the first step’s work', async () => {
   const x = await two('forwarded', wrongly), { w, r } = x; w.crew['first-mate'].busy = undefined

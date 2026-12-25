@@ -170,11 +170,15 @@ async function leftOut() {
   await tab('overview'); await me.click('[data-needs] [data-quiz-press=leave]')
   await tab('plan'); await row('s4', 'You said to leave this out.', 'Put it in'); await bothOf('s4', '5-left-out')
   git('commit', '-qam', 'Mine again'); await wait(6000); assert.ok(!there('s4'), 'it stays out')
-  await tab('plan'); await me.click('article[data-step=s4] [data-quiz-press=bring]'); await isIn('s4')
+  await tab('plan'); await me.click('article[data-step=s4] [data-quiz-press=bring]')
+  // Step 3 never committed the file that step 4 took out, so no merge of the two can take it out of the project: it is there, and
+  // the app says so until that is settled. First mate's stand-in settles nothing, so it is done here by hand.
+  await row('s4', 'The work is in the project, and so is work it had taken out, which came in with an earlier step.'); await bothOf('s4', '5-back'); assert.ok(there('s4') && there('tides'))
+  git('rm', '-q', 'tides.txt'); git('commit', '-qm', 'As step 4 left it'); await isIn('s4')
 }
 async function rewritten() {
-  // His own squash drops the merge from the history, so he is asked.
-  git('reset', '-q', '--soft', 'HEAD^'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`)
+  // His own squash drops the merge from the history, so he is asked. It takes in the commit on top of the merge too.
+  git('reset', '-q', '--soft', 'HEAD~2'); git('commit', '-qm', 'In one'); await tab('overview'); await needs(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`)
   // The sidebar and the Voyage count from one list.
   assert.deepEqual(await me.evaluate(`['nav', 'main'].map(x => [...document.querySelectorAll(x)].map(x => /(\\d+) needs? you/.exec(x.innerText)?.[1]).find(Boolean))`), ['2', '2'])
   await wide(`Marlotte can’t tell whether “${TITLES[3]}” is still in the project`, '6-rewritten')
