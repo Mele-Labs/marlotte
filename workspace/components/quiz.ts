@@ -22,9 +22,9 @@ export type Quiz = { passed?: string[]; unsaid?: Unsaid[]; approval?: Approval; 
 // What the pane adds: the question on show (-1 is the summary), where Change was pressed, what to say above the buttons.
 // `next` is the first question still waiting, once the quiz is there.
 // `saving` is the question whose answer is on its way, and `unsaved` are those that didn't get there, each a `change` when
-// an earlier answer stands. `begun` are the words on this quiz they haven't sent.
+// an earlier answer stands. While one is being saved it is `busy`. `begun` are the words on this quiz they haven't sent.
 export type Unsaved = { at: number; why: 'not-saved' | 'too-long' | 'changed'; said?: string; change?: true }
-export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean; more?: string; saving?: string; unsaved?: Unsaved[]; begun?: KeptWords[] }
+export type QuizPlace = { next?: true; at?: number; from?: number; said?: string; problem?: boolean; more?: string; saving?: string; busy?: boolean; unsaved?: Unsaved[]; begun?: KeptWords[] }
 
 export type Asked = Pick<Quiz, 'told' | 'unsent' | 'unrecorded' | 'plans' | 'behind' | 'approval' | 'planned' | 'held' | 'working'> & { id: string; questions: QuizQuestion[]; answers: QuizAnswer[] }
 export const askedQuiz = (q?: Quiz): Asked | undefined => q?.id && q.questions && q.answers ? q as Asked : undefined
@@ -169,6 +169,8 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
   const next = firstOpen(z), i = place.at ?? next
   if (i < 0) return page(summary(z, of, notice, card, place.unsaved, place.begun))
   const x = z.questions[i], a = z.answers[i], n = z.questions.length, key = 'answer-' + e(x.entry), id = on + key
+  // Until the last answer is saved, another isn't taken, and these buttons say so.
+  const busy = place.busy ? ' aria-disabled="true"' : ''
   const mine = answered(a) ? a : undefined, changing = place.from !== undefined
   // Every other answer of theirs, whichever order they were given in. On a Voyage's page they are under Answered while one is changed.
   const earlier = changing && !card ? [] : z.questions.map((_, k) => k).filter(k => k !== i && (k < i ? z.answers[k] : answered(z.answers[k])))
@@ -188,7 +190,7 @@ export function quizHTML(q: Quiz | undefined, place: QuizPlace, of: Of, lost = f
     <div data-quiz-foot>
       <p id="${on}quiz-said" role="status" tabindex="-1"${place.problem ? ' data-problem' : ''}>${e(place.said ?? '')}</p>${place.more ?? ''}
       ${changing && z.plans?.[i] ? `<p data-quiz-plan>${z.plans[i] === 'approved' ? 'You approved the plan' : 'The plan was made'} ${mine ? 'with your old answer' : 'without this answer'}. First mate will check which steps ${mine ? 'a change' : 'it'} affects.</p>` : ''}
-      <button type="button" class="primary" data-quiz-press="answer" data-quiz-on="${e(x.entry)}" data-quiz-answer aria-keyshortcuts="Meta+Enter">${changing ? 'Save' : last ? 'Finish' : 'Next'}${keycap}</button>
-      ${changing ? '<button type="button" data-quiz-cancel>Cancel</button>' : `${i ? `<button type="button" data-quiz-back data-quiz-on="${e(x.entry)}">${icon('back')}Back</button>` : ''}${mine ? '' : `<button type="button" data-quiz-press="skip" data-quiz-on="${e(x.entry)}" data-quiz-skip>Skip</button>`}`}
+      <button type="button" class="primary" data-quiz-press="answer" data-quiz-on="${e(x.entry)}" data-quiz-answer${busy} aria-keyshortcuts="Meta+Enter">${changing ? 'Save' : last ? 'Finish' : 'Next'}${keycap}</button>
+      ${changing ? '<button type="button" data-quiz-cancel>Cancel</button>' : `${i ? `<button type="button" data-quiz-back data-quiz-on="${e(x.entry)}">${icon('back')}Back</button>` : ''}${mine ? '' : `<button type="button" data-quiz-press="skip" data-quiz-on="${e(x.entry)}" data-quiz-skip${busy}>Skip</button>`}`}
     </div></div>${earlier.length ? `<section data-quiz-earlier aria-labelledby="${on}quiz-earlier"><h3 id="${on}quiz-earlier">So far</h3><ul data-quiz-heard>${earlier.map(k => row(z, k, '', !!card?.fixed?.includes(k))).join('')}</ul></section>` : ''}`, ` data-question="${i}"`)
 }

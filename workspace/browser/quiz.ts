@@ -176,9 +176,9 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       // Drawn the same as before, it still has the line that was put there meanwhile.
       return say(place.said, place.problem)
     }
-    // Where they went meanwhile, they stay.
-    if (on || place !== was || !fresh || !pane.querySelector('[data-quiz]')) return say(place.said, place.problem)
-    if (late) return say('Saved.')
+    // Where they went meanwhile, they stay. Drawn again, Next takes a press.
+    const stay = on || place !== was || !fresh || !pane.querySelector('[data-quiz]')
+    if (stay || late) { host.draw(); return stay ? say(place.said, place.problem) : say('Saved.') }
     // So do they where they wrote on: it is a change to this answer now, and not sent.
     if (action === 'answer' && field() && (wroteOn(field()!.dataset.draft!, field()!.value, words) || boxes().find(b => b.checked)?.value !== pick)) {
       place = { at: was.at, from: was.from ?? -1, said: SINCE }
@@ -360,7 +360,7 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       // Kept on the question on show, so an answer arriving doesn't move the page by itself.
       if (z && place.at === undefined && firstLeft(z, going) >= 0) place = { ...place, ...left(z, going) }
       const here = z?.questions[place.at!]?.entry
-      return { ...place, ...line(z, place.at!), saving: going?.entry, unsaved: z?.questions.flatMap((x, at) => {
+      return { ...place, ...line(z, place.at!), saving: going?.entry, busy: saving, unsaved: z?.questions.flatMap((x, at) => {
         const not = x.entry === here ? undefined : failure(z, at)
         return not ? [{ at, ...not }] : []
       }) }

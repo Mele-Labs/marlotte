@@ -3703,7 +3703,7 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-quiz-track] [data-given] { background: var(--primary); }
 .development [data-quiz-track] [data-now] { background: var(--canvas); box-shadow: inset 0 0 0 var(--talk-rule) var(--primary); }
 .development .journey [data-quiz] h2 { margin: 0 0 var(--talk-space-6); font-size: 1.45em; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
-.development [data-quiz] h2:focus { outline: 0; }
+.development :is([data-quiz] h2, [data-own-quiz] [data-quiz]):focus { outline: 0; }
 .development [data-quiz] [data-quiz-why] { margin: 0; color: var(--ink-2); }
 .development [data-quiz-form] { display: grid; gap: var(--talk-space-12); margin-top: var(--talk-space-24); }
 .development [data-quiz-form] fieldset { display: grid; gap: var(--talk-space-8); min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -3715,17 +3715,18 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 .development [data-keys] [data-quiz-choice]:has(:focus-visible) { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 .development [data-quiz-choice] input { font: inherit; width: 1.15em; height: 1.15em; min-height: 0; margin: calc((1lh - 1.15em) / 2) 0 0; accent-color: var(--primary); }
 .development [data-quiz-choice] input:focus-visible { outline: 0; }
-.development [data-quiz-name] { font-weight: 600; }
+.development :is([data-quiz-name], [data-quiz-reason] strong) { font-weight: 600; }
 .development :is([data-journal], [data-own-card]) [data-quiz-name] [data-recommended] { color: var(--primary); }
 .development [data-quiz-about] { display: block; color: var(--ink-2); }
 .development [data-quiz] [data-quiz-reason] { margin: 0; color: var(--ink-2); }
-.development [data-quiz-reason] strong { font-weight: 600; }
 .development [data-quiz-label] { margin: var(--talk-space-4) 0 calc(-1 * var(--talk-space-6)); color: var(--ink); font-weight: 600; }
 .development [data-quiz-form] textarea { width: 100%; min-height: var(--desk-target); max-height: 14em; padding: var(--talk-space-10) var(--talk-space-12); color: var(--ink); background: var(--elevated); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); font: inherit; resize: none; field-sizing: content; }
 .development [data-quiz-form] textarea:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 .development [data-quiz-foot] { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--talk-space-8) var(--talk-space-12); margin-top: var(--talk-space-24); padding-block: var(--talk-space-12); background: var(--elevated); border-top: var(--talk-rule) solid var(--divider); }
-.development [data-quiz] [id$=quiz-said] { flex-basis: 100%; margin: 0; color: var(--ink-2); }
-.development [data-quiz] [id$=quiz-said]:empty { display: none; }
+/* What is said comes and goes under their hand, so on a question it has room of its own: beside the buttons, or a line above. */
+.development [data-quiz] [id$=quiz-said] { flex-basis: 100%; min-height: 1lh; margin: 0; color: var(--ink-2); }
+.development [data-quiz]:not([data-question]) [id$=quiz-said]:empty { display: none; }
+@container (min-width: 36em) { .development [data-quiz][data-question] [id$=quiz-said]:not([data-problem]) { order: 1; flex: 1 1 0; min-height: 0; } }
 .development :is([data-quiz] [id$=quiz-said], [data-kept-words] p)[data-problem] { color: var(--attention); }
 .development [data-quiz] :is([id$=quiz-said], [data-quiz-heard]) button { min-height: 0; padding: 0; background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
 .development [data-quiz-foot] button { min-height: calc(2 * var(--talk-space-16)); }
@@ -4432,7 +4433,6 @@ main-host.development[data-rail-drawer][data-rail-open] nav {
 /* Gone to by the keyboard, a button stands clear of the head that stays above it. */
 .development :is(.crew, [data-view=beside]) [data-own-thread] :where(button, summary, a) { scroll-margin-top: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)); }
 .development [data-own-quiz] [data-quiz] { scroll-margin-block: calc(var(--crew-face-sheet) + 2 * var(--talk-space-16)) var(--talk-space-16); }
-.development [data-own-quiz] [data-quiz]:focus { outline: 0; }
 .development [data-own-quiz] [data-quiz-step] { padding-top: 0; }
 .development [data-own-quiz] :is(h2, h3) { margin: 0; overflow-wrap: anywhere; }
 .development [data-own-quiz] h2 { margin-bottom: var(--talk-space-4); font-size: 1.22em; line-height: 1.3; text-wrap: balance; }

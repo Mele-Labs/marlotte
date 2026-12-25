@@ -136,6 +136,21 @@ async function last({ check, text, quiz, NEW, HERE, own, name, at, width, using,
     check(`${name}: the last one not saved, it says so and all of it is there, with the keyboard`, await s.value() === 'Only once a day' && await s.here() && /Not saved. Your answer is still here/.test(await text(s.box)), [await s.value(), await text(s.box)])
   })
 }
+// While one answer is on its way, they are on the next question.
+async function during({ check, text, quiz, own, name, at, width, using }) {
+  const about = s => text(s.box.first()), line = s => text(s.box.locator('[id$=quiz-said]')), on = s => text(s.box.locator('[id$=quiz-title]'))
+  // Another answer isn't taken until the last one is saved. Next looks it, then takes a press at once, where it was.
+  for (const fails of [false, true]) await using(1, async (s, page) => {
+    const which = `${name}: ${fails ? 'a save that fails after 2.5 s' : 'a slow save'}`, next = s.box.locator('[data-quiz-answer]'), looks = () => s.box.locator('[data-quiz-press]').evaluateAll(all => all.map(b => b.ariaDisabled === 'true' && +getComputedStyle(b).opacity < 1)), high = () => next.evaluate(b => b.getBoundingClientRect().y)
+    s.refuse(fails); const done = s.hold(); await press(page); await s.said(quiz[2].question); await s.box.locator('[data-quiz-choice]').nth(1).click(); await page.waitForTimeout(900)
+    const was = await looks(), y = await high(); await next.click({ force: true }); await page.waitForTimeout(200)
+    check(`${which}: until then Next and Skip look unready, and a press on Next says why`, was.length === 2 && was.every(Boolean) && await on(s) === quiz[2].question && await line(s) === 'Still saving your last answer.', [was, await about(s)])
+    await s.shot(`write-on-${at}-${width}-still${fails ? '-fails' : ''}`)
+    if (fails) await page.waitForTimeout(1400); done(); s.refuse(false); s.slow(0); await s.box.locator('[data-quiz-answer]:not([aria-disabled])').waitFor()
+    const now = await high(), kept = await s.box.locator('input').nth(1).isChecked(); if (fails) await page.waitForTimeout(700); await next.click({ force: true })
+    await page.waitForTimeout(600); check(`${which}: then ${fails ? 'they go on, with that one still named' : 'Next is where it was, ready at once'}, and what they chose meanwhile is what goes`, kept && (fails || now === y) && s.given().at(-1) === quiz[2].choices[1].choice && s.given().length === (fails ? 2 : 3) && (!fails || await s.box.locator('[data-quiz-unsaved]').count() === 1 || await on(s) === quiz[1].question), [kept, y, now, s.given(), await about(s)])
+  })
+}
 // One that wasn't saved is named until they act on it, and takes nothing they type.
 async function failed({ check, text, quiz, own, name, at, width, using, first }) {
   const about = s => text(s.box.first()), line = s => text(s.box.locator('[id$=quiz-said]')), on = s => text(s.box.locator('[id$=quiz-title]')), kept = s => s.box.locator('[data-quiz-unsaved]')
@@ -269,7 +284,7 @@ exports.writingOn = async (tools, browser) => {
       else { await s.show(); await s.go('home'); await page.locator(`[data-home-needs] [data-quiz-open="${slug}"]`).first().click(); await page.waitForSelector('#quiz-title') }
       const said = w => page.waitForFunction(([own, w]) => [...document.querySelectorAll(own ? '[data-own-quiz] [id$=quiz-title]' : '#quiz-title')].at(-1)?.textContent === w, [own, w]).catch(async () => { throw Error(`still not at “${w}”: ` + await text(box)) })
       const pick = async () => { await box.locator('input').first().focus(); await page.keyboard.press('Space'); await page.waitForTimeout(700) }
-      for (let i = 0; i < n; i++) { await pick(); await page.keyboard.press('Meta+Enter'); await said(quiz[i + 1].question); await page.waitForTimeout(200) }
+      for (let i = 0; i < n; i++) { await pick(); await box.locator('[data-quiz-answer]:not([aria-disabled])').waitFor(); await page.keyboard.press('Meta+Enter'); await said(quiz[i + 1].question); await page.waitForTimeout(200) }
       await pick(); s.slow(1200)
       const cdp = await page.context().newCDPSession(page), field = box.locator('textarea')
       return { ...s, box, said, field, value: () => field.count().then(n => n ? field.first().inputValue() : null), here: () => field.evaluate(x => document.activeElement === x), message: page.locator('textarea[data-crew-composer]'),
@@ -286,7 +301,7 @@ exports.writingOn = async (tools, browser) => {
     }
     const using = async (n, run, both) => { const s = await upTo(n, both); try { await run(s, s.page); check(`${name}: no errors`, !s.errors.length, s.errors) } finally { await s.close() } }
     const about = { ...tools, own, name, at, width, using, first: quiz[0].choices[0].choice }
-    await between(about); await last(about); await failed(about); await away(about)
+    await between(about); await during(about); await last(about); await failed(about); await away(about)
   })
 }
 // Its plan isn't in the conversation, so reading it opens the Voyage it is in.
