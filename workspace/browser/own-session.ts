@@ -381,7 +381,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   // What he has written to something that asks is his too. It ends with the app, so the words come back as his message.
   const halfSaid = () => [...replies.values()].filter(x => !x.sent || x.spare).flatMap(x => x.replies.map(q => q?.words ?? '')).filter(w => w.trim())
   const draft = (): OwnDraft => ({ text: [field.value, ...halfSaid()].filter(w => w.trim()).join('\n') || field.value, ...(about?.id ? { about: { kind: about.kind, id: about.id, name: about.name, ...(about.passage ? { passage: about.passage } : {}) } } : {}), ...(pieces.length ? { pieces } : {}), ...(images.length + incoming.coming().length ? { pictures: [...images, ...incoming.coming()].filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
-  const record = boxRecord({ draft: () => draft(), save: now => port.draft.keep(name, now), held: () => pressing, say: words => { feedback.textContent = words }, pictures: incoming }), keep = record.keep
+  const record = boxRecord({ draft: () => draft(), save: now => port.draft.keep(name, now), held: () => pressing, says: feedback, images: () => images, failing: () => paintPieces(), pictures: incoming }), keep = record.keep
   // Read once, before anything is kept, so what was there is never written over unread.
   void port.draft.read(name).then(was => {
     record.read(true)
@@ -861,7 +861,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
   const room = (n: number) => { if (n >= 20) feedback.textContent = 'One message can carry 20. Send this one first, or remove something.'; return n < 20 }
   function paintPieces() {
     if (peeked && !pieces.includes(peeked)) peeked = undefined
-    pieceRow.innerHTML = images.map(ownPictureHTML).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
+    pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('')
     if (peeked) { const text = document.createElement('pre'); text.tabIndex = 0; text.textContent = peeked.text; pieceRow.append(text) }
   }
   chooser.addEventListener('change', () => { add(chooser.files ?? []); chooser.value = ''; field.focus() })
@@ -1062,6 +1062,9 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
       fit()
       void show()
     },
+    // What is in the box and isn't on this Mac. Closing tries once more.
+    unkept() { const n = record.unkept(); return typeof n === 'number' && n ? { pictures: n, of: page?.title ?? name } : !!n },
+    async close() { await keep(); return !record.unkept() },
     // The Voyages moved, so their cards may have too.
     voyages: () => cards.redraw(),
     // What is being done for what stands beside it has changed.

@@ -625,7 +625,7 @@ const lines = (text: string) => text.split('\n').length
 export const ownPieceHTML = (x: OwnPiece, n: number, open: boolean) => `<span data-own-piece>${x.kind === 'text'
   ? `<button type="button" data-own-peek="${n}" aria-expanded="${open}">${icon('page')}<b>${e(x.name)}</b><small>${lines(x.text) > 1 ? `${lines(x.text)} lines` : `${x.text.length} characters`}</small></button>`
   : `<span>${icon(x.kind === 'file' ? 'file' : x.text.includes('(marlotte:voyage/') ? 'voyage' : 'page')}<b>${e(x.name)}</b></span>`}<button type="button" data-own-piece-drop="${n}" aria-label="Remove ${e(x.name)}" title="Remove">${icon('close')}</button></span>`
-export const ownPictureHTML = (p: OwnPicture, n: number) => `<span data-own-piece="picture"><img src="${e(p.src)}" alt="${e(p.name)}">${p.file ? '' : '<small>This one can’t be kept. Send it before you quit.</small>'}<button type="button" data-own-picture-drop="${n}" aria-label="Remove ${e(p.name)}" title="Remove">${icon('close')}</button></span>`
+export const ownPictureHTML = (p: OwnPicture, n: number, safe: boolean) => `<span data-own-piece="picture"><img src="${e(p.src)}" alt="${e(p.name)}">${p.file || !safe ? '' : '<small>This one can’t be kept. Send it before you quit.</small>'}<button type="button" data-own-picture-drop="${n}" aria-label="Remove ${e(p.name)}" title="Remove">${icon('close')}</button></span>`
 // Everything in the box as the one message it becomes. A file or place named in a sentence stays there, as the link it
 // stands for. One that isn't named goes after the words, and long text last, by itself.
 export function ownMessage(text: string, pieces: readonly OwnPiece[]): string {

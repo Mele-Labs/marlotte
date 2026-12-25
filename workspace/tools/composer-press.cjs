@@ -47,7 +47,7 @@ const standIn = ({ models }) => {
   }
   p.tell('own')
 }
-;pieces(4, 836, process.env.COMPOSER_ONLY, async takes => {
+;pieces(4, 868, process.env.COMPOSER_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   async function start({ width = 1440, theme = 'fieldnotes', place = 'conversation', own = talk, pages } = {}) {
     const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, crew: theirs, own, pages })
@@ -407,10 +407,27 @@ const standIn = ({ models }) => {
       check(`pressed twice it goes once, and words typed meanwhile stay, ${s.at}`, (await sends()).length === 1 && /and more/.test(await s.field.inputValue()), [await sends(), await s.field.inputValue()]); await s.close()
       await pictured(true); await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
       check(`kept, it is shown and says nothing more, ${s.at}`, await shown() === 1 && await s.box.locator('[data-own-piece=picture]').innerText() === '', await shown()); await s.close()
-      await pictured(false); await s.page.evaluate(() => window.release()); await s.rest(); await s.rest()
-      check(`one whose save fails is shown and says so beside it, ${s.at}`, await shown() === 1 && /^This one can’t be kept/.test(await s.box.locator('[data-own-piece=picture]').innerText()), await s.box.innerText()); await s.shot('picture-unkept')
+      // What isn't on this Mac is said once: beside the picture while the words are safe, and under the box for the whole of it.
+      const beside = async () => await shown() ? s.box.locator('[data-own-piece=picture]').innerText() : 'none', under = () => s.box.locator('[data-own-feedback]').innerText(), quits = () => s.page.evaluate(async () => [await window.prepareClose(), JSON.stringify(window.unkept())].join())
+      const disk = on => s.page.evaluate(on => { window.offlineVoyage.crew.own.draft.picture = async () => on.file ? 'a'.repeat(64) + '.png' : false; window.unsentHost = async what => what === 'keep' ? on.box : undefined }, on), WHOLE = 'Marlotte can’t keep this message on this Mac. Copy it somewhere else before you quit.', ALONE = 'This one can’t be kept. Send it before you quit.'
+      s = await start({ width, theme }); await disk({ file: false, box: true }); await s.field.fill('Like this one'); await paste(); await s.rest(); await s.rest()
+      check(`only the picture's file fails: it says so beside itself, and nothing does under the box, ${s.at}`, await beside() === ALONE && await under() === '', [await beside(), await under()]); await s.shot('picture-unkept')
+      await disk({ file: false, box: false }); await s.field.press('End'); await s.page.keyboard.type('!'); await s.rest()
+      check(`then the whole box: only the line under it speaks, ${s.at}`, await beside() === '' && await under() === WHOLE, [await beside(), await under()])
+      await disk({ file: false, box: true }); await s.page.keyboard.type('!'); await s.rest()
+      check(`saved again, that line goes and the picture's own is back, ${s.at}`, await beside() === ALONE && await under() === '', [await beside(), await under()])
+      check(`and a quit asks, about the picture alone, as the words are on this Mac, ${s.at}`, await quits() === 'false,{"pictures":1,"of":"First mate"}', await quits())
       await s.field.press('Enter'); await s.rest()
       check(`and it can still be sent, ${s.at}`, (await sends())[0]?.pictures?.[0]?.src?.startsWith('data:image/png'), await sends()); await s.close()
+      s = await start({ width, theme }); await disk({ file: true, box: false }); await s.field.fill('Like this one'); await s.rest()
+      check(`words that can't be saved are said so, ${s.at}`, await under() === 'Marlotte can’t keep these words on this Mac. Copy them before you quit.', await under())
+      await paste(); await s.rest(); await s.rest()
+      check(`with a picture in it, it is the message that can't, and the picture says nothing, ${s.at}`, await beside() === '' && await under() === WHOLE, [await beside(), await under()]); await s.shot('message-unkept')
+      check(`and a quit asks first, ${s.at}`, await quits() === 'false,true')
+      await disk({ file: true, box: true })
+      check(`once it can be saved, a quit saves it and doesn't ask, ${s.at}`, await quits() === 'true,false' && await under() === '' && await beside() === '', [await under(), await beside()]); await s.close()
+      s = await start({ width, theme }); await disk({ file: true, box: false }); await s.field.fill('Like this one'); await s.rest(); await s.field.fill(''); await s.rest()
+      check(`emptied, there is nothing to say or to ask, ${s.at}`, await under() === '' && await quits() === 'true,false', await under()); await s.close()
       s = await start({ width, theme }); await s.field.fill('Like this one')
       await s.page.evaluate(() => { FileReader.prototype.readAsDataURL = function () { setTimeout(() => this.onerror(), 200) } }); await paste(); await s.field.press('Enter'); await s.page.waitForTimeout(400)
       check(`with one that can't be read nothing goes, and the box says why, ${s.at}`, !(await sends()).length && await s.field.inputValue() === 'Like this one' && /^Not sent: a picture couldn’t be attached/.test(await s.box.locator('[data-own-feedback]').innerText()), await s.box.innerText()); await s.close()

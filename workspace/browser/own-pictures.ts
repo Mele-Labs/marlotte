@@ -16,9 +16,8 @@ export function pictures(o: { file(src: string): Promise<string | false>; change
         r.onload = async () => {
           const src = String(r.result), file = await o.file(src).catch(() => false as const)
           if (!o.room()) return go(undefined)
-          // No record can name one without a file.
-          if (!file) { const p = { src, name }; o.show([p]); return go(p) }
-          const p = { src, name, file }
+          // No record can name one without a file. It still shows, with the next write.
+          const p: OwnPicture = { src, name, ...(file ? { file } : {}) }
           here.set(p, go)
           coming = [...coming, p]
           o.changed()
@@ -28,43 +27,54 @@ export function pictures(o: { file(src: string): Promise<string | false>; change
       arriving.add(one)
       void one.then(() => { arriving.delete(one); o.changed() })
     },
-    // The record was written with these, or couldn't be. Then each says beside itself that it isn't kept.
-    written(these: OwnPicture[], safe: boolean) {
+    // The record was written with these, or couldn't be. Either way they are there to see and to send.
+    written(these: OwnPicture[]) {
       if (!these.length) return
       coming = coming.filter(p => !these.includes(p))
-      if (!safe) for (const p of these) delete p.file
       o.show(these)
       for (const p of these) { here.get(p)!(p); here.delete(p) }
     },
   }
 }
 
+const WORDS = 'Marlotte can’t keep these words on this Mac. Copy them before you quit.'
+const MESSAGE = 'Marlotte can’t keep this message on this Mac. Copy it somewhere else before you quit.'
 // The box's record on this Mac, written as the box changes, and never before what was there is read.
-// Nothing is written while `held`: main has it all then.
-export function boxRecord(o: { draft(): OwnDraft; save(now: OwnDraft): Promise<boolean>; held(): boolean; say(words: string): void; pictures: Pick<ReturnType<typeof pictures>, 'coming' | 'written'> }) {
-  let kept = '', read: boolean | undefined, keeping = false, unkept = false
-  const { coming, written } = o.pictures
-  async function keep() {
-    if (read === false) return written(coming(), false)
-    if (keeping || !read) return
-    keeping = true
-    for (let now = o.draft(); !o.held() && JSON.stringify(now) !== kept; now = o.draft()) {
-      const soon = coming()
-      if (await o.save(now).catch(() => false) !== true) {
-        if (!unkept) o.say('Marlotte can’t keep these words on this Mac. Copy them before you quit.')
-        unkept = true
-        written(soon, false)
-        // One that came while that failed has its own try.
-        if (coming().length) continue
-        break
-      }
-      kept = JSON.stringify(now)
-      unkept = false
-      written(soon, true)
-    }
-    // The same picture again, which the record already names.
-    if (JSON.stringify(o.draft()) === kept) written(coming(), true)
-    keeping = false
+// Nothing is written while `held`: main has it all then. `says` is the line under the box, and `failing` is told when the
+// record stops or starts being kept: a picture speaks for itself only while the words are safe.
+export function boxRecord(o: { draft(): OwnDraft; save(now: OwnDraft): Promise<boolean>; held(): boolean; says: { textContent: string | null }; images(): OwnPicture[]; failing(): void; pictures: Pick<ReturnType<typeof pictures>, 'coming' | 'written'> }) {
+  let kept = '', read: boolean | undefined, keeping: Promise<void> | undefined, failed = false, told = false
+  const { coming, written } = o.pictures, ours = () => [WORDS, MESSAGE].includes(o.says.textContent ?? '')
+  const same = () => JSON.stringify(o.draft()) === kept
+  const holds = () => { const now = o.draft(); return !!now.text.trim() || !!now.pieces?.length || o.images().length > 0 }
+  // Said once, and again only over itself. What else is said there meanwhile stays.
+  function stands(safe: boolean) {
+    const was = failed
+    failed = !safe
+    if (was !== failed) o.failing()
+    if (safe || !holds()) { if (ours()) o.says.textContent = ''; told = false }
+    else if (!told || ours()) { o.says.textContent = o.images().length ? MESSAGE : WORDS; told = true }
   }
-  return { keep, read(ok: boolean) { read = ok }, forget() { kept = '' } }
+  async function write() {
+    for (let now = o.draft(); !o.held() && JSON.stringify(now) !== kept; now = o.draft()) {
+      const soon = coming(), safe = await o.save(now).catch(() => false) === true
+      if (safe) kept = JSON.stringify(now)
+      written(soon)
+      stands(safe)
+      // One that came while that failed has its own try.
+      if (!safe && !coming().length) return
+    }
+    // The same picture again, which the record already names, or one that no record can.
+    if (same()) { written(coming()); stands(true) }
+  }
+  async function keep() {
+    if (read === false) { written(coming()); return stands(false) }
+    if (read) await (keeping ??= write().finally(() => { keeping = undefined }))
+  }
+  return {
+    keep, read(ok: boolean) { read = ok }, forget() { kept = '' },
+    failed: () => failed,
+    // What in the box would be gone if the app closed now: words and all, or only this many pictures.
+    unkept: (): boolean | number => !holds() || o.held() ? false : !same() || o.images().filter(p => !p.file).length,
+  }
 }

@@ -307,8 +307,8 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.equal((await said()).filter(([, body]) => body === 'Are you there?').length, 1)
 
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.unrecorded))`, 'all of it kept')
-  const paste = async () => {
-    await me.evaluate(`{ const c = document.createElement('canvas'), x = c.getContext('2d'); x.fillStyle = '#d97757'; x.fillRect(0, 0, 300, 150); new Promise(go => c.toBlob(go)).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'sketch.png', { type: 'image/png' })); document.querySelector('${box}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }) }`)
+  const paste = async (colour = '#d97757') => {
+    await me.evaluate(`{ const c = document.createElement('canvas'), x = c.getContext('2d'); x.fillStyle = '${colour}'; x.fillRect(0, 0, 300, 150); new Promise(go => c.toBlob(go)).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'sketch.png', { type: 'image/png' })); document.querySelector('${box}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }) }`)
     await me.until(`document.querySelector('[data-own-picture-drop]')`, 'the picture')
   }
   // Words not sent are there when it opens again.
@@ -840,8 +840,43 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   assert.ok((await said()).some(([, body]) => body === 'You said **Is this recorded?**'))
   assert.notEqual(await mate(), released)
 
-  // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
   const [saved] = fs.globSync('**/own-drafts-v1/drafts.json', { cwd: base, exclude: n => ['Electron.app', 'worktrees', 'node_modules'].includes(n) }).map(f => path.join(base, f))
+
+  // A box that can't be written down holds the quit, and says so. Once it can be, the quit's own try keeps it.
+  const records = path.dirname(saved), asks = await me.run('questions')
+  fs.chmodSync(records, 0o500)
+  try {
+    await me.write(box, 'Not on this Mac yet')
+    await me.says('Marlotte can’t keep these words on this Mac.')
+    await me.run('answer', 0)
+    me.quit().catch(() => {})
+    for (let n = 0; (await me.run('questions')).length === asks.length; n++) { assert.ok(n < 100, 'the quit to ask'); await wait(100) }
+    assert.equal((await me.run('questions')).at(-1), 'Quit without your latest words?')
+    assert.equal(await me.evaluate(`document.querySelector('${box}').value`), 'Not on this Mac yet')
+  } finally { fs.chmodSync(records, 0o700) }
+  await me.quit()
+  assert.equal(JSON.parse(fs.readFileSync(saved))['first-mate'].text, 'Not on this Mac yet')
+  await reopen()
+  await me.until(`document.querySelector('${box}').value === 'Not on this Mac yet'`, 'the words to be back in the box')
+  // Only a picture can't be kept: the words are safe, and the question is about the picture.
+  const shotsKept = path.join(records, '..', 'own-pictures-v1'), others = (await me.run('questions')).length
+  fs.chmodSync(shotsKept, 0o500)
+  try {
+    // Not one this Mac has already.
+    await paste('#2f6f8f')
+    await me.says('This one can’t be kept. Send it before you quit.')
+    await me.run('answer', 0)
+    me.quit().catch(() => {})
+    for (let n = 0; (await me.run('questions')).length === others; n++) { assert.ok(n < 100, 'the quit to ask'); await wait(100) }
+    assert.equal((await me.run('questions')).at(-1), 'Quit without your picture?')
+  } finally { fs.chmodSync(shotsKept, 0o700) }
+  // Sent, there is nothing left to ask about.
+  await me.evaluate(`document.querySelector('${box}').focus()`)
+  await me.run('key', ['Return'])
+  await emptied()
+  await idle()
+
+  // The app dies with words on their way to an Engine that isn't answering. They are there once, whichever had them.
   // Nothing of the last turn is still on its way, or each call would hold the line for ten seconds.
   await landed('And now?')
   engine.kill('SIGSTOP')
