@@ -16,7 +16,7 @@ function why(error, folder) {
   if (LOCKED.test(said)) { const at = /'([^']+\.lock)'/.exec(said)?.[1]; return { how: 'locked', ...(at ? { at } : {}) } }
   if (error.late || error.killed) return { how: 'late' }
   if (!fs.existsSync(folder)) return { how: 'gone', at: folder }
-  return { how: 'other', at: folder, said: (lines(error).findLast(l => /^(error|fatal): /.test(l) && !/adding files failed/.test(l)) ?? lines(error)[0] ?? '').slice(0, 300) }
+  return { how: 'other', at: folder, said: (lines(error).findLast(l => /^(error|fatal): /.test(l) && !/adding files failed|unable to index file '.*\/'$/.test(l)) ?? lines(error)[0] ?? '').slice(0, 300) }
 }
 // Keeps what a role has changed in its copy, for the result it is about to report. Commits it names that aren't in what it
 // works in come back as `missing`, and then nothing is kept. Without a copy of its own there is nothing to keep, and neither

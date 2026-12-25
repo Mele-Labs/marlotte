@@ -88,6 +88,17 @@ test('a copy that is gone, a file Git can’t read, and an app that doesn’t an
   refused(await report(t, keeping(() => shut, quick)), /Git can’t read your copy \(.+\): .*new\.txt/)
   refused(await report(t, () => { throw Error('Gone') }), /The Marlotte app didn’t answer/)
 })
+test('a submodule is kept, checked out or not, and a repository without a commit inside the copy is named', async t => {
+  const lib = join(base, 'lib'); fs.mkdirSync(lib); git(lib, 'init', '-q', '-b', 'main'); git(lib, 'commit', '-q', '--allow-empty', '-m', 'Start')
+  for (const out of [false, true]) {
+    const r = made(); git(r.folder, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', lib, 'vendor/lib'); git(r.folder, 'commit', '-qm', 'Lib')
+    if (out) git(r.folder, 'submodule', 'deinit', '-q', '-f', 'vendor/lib')
+    const got = await report(t, keeping(() => r, quick)); assert.deepEqual([got.failed, got.work], [false, r.kept()], got.text)
+    assert.match(git(r.project, 'ls-tree', '-r', got.work), new RegExp(`160000 commit ${git(lib, 'rev-parse', 'HEAD')}\tvendor/lib`))
+  }
+  const r = made(), inner = join(r.folder, 'inner'); fs.mkdirSync(inner); git(inner, 'init', '-q'); fs.writeFileSync(join(inner, 'i.txt'), 'i\n')
+  refused(await report(t, keeping(() => r, quick)), /'inner\/' does not have a commit checked out/)
+})
 test('First mate’s own step isn’t put on record as theirs either', async t => {
   const r = made('first-mate'), work = keeping(() => r, quick), as = { me: 'first-mate', given: false }
   fs.mkdirSync(dirname(r.lock), { recursive: true }); fs.writeFileSync(r.lock, ''); refused(await report(t, work, as), /locked/)
