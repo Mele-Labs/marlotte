@@ -16,7 +16,7 @@ function shape(name, x, folder) {
   const about = words(x.description) ? { about: x.description } : {}
   switch (name) {
     case 'Read': return { kind: 'read', paths: [file] }
-    case 'Edit': case 'NotebookEdit': case 'MultiEdit': return { kind: 'edit', files: [{ path: file, change: 'update', diff: [x, ...all(x.edits)].map(change).filter(Boolean).join('\n') }] }
+    case 'Edit': case 'NotebookEdit': case 'MultiEdit': return { kind: 'edit', files: [{ path: file, change: 'update', diff: [x, ...all(x.edits)].map(e => change(e ?? {})).filter(Boolean).join('\n') }] }
     // Whether the file is there already isn't said until it is written.
     case 'Write': return { kind: 'edit', files: [{ path: file, change: 'add', diff: change(x) }] }
     case 'Bash': return { kind: 'run', command: words(x.command), ...about }

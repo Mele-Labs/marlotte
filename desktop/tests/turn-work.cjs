@@ -185,3 +185,8 @@ test('thousands of characters stay behind one more press', () => {
   const html = more => ownItemHTML(ran('make x', more), { ...idle, title: 'First mate' }, true)
   assert.match(html({ output: 'z'.repeat(18204) }), /Show all 18,204 characters/); assert.ok(!html({ output: 'z'.repeat(1900) }).includes('Show all'))
 })
+
+test('an edit with nothing in its list still gives a line', () => {
+  const line = seen({ name: 'MultiEdit', input: { file_path: '/a', edits: [null, { old_string: 'x', new_string: 'y' }] } })
+  assert.match(JSON.stringify(line), /-x\\n\+y/)
+})
