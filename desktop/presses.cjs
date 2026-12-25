@@ -63,4 +63,19 @@ function lets(book, keep, first) {
 function read(folder) {
   try { return parse(files.readText(fileIn(folder))).pressed } catch { return () => false }
 }
-module.exports = { TOLD, adds, fileIn, lets, parse, proof, read, targetOf }
+// Decisions name who they wait on in free text. The owner, or a person caller, is the owner.
+const owner = w => w === 'owner' || (typeof w === 'string' && w.startsWith('person:'))
+// Sent, and may still reach the journal though it no longer counts: found stale, or cut off by a stop.
+const late = a => a.tried && (a.state === 'stale' || a.reason === 'interrupted')
+// The assignment a step's page offers: the one deciding the step.
+const answerable = (view, target) => view?.steps?.map(x => x.assignment).find(a => a?.entry === target)
+// What the journal shown says settled the target of one shown as not recorded: its own send may have landed.
+const settling = (a, view) => {
+  if (!(a.state === 'refused' || (late(a) && a.reason !== 'earlier_recorded')) || a.input.voyage !== view?.voyage?.slug) return
+  if (a.input.kind === 'decision') return view.decisions.some(d => d.entry === a.target && owner(d.waiting)) ? undefined : 'closed'
+  const x = answerable(view, a.target)
+  if (!x?.handback) return 'gone'
+  return x.accepted?.own || (a.input.kind === 'return' && x.final) ? 'accepted' : x.handback.returned ? 'returned' : x.handback.entry !== a.handback ? x.handback.entry : undefined
+}
+
+module.exports = { owner, late, answerable, settling, TOLD, adds, fileIn, lets, parse, proof, read, targetOf }

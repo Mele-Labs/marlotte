@@ -22,6 +22,8 @@ const name = 'bring' + process.pid, dir = `/private/tmp/d21-${name}`, trial = `/
 const ASAR = path.join(trial, 'real/Marlotte Development.app/Contents/Resources/app.asar')
 // What a trial's app was packed from. In a test its folder is not the one that a real trial has, which this names.
 const PACKED = path.join(trial, 'real/src/package.json'), packed = home => JSON.stringify({ buildPlan: { journal: { home } } }), HOME = path.join(dir, '.marlotte-trial/d21-crew-' + name, 'fixture')
+// Every one that desktop/profile.cjs keeps apart, and each as it is set aside (keeper-records.cjs holds the list).
+const SETTINGS = ['choices', 'sections', 'blocks', 'away', 'sidebar', 'attention', 'beside'].flatMap(file => [file, file + '-unread-1798153669681'])
 const HOSTS = 'fixture.crew-hosts/marlotte', PAGE = '11111111-2222-4333-8444-555555555555', PICTURE = Buffer.from('a picture')
 const put = (at, files) => { for (const [file, bytes] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(at, file)), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(at, file), bytes, { mode: 0o600 }) } }
 const sql = (at, ...lines) => { const db = new DatabaseSync(path.join(at, 'fixture/fleet.sqlite')); try { for (const line of lines) db.exec(line) } finally { db.close() } }
@@ -67,7 +69,7 @@ test.before(async () => {
     ready: '', [`fixture/reports/1/picture.png`]: PICTURE, [HOSTS + '/desktop-roots-v2']: 'other folders', [HOSTS + '/own-project.json']: '{"project":"/the/project"}',
     [HOSTS + '/first-mate.own.json']: '{"version":1,"session":"a-session","folder":"/the/project/.claude/worktrees/x"}', [`${HOSTS}/page-drafts-v1/${PAGE}.json`]: '{"text":"not saved yet"}',
     [HOSTS + '/own-drafts-v1/drafts.json']: '{"first-mate":"not sent yet"}', [HOSTS + '/sitting-xyz789/pending.json']: '{"actions":[{"state":"waiting","input":"an answer"}]}',
-    'test/records/sections': 'open', 'test/records/preferences/theme': 'dark',
+    ...Object.fromEntries(SETTINGS.map(file => ['test/records/' + file, 'his ' + file])), 'test/records/preferences/theme': 'dark',
   })
   sql(trial, `INSERT INTO page_version VALUES ('marlotte','${PAGE}',1,'{"title":"Plan","links":["marlotte:page/other"]}','person:owner',1)`,
     `INSERT INTO page_version VALUES ('marlotte','other',1,'{"title":"Other"}','person:owner',2)`,
@@ -91,7 +93,7 @@ function came(base) {
   assert.match(there('own-drafts-v1/drafts.json'), /not sent yet/)
   assert.match(now.pending, /an answer/)
   assert.equal(now.files['Profile/records/preferences/theme'], 'dark')
-  assert.equal(now.files['Profile/records/sections'], 'open')
+  for (const file of SETTINGS) assert.equal(now.files['Profile/records/' + file], 'his ' + file)
   assert.equal(fs.readFileSync(path.join(base, HOSTS, 'desktop-roots-v2'), 'utf8'), 'which folders these are')
   assert.ok(!fs.existsSync(path.join(base, 'bringing')) && !fs.existsSync(path.join(base, 'fixture/private')))
   return now

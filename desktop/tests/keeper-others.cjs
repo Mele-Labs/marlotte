@@ -1,13 +1,13 @@
 'use strict'
 // A file in the app's folder that desktop/keeper.cjs doesn't list may be the owner's: each copy has it, or says why not.
 const assert = require('node:assert/strict')
-const { test, after } = require('node:test'), { spawnSync, fork } = require('node:child_process')
+const { test } = require('node:test'), { last } = require('./fixtures/known.cjs'), { spawnSync, fork } = require('node:child_process')
 const fs = require('node:fs'), path = require('node:path'), { DatabaseSync } = require('node:sqlite')
 const { keeper } = require('../keeper.cjs'), { bringer } = require('../bring-work.cjs'), { extras, putBack } = require('../keeper-others.cjs')
 const HOSTS = 'fixture.crew-hosts/marlotte', KEY = 'stand-in-for-the-owners-key-0123'
 
 // Every stand-in for the Engine ends with its test, also one that failed.
-after(async () => {
+last(async () => {
   const left = () => spawnSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').filter(line => stood.some(engine => line.includes(engine)))
   for (let n = 0; n < 40 && left().length; n++) await new Promise(go => setTimeout(go, 50))
   const found = left()
@@ -382,10 +382,10 @@ test('an alert comes back until it was closed, and one that can’t be read does
 })
 
 // A store and one copy of it, with a note from an earlier start, as it was when that start ended.
-function noted(t, note, { inPlace = true, setAside = [] } = {}) {
+function noted(t, note, { inPlace = true, setAside = [], gone = '' } = {}) {
   const at = place(t), { base } = at, store = path.join(base, 'fixture/fleet.sqlite'), aside = path.join(base, 'Set aside/2026-12-01T10-00-00-000Z')
   const copy = keeper({ base, home: 'fixture', profile: 'test', ship: 'marlotte', copies: path.join(base, 'Copies') }).copyNow([])
-  at.put(`To tell/back-${path.basename(aside)}-${copy}.json`, typeof note === 'string' ? note : JSON.stringify(note))
+  at.put(`To tell/back-${path.basename(aside)}-${gone}${copy}.json`, typeof note === 'string' ? note : JSON.stringify(note))
   for (const end of setAside) at.put(`Set aside/${path.basename(aside)}/fleet.sqlite${end}`, 'what was there')
   const { ino } = fs.statSync(store)
   if (!inPlace) fs.rmSync(store)
@@ -400,9 +400,24 @@ test('a note that was left behind never has whole data replaced, whatever it say
   // One that can't be read may be of data that was put back, so it is told, and nothing is done.
   const { at, base, same } = noted(t, '{')
   assert.deepEqual([(await opened(at)).map(one => one.title), same(), fs.existsSync(path.join(base, 'Set aside'))], [['Marlotte put your data back from a copy'], true, false])
+  // Nor when only a -wal without its store was set aside, as the file's name says that the store was gone.
+  const wal = noted(t, '{', { setAside: ['-wal'], gone: 'gone-' })
+  assert.deepEqual([(await opened(wal.at)).map(one => one.title), wal.same(), fs.readdirSync(wal.aside)], [['Marlotte put your data back from a copy'], true, ['fleet.sqlite-wal']])
   // Something else is wrong by now, and that is what they hear.
   const other = noted(t, { going: 'is damaged' }, { inPlace: false }), [told, ...more] = await opened(other.at)
   assert.deepEqual([more, told.message.split('\n\n').slice(2)], [[], ['Marlotte couldn’t find its data.']])
+})
+
+test('data that was gone says so in the name of its note, so that it holds when the rest can’t be read', async t => {
+  const { at, base, store } = noted(t, '{}'), dir = path.join(base, 'To tell')
+  fs.rmSync(dir, { recursive: true }); fs.renameSync(store, store + '-wal')
+  await opened(at, { closes: false })
+  const [id, ...more] = fs.readdirSync(dir)
+  assert.deepEqual([more, /^back-[\dTZ-]+-gone-copy-.*\.json$/.test(id)], [[], true])
+  const { ino } = fs.statSync(store)
+  fs.writeFileSync(path.join(dir, id), '{')
+  assert.equal((await opened(at)).length, 1)
+  assert.equal(fs.statSync(store).ino, ino)
 })
 
 test('putting back that had begun to move the store goes on, and says why as far as that is known', async t => {
@@ -425,7 +440,7 @@ test('an alert that comes back says only what is still so', async t => {
   assert.match(first.message, /It’s kept, not deleted\.[^]*Damaged, also in the copy: one\.txt[^]*Set aside in: [^]*The copy: /)
   for (const folder of ['Set aside', 'Copies']) fs.rmSync(path.join(base, folder), { recursive: true })
   const [told] = await opened(at)
-  assert.deepEqual([told.message.split('\n\n').slice(1), told.folder], [['You can go on working, but 1 file isn’t back. Ask First mate to look at this.', 'The data Marlotte had was damaged.', 'No longer kept: one.txt'], undefined])
+  assert.deepEqual([told.message.split('\n\n').slice(1), told.folder], [['You can go on working, but 1 file isn’t back, and Marlotte no longer has it. If you need it, ask First mate to help you find it.', 'The data Marlotte had was damaged.', 'Marlotte no longer has: one.txt'], undefined])
 })
 
 test('a file that the app itself reads and that can’t go back to its place: First mate looks first', async t => {

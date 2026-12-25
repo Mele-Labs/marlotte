@@ -25,7 +25,7 @@ const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const decisionText = require('./decision-text.cjs')
 const acceptance = require('./acceptance.cjs')
-const presses = require('./presses.cjs')
+const presses = require('./presses.cjs'), { owner, late, answerable, settling } = presses
 const { QUESTION, still } = require('./plan-approval.cjs')
 
 const CALLER = 'person:owner'
@@ -115,8 +115,6 @@ function fit(input) {
   }
   return cut(lo)
 }
-// Decisions name who they wait on in free text. The owner, or a person caller, is the owner.
-const owner = w => w === 'owner' || (typeof w === 'string' && w.startsWith('person:'))
 // `field` is the input field a bad_input names.
 class Refusal extends Error { constructor(code, message, field) { super(message); this.code = code; this.field = field } }
 // Each op at the one version this host was built for. A reply under any other is not believed.
@@ -203,8 +201,6 @@ function open(binding, { read, changed }) {
     records.writeJson(file, { version: 1, actions })
     unsaved = false
   }
-  // Sent, and may still reach the journal though it no longer counts: found stale, or cut off by a stop.
-  const late = a => a.tried && (a.state === 'stale' || a.reason === 'interrupted')
   // Nothing found `sending` at the start is sent by itself: the press may never have been taken, or the send
   // may have landed or been refused, and that not been written down. It is looked up, then shown as not recorded.
   // It stays `sending` on disk until it has been looked up, however often the app stops before that.
@@ -241,7 +237,8 @@ function open(binding, { read, changed }) {
   save(actions)
   // Held by a build that kept no proof, they were still pressed here.
   for (const a of actions) prove(a)
-  let busy = Promise.resolve(), looking
+  // `flying` is the one being sent. Once `left`, nothing else is.
+  let busy = Promise.resolve(), looking, flying, left = false
   // How often each was looked up, and what had settled its target, in which journal by its newest entry, when each was last checked.
   const looked = new WeakMap(), checked = new WeakMap()
 
@@ -320,15 +317,6 @@ function open(binding, { read, changed }) {
     [action, { state: 'recorded', reason: undefined, entry: entry.id, seq: entry.seq }]]
   }
 
-  // What the journal shown says settled the target of one shown as not recorded: its own send may have landed.
-  const settling = (a, view) => {
-    if (!(a.state === 'refused' || (late(a) && a.reason !== 'earlier_recorded')) || a.input.voyage !== view?.voyage?.slug) return
-    if (a.input.kind === 'decision') return view.decisions.some(d => d.entry === a.target && owner(d.waiting)) ? undefined : 'closed'
-    const x = answerable(view, a.target)
-    if (!x?.handback) return 'gone'
-    return x.accepted?.own || (a.input.kind === 'return' && x.final) ? 'accepted' : x.handback.returned ? 'returned' : x.handback.entry !== a.handback ? x.handback.entry : undefined
-  }
-
   // An answer that may still reach the journal late is only looked up, never sent again, and only so often,
   // then once more each time the journal, or what settled its target, changes while it is settled. One the journal doesn't have then was settled by someone else.
   // It waits outside the queue, so it never holds up a press.
@@ -358,6 +346,7 @@ function open(binding, { read, changed }) {
   // unknown action is first looked up by its key, so nothing is recorded twice. So is
   // an earlier answer to the same question that was sent and then found stale.
   async function deliver(action) {
+    if (left) return
     const before = action.state
     let sent = false
     try {
@@ -375,11 +364,13 @@ function open(binding, { read, changed }) {
         return end(...landed(a, found, action))
       }
       const { waits, reason } = await current(action)
+      if (left) return
       if (!waits) return end([action, { state: 'stale', reason }])
       // Never sent before it is written down. `unsaved` says that is why it waits, not a check that failed.
       try { update(action, { state: 'sending', tried: true, reason: undefined }) }
       catch { return end([action, { state: 'unchecked', reason: 'unsaved' }]) }
       sent = true
+      flying = action
       const result = await call(binding, 'voyage.record', action.input, action.key)
       need(id(result.id) && Number.isSafeInteger(result.seq))
       write(landed(action, result))
@@ -397,11 +388,9 @@ function open(binding, { read, changed }) {
       else if (e instanceof Refusal) end([action, { tried: undefined, ...(e.code === 'already_superseded' || (action.input.kind === 'return' &&
         (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))) ? { state: 'stale' } : { state: 'refused', reason: e.code }) }])
       else end([action, { state: 'unknown' }])
-    }
+    } finally { if (flying === action) flying = undefined }
   }
 
-  // The assignment a step's page offers: the one deciding the step.
-  const answerable = (view, target) => view?.steps?.map(x => x.assignment).find(a => a?.entry === target)
   const serial = fn => (busy = busy.then(fn, fn))
 
   return {
@@ -476,6 +465,13 @@ function open(binding, { read, changed }) {
       return looking ??= sent.then(() => look(view)).finally(() => { looking = undefined })
     },
     idle: () => Promise.all([busy, looking]),
+    // Marlotte closes without waiting for what is under way. The one being sent may land, so the next start looks it up. The
+    // others pressed since this start are held: each was pressed, and goes once the Engine answers, after the same check.
+    leave() {
+      left = true
+      const waiting = actions.filter(a => a.state === 'sending' && a !== flying && !stopped(a))
+      try { if (waiting.length) write(waiting.map(a => [a, { state: 'held' }])) } catch { unsaved = true }
+    },
     // Whether this entry is a press made in this app, word for word, and what was on show at it. Any program on this
     // Mac can record as the owner.
     pressed: book.pressed, saw: book.saw,

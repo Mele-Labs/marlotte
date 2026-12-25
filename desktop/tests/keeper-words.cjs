@@ -41,6 +41,22 @@ test('whether they can go on is said second, whatever is missing', () => {
   assert.equal(second({ beside: ['a'], keys: ['b'], careful: true }), 'Ask First mate to look at this before you go on. You may also need to add a password or key again.')
 })
 
+test('a reason that this build doesn’t know is never said as it is', () => {
+  const third = (wrong, more) => back(wrong, {}, more).detail.split('\n\n').slice(2)
+  for (const wrong of ['a new word', undefined, 'constructor', 'couldn’t be used']) {
+    assert.deepEqual(third(wrong), ['Marlotte couldn’t use the data it had. It’s kept, not deleted.', 'Set aside in: ' + aside])
+    assert.deepEqual(third(wrong, { aside: undefined }), [])
+  }
+})
+
+test('files that Marlotte no longer has, all of those that aren’t back or some', () => {
+  const said = (files, more) => { const all = back('is damaged', files, more).detail.split('\n\n'); return [all[1], all[3]] }
+  assert.deepEqual(said({ inCopy: ['x/one.txt'] }, { copy: undefined }), ['You can go on working, but 1 file isn’t back, and Marlotte no longer has it. If you need it, ask First mate to help you find it.', 'Marlotte no longer has: one.txt'])
+  assert.deepEqual(said({ hurt: ['a'], inCopy: ['b'], keys: ['c'] }, { copy: undefined }), ['You can go on working, but 2 files aren’t back, and Marlotte no longer has them. If you need them, ask First mate to help you find them. You may also need to add a password or key again.', 'Marlotte no longer has: b, a\nMay hold a password or key, so never copied: c'])
+  assert.deepEqual(said({ inCopy: ['a'], missing: ['b'] }, { copy: undefined }), ['You can go on working, but 2 files aren’t back. Ask First mate to look at this.', 'Not in the copy: b\nMarlotte no longer has: a'])
+  assert.equal(said({ inCopy: ['a'], careful: true }, { copy: undefined })[0], 'Ask First mate to look at this before you go on.')
+})
+
 test('three names at most, and how many more', () => {
   const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
   assert.match(back('is gone', { missing: files }).detail, /but 7 files aren’t back\.[^]*\nNot in the copy: a, b, c and 4 more\n/)
