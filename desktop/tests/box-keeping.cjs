@@ -39,6 +39,28 @@ exports.quits = async walk => {
   await walk.me.run('key', ['Return'])
   await emptied()
   await idle()
+  // Quit the moment after a paste, before the picture shows: nothing is asked, and it is there when it opens again.
+  await walk.me.write(box, 'With a new one')
+  await paste('#8f2f6f', false)
+  await walk.me.quit()
+  assert.equal(JSON.parse(fs.readFileSync(saved))['first-mate'].pictures?.length, 1)
+  await reopen()
+  await walk.me.until(`document.querySelector('${box}').value === 'With a new one' && document.querySelector('[data-own-picture-drop]')`, 'the words and the picture')
+  // Words this Mac doesn't have, a Return main can't write down, and a quit at once: he is asked, and it is all in the box.
+  await walk.me.run('answer', 0)
+  fs.chmodSync(records, 0o500)
+  try {
+    await walk.me.write(box, ', and more')
+    walk.me.run('key', ['Return']).catch(() => {})
+    walk.me.quit().catch(() => {})
+    for (let n = 0; !(await walk.me.run('questions')).length; n++) { assert.ok(n < 100, 'the quit to ask'); await wait(100) }
+    assert.equal((await walk.me.run('questions')).at(-1), 'Quit without your latest words?')
+    assert.equal(await walk.me.evaluate(`document.querySelector('${box}').value`), 'With a new one, and more')
+  } finally { fs.chmodSync(records, 0o700) }
+  await walk.me.evaluate(`document.querySelector('${box}').focus()`)
+  await walk.me.run('key', ['Return'])
+  await emptied()
+  await idle()
 }
 
 exports.kills = async walk => {
