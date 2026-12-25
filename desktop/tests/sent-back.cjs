@@ -143,3 +143,34 @@ test('whatever keeps a step he sent back from going, the owner has a way to move
     assert.deepEqual(w.asks(), [[kind, 'engineer', 'Send the reminder', press]], name)
   }
 })
+test('a Voyage that isn’t open says who redoes a step he sent back, as it does open, and Sent back until they are on it', async () => {
+  // What its row says from the journal alone: sent back, whoever has it.
+  const ROW = { slug: 'tides', activity: { running: 1, done: 0, total: 2, held: 0 }, back: 1 }
+  const w = await reported([ONE, TWO]), row = (more, shown) => { const { back, inHand } = w.h.redone({ ...ROW, ...more }, shown); return [back, inHand] }
+  w.mark('s2', 'running'); w.back('Make it louder.'); await w.go()
+  // They are on the other step, and this one waits for them.
+  assert.deepEqual([w.state('s1'), row({ inHand: [{ role: 'engineer' }] })], [['queued', 'queued'], [1, [{ role: 'engineer' }]]])
+  w.does('s2'); await w.go()
+  assert.deepEqual([w.state('s1'), row()], [['running', 'working'], [undefined, [{ role: 'engineer' }]]])
+  // Another one sent back stays said, and the one read whole says itself who has its steps.
+  assert.deepEqual(row({ back: 2 }), [1, [{ role: 'engineer' }]]); assert.deepEqual(row({}, 'tides'), [undefined, undefined])
+  // Their turn ended and nothing came of it, or it can’t be read: what stays true is that it was sent back.
+  w.crew.engineer.state = 'idle'; w.crew.engineer.thread.push({ kind: 'event', event: 'failed', text: 'No.' }); await w.go()
+  assert.deepEqual([w.state('s1')[1], row()], ['stopped', [1, undefined]])
+  w.crew.engineer.known = false; await w.go()
+  assert.deepEqual(row(), [1, undefined])
+  assert.deepEqual(w.h.redone({ slug: 'other', back: 1 }), { slug: 'other', back: 1 })
+})
+test('set waiting by First mate and begun again, or sent back by another program and started by the owner, it says so too', async () => {
+  const w = await reported(), row = back => { const { back: left, inHand } = w.h.redone({ slug: 'tides', ...(back ? { back } : {}) }); return [left, inHand] }
+  w.back('Make it louder.'); w.mark('s1', 'waiting', MATE); await w.go(); await w.go()
+  assert.deepEqual([w.state(), row()], [['running', 'working'], [undefined, [{ role: 'engineer' }]]])
+  const o = await reported()
+  o.back('Make it louder.'); o.all.tides = o.all.tides.map(({ mine, ...x }) => x.kind === 'return' ? x : { ...x, ...(mine ? { mine } : {}) }); await o.go(); await o.wait(31_000)
+  assert.equal(o.h.redone({ slug: 'tides', back: 1 }).back, 1)
+  assert.equal(o.h.start(o.hand().hand.start), true); await o.go(); await o.go()
+  assert.deepEqual(o.h.redone({ slug: 'tides', back: 1 }), { slug: 'tides', inHand: [{ role: 'engineer' }] })
+})
+test('the list the page is given has it', () => {
+  assert.match(require('node:fs').readFileSync(require.resolve('../journal.cjs'), 'utf8'), /missions\.on\(rulings\.listed\(view\.voyages\)[^\n]*handover\.redone\(r, view\.voyage\.slug\)/)
+})

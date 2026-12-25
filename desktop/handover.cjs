@@ -37,6 +37,16 @@ const shownAs = (row, v, s) => s && !v.shut && row.status === 'running' && (!s.r
 const anew = (lets, s) => lets.findLast(g => g.again && g.step === s.step.id && Date.parse(g.at) > when(s.lost ?? s.from))
 const resumed = (v, lets) => ({ ...v, steps: v.steps.map(s => s.lost && anew(lets(v), s) ? { ...s, lost: undefined, outside: true, reported: undefined, runs: false, wanted: true } : s) })
 
+// A Voyage's row in the list, whose journal says only that a result was sent back. Where its crew member is on that step again,
+// they have it in hand, as on the Voyage itself. `shown` is the Voyage read whole, whose own steps say who has them.
+function redone(row, v, stands, shown) {
+  const on = (v?.steps ?? []).filter(s => s.back && !s.accepted && (s.returned || s.outside)).flatMap(s => { const hand = stands(v, s); return hand?.state === 'working' ? [{ s, role: hand.role }] : [] })
+  if (!on.length) return row
+  const { back = 0, inHand = [], ...rest } = row, left = back - on.filter(x => x.s.step.status === 'running').length
+  const hands = row.slug === shown ? inHand : [...inHand, ...[...new Set(on.map(x => x.role))].filter(role => !inHand.some(h => h.role === role)).map(role => ({ role }))]
+  return { ...rest, ...(left > 0 ? { back: left } : {}), ...(hands.length ? { inHand: hands } : {}) }
+}
+
 // How a commit is named to the crew, who merge it: as the work should have been kept (work.cjs), or merging it would take
 // other work out of their copy.
 const toMerge = async (dir, sha) => (await truly(dir, sha).catch(() => sha)).slice(0, 12)
@@ -415,7 +425,7 @@ function open({ every, closed, unread = slug => !closed(slug) && !every().some(v
     takes: action => Object.hasOwn(presses, action),
     act: (action, shown) => presses[action](shown),
     connect(conversations) { crew = conversations; opened(crew.names); changed(); follow() },
-    latest,
+    latest, redone: (row, shown) => redone(row, voyages().find(v => v.slug === row.slug), stands, shown),
     bring: of => landing.bring(of),
     // Whether accepted work is being put into the project now, and the wait for that as the app closes.
     merging: () => landing.merging(), close: limit => landing.close(limit),
