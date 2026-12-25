@@ -234,7 +234,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
     },
     // After a poll, every other open Voyage that is new here or changed, a few at a time. The one read longest ago goes
     // first, so a busy Voyage can't keep the rest waiting. Each is read once a round. Of those that couldn't be read one
-    // is tried again, and all of them once a read works after some had just failed, as when the Engine is back.
+    // is tried again, and all of them once a read works after some had just failed, as when the Engine is back. Says at its end whether it found anything new.
     sweep(rows) {
       latest = new Map(rows.map(v => [v.slug, v]))
       const open = elsewhere()
@@ -244,7 +244,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
       if (round) return
       return round = new Promise(end => {
         const done = new Set()
-        let again = 1, running = 0, broke = false, wait
+        let again = 1, running = 0, broke = false, found = false, wait
         const next = () => {
           const due = elsewhere().filter(v => !done.has(v.slug) && !as(others, v) && !as(fresh, v)).sort((a, b) => (turns.get(a.slug) ?? 0) - (turns.get(b.slug) ?? 0))
           return due.find(v => !as(failed, v)) ?? (again-- > 0 ? due[0] : undefined)
@@ -255,7 +255,7 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
           try {
             const all = await read(v.slug)
             if (stopped) { stopped = false; again = Infinity }
-            fresh.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all })
+            fresh.set(v.slug, { slug: v.slug, title: v.title, through: v.through, all }); found = true
           } catch {
             broke ||= !as(failed, v)
             fresh.set(v.slug, { slug: v.slug, through: v.through, broke: true })
@@ -269,13 +269,13 @@ function open({ now, read, changed, pressed, saw, told, blank }) {
           clearTimeout(wait)
           stopped ||= broke
           tell()
-          end()
+          end(found || broke)
         }
         // What is found together is shown together: when the round ends, or sooner when it takes long.
         const partly = () => { tell(); wait = setTimeout(partly, LATER); wait.unref() }
         wait = setTimeout(partly, TOGETHER); wait.unref()
         fill()
-      }).then(() => { round = undefined })
+      }).then(news => { round = undefined; return news })
     },
     // The owner's press, on one shown as not sent.
     async send(key, sender) {

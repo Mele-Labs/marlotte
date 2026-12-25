@@ -58,7 +58,7 @@ test('a look at the journal says which Voyages it found otherwise', () => {
 
 // ---- Joined with the journal ----
 // An Engine of two Voyages, over a file. In 'down' it isn't there, and in 'no' it records nothing.
-const { createHash } = require('node:crypto'), { write } = require('../decision-text.cjs')
+const { createHash } = require('node:crypto'), { write } = require('../decision-text.cjs'), { QUESTION } = require('../plan-approval.cjs')
 const ENGINE = `#!${process.execPath}
 const fs = require('node:fs'), { join } = require('node:path'), args = process.argv, at = f => args.includes(f) ? args[args.indexOf(f) + 1] : undefined
 const home = process.env.MARLOTTE_FLEET_HOME, file = join(home, 'all.json'), mode = fs.readFileSync(join(home, 'mode'), 'utf8')
@@ -87,14 +87,22 @@ async function joined(t) {
   const port = await require('../journal.cjs').open({ buildPlan: { journal: { cli, cliHash: createHash('sha256').update(ENGINE).digest('hex'), home, state, voyage: V, timeout: 20000 } } }, (n, fn) => { handlers[n] = fn }, () => {}, { poll: 3600e3 })
   t.after(() => port.close())
   const host = port.quiz, card = i => host.card(i).quiz?.answers.map(a => a && a.state)
-  const give = i => { page[i.id] = lines.given(i).card.quiz?.answers.map(a => a && a.state) }
+  const give = i => { const { plan, quiz } = lines.given(i).card; page[i.id] = plan ? structuredClone(plan) : quiz?.answers.map(a => a && a.state) }
   const lines = shown(() => ({ card: i => { worked.push(i.id); return host.card(i) }, given: i => host.given(i) }), i => queueMicrotask(() => give(i)))
   let talk
   talk = conversation({ connect: c => host.connect({ ...c, changed: only => lines.changed(talk?.thread ?? [], only) }) })
   for (const voyage of [V, OTHER]) talk.thread.push({ id: voyage, kind: 'tool', at: '2020-01-01T00:00:00Z', name: TOOL, input: { voyage, questions: quiz } })
   const until = async (ok, what) => { for (let i = 0; i < 600; i++) { if (ok()) return; await new Promise(go => setTimeout(go, 25)) } assert.fail('waited for ' + what + ': ' + JSON.stringify([page, talk.thread.map(card)])) }
-  await port.refresh(); await until(() => talk.thread.every(i => card(i)?.length === 3), 'both to be read'); talk.thread.forEach(give); worked.length = 0
-  return { port, host, page, worked, mode, all, add, until, now: v => card(talk.thread.find(i => i.id === v)),
+  await port.refresh(); await until(() => talk.thread.every(i => card(i)?.length === 3) && port.rulings.every().length === 2, 'both to be read'); talk.thread.forEach(give); worked.length = 0
+  // A plan as First mate leaves it, and the question whether to go ahead.
+  const plan = (voyage, steps, caller = 'agent:first-mate') => { const was = all().findLast(x => x.voyage === voyage && x.kind === 'plan'); add({ voyage, kind: 'plan', caller, ...(was ? { supersedes: was.id } : {}), body: { revision: (was?.body.revision ?? 0) + 1, steps: steps.map(s => ({ status: 'waiting', ...s })) } }); return all().at(-1).id }
+  const approval = async voyage => {
+    const id = all().findLast(x => x.voyage === voyage && x.kind === 'plan').id, line = { id: 'plan ' + voyage, kind: 'tool', at: '2020-01-01T00:00:00Z', name: 'mcp__marlotte__voyage_plan', input: { voyage } }
+    add({ voyage, kind: 'decision', refs: [{ kind: 'url', id }], body: { question: QUESTION.question, options: QUESTION.choices.map(c => c.choice), status: 'requested', waiting_on: 'owner' } })
+    await port.refresh(); await until(() => host.card(line).plan?.approval?.open, 'the plan of ' + voyage); talk.thread.push(line); give(line)
+    return { line, press: () => handlers['quiz-act'](null, { action: 'approve', voyage, question: id }) }
+  }
+  return { port, host, page, plan, approval, worked, mode, all, add, until, now: v => card(talk.thread.find(i => i.id === v)),
     press: v => handlers['quiz-act'](null, { action: 'answer', voyage: v, question: host.card(talk.thread.find(i => i.id === v)).quiz.questions[0].entry, pick: 0, words: '' }) }
 }
 test('an answer the Engine turns away says so on its card, though nothing else moves', { timeout: 60_000 }, async t => {
@@ -106,16 +114,33 @@ test('an answer the Engine turns away says so on its card, though nothing else m
     assert.deepEqual([w.page[voyage][0], [...new Set(w.worked)]], ['refused', [voyage]])
   }
 })
-test('one that was settled while the Engine was away says so once it is back', { timeout: 60_000 }, async t => {
+test('an Approve kept while the Engine is away, for a plan replaced meanwhile, leaves Approve on the new one', { timeout: 60_000 }, async t => {
   const w = await joined(t)
-  w.mode('down')
-  await w.press(OTHER); await w.port.sitting.idle(); await new Promise(go => setImmediate(go))
-  assert.deepEqual([w.page[OTHER][0], w.now(OTHER)[0]], ['waiting', 'waiting'])
-  const asked = w.all().find(x => x.voyage === OTHER && x.kind === 'decision')
-  w.add({ voyage: OTHER, kind: 'decision', supersedes: asked.id, body: { ...asked.body, status: 'withdrawn', waiting_on: undefined } })
-  w.mode(''); await w.port.refresh()
-  await w.until(() => w.now(OTHER).length === 2, 'the question to go'); await w.port.sitting.idle(); await new Promise(go => setImmediate(go))
-  assert.deepEqual(w.page[OTHER], w.now(OTHER))
+  for (const voyage of [V, OTHER]) {
+    w.plan(voyage, [{ id: 's1', title: 'One' }])
+    const { line, press } = await w.approval(voyage)
+    w.mode('down'); assert.equal(await press(), true); await w.port.sitting.idle(); await new Promise(go => setImmediate(go))
+    assert.deepEqual([w.page[line.id].approval.answer.state, !!w.page[line.id].approval.open], ['waiting', false])
+    w.plan(voyage, [{ id: 's1', title: 'Another' }])
+    w.mode(''); await w.port.refresh()
+    await w.until(() => w.host.card(line).plan.approval.open, 'Approve on the new plan'); await w.port.sitting.idle(); await new Promise(go => setTimeout(go, 300))
+    assert.deepEqual(w.page[line.id], structuredClone(w.host.card(line).plan)); assert.ok(w.page[line.id].approval.open)
+  }
+})
+test('a step queued behind another Voyage’s says which one, when that Voyage goes on to its next', { timeout: 60_000 }, async t => {
+  for (const [first, then] of [[V, OTHER], [OTHER, V]]) {
+    const w = await joined(t), how = {}, thread = [], steps = (...at) => [{ id: 's1', title: 'One', role: 'engineer', status: at[0] }, { id: 's2', title: 'Two', role: 'engineer', status: at[1] }], ENGINEER = 'agent:engineer'
+    const m = { title: 'Engineer', role: 'engineer', thread: () => thread, trouble() {}, carries: i => i.keys ?? [], waiting: () => false, working: () => thread.length > 0, holds: () => true, direct: () => false, delivered: () => ({ ...how }), load() {}, told() {}, current: () => [],
+      async write(text, about, [key]) { how[key] = 'sent'; thread.push({ kind: 'you', id: key, keys: [key], text, at: new Date().toISOString() }); return true } }
+    w.port.handover.connect({ names: ['engineer'], member: name => name === 'engineer' ? m : undefined, project: () => undefined, async assign({ voyage, step, role }) { w.add({ voyage, kind: 'assignment', body: { step, holder: { role } } }); return 'ok' } })
+    w.plan(first, steps('waiting', 'waiting')); await (await w.approval(first)).press(); await w.port.sitting.idle(); await w.port.refresh(); await w.until(() => thread.length === 1, 'the first step to go')
+    w.plan(then, [{ id: 's1', title: 'Three', role: 'engineer' }]); const { line, press } = await w.approval(then); await press(); await w.port.sitting.idle(); await w.port.refresh()
+    const after = () => { const x = w.page[line.id].steps[0].hand; return [x?.state, x?.after, x?.in] }
+    await w.until(() => after()[0] === 'queued', 'it to be queued'); assert.deepEqual(after(), ['queued', 'One', first])
+    // They put the first on hold and take up the next, and nothing changes in the Voyage of the one that waits.
+    w.plan(first, steps('held', 'running'), ENGINEER); await w.port.refresh(); await new Promise(go => setTimeout(go, 1000))
+    assert.deepEqual([after(), thread.length], [['queued', 'Two', first], 1])
+  }
 })
 test('what the journal finds new is told by the Voyage it is in', { timeout: 60_000 }, async t => {
   const w = await joined(t)
