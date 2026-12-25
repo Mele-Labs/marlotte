@@ -284,9 +284,9 @@ async function keep(folder, project, redo = []) {
     const his = new Set([...out.his, ...set.his]), mine = new Set([...out.own, ...set.own])
     const say = [...[...his].map(path => LEFT + JSON.stringify(path)), ...[...mine].map(path => OWN + JSON.stringify(path)), ...[...set.aside].filter(([path]) => !his.has(path) && !mine.has(path)).map(([path, { at, gone }]) => `${gone ? ASIDE : AWAY}${at} ${JSON.stringify(path)}`), ...(set.unsure ? [UNSURE] : [])]
     const sha = await follow(folder, { branch, redo, say, kept: last ? [...new Set([last, ...older])] : [], own, tree, from, index: join(temporary, 'joined') })
-    if (last && !await holds(folder, last, sha)) await git(folder, ['update-ref', `${ref}--${last}`, last])
-    // Moved only from where it was read, so two at once can't lose one.
-    await git(folder, ['update-ref', ref, sha, last || '0'.repeat(sha.length)])
+    if (last && !await holds(folder, last, sha)) await git(folder, ['update-ref', '--no-deref', `${ref}--${last}`, last])
+    // Moved only from where it was read, so two at once can't lose one, and never through to a branch it was made to point at.
+    await git(folder, ['update-ref', '--no-deref', ref, sha, last || '0'.repeat(sha.length)])
     return sha
   } finally { fs.rmSync(temporary, { recursive: true, force: true }) }
 }

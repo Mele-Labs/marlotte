@@ -38,6 +38,11 @@ test('a branch made anew from the project is kept without what was left behind, 
     assert.equal(git(r.project, 'cat-file', '-t', one), 'commit', how); assert.ok(git(r.project, 'for-each-ref', '--format=%(objectname)', 'refs/marlotte/work/*').split('\n').includes(one), how)
   }
 })
+test('a ref of Marlotte’s that points at a branch of the owner’s never moves that branch', async () => {
+  const r = setup('pointed'), ref = 'refs/marlotte/work/' + require('node:path').basename(r.copy), was = git(r.project, 'rev-parse', 'main'); r.commit(A)
+  git(r.copy, 'symbolic-ref', ref, 'refs/heads/main'); const one = await r.kept()
+  assert.deepEqual([git(r.project, 'rev-parse', 'main'), git(r.project, 'rev-parse', ref), git(r.project, 'status', '--porcelain', '-uno')], [was, one, ''])
+})
 test('the same copy set back to the project keeps nothing of what was there', async () => {
   const r = setup('reset'); r.commit(A); const one = await r.kept()
   git(r.copy, 'reset', '-q', '--hard', 'main'); r.write(B); const two = await r.kept()
