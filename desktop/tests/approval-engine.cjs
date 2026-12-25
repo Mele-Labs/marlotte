@@ -75,6 +75,25 @@ async function signIn(tools, at) {
   return crew
 }
 
+// A started step given to someone else waits, and is his to approve again.
+async function givenAway({ fm, eng, send, approved, NOT }) {
+  const theirs = { ...send, role: 'engineer' }
+  for (const state of ['running', 'done', 'failed']) {
+    const v = await approved()
+    await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
+    if (state !== 'running') await fm.use('voyage_step', { voyage: v, step: 's1', state })
+    const again = await fm.use('voyage_plan', { voyage: v, steps: [theirs] })
+    assert.equal(status(v), 'waiting', state); assert.match(again.approval, /asked to approve/)
+    await eng.refused('voyage_step', { voyage: v, step: 's1', state: 'running' }, NOT)
+    await press(v, 'approve')
+    await eng.use('voyage_step', { voyage: v, step: 's1', state: 'running' }); assert.equal(status(v), 'running')
+  }
+  // Their name written another way is the same crew member.
+  const v = await approved()
+  await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
+  await fm.use('voyage_plan', { voyage: v, steps: [{ ...send, role: 'First mate' }] })
+  assert.equal(status(v), 'running')
+}
 test('approval against the Engine', { timeout: 600_000 }, async t => {
   t.after(async () => { stop?.(); await Promise.all(sessions.map(s => s.close())); engine?.kill('SIGKILL') })
   engine = spawn(fleetd, { env, stdio: 'ignore' })
@@ -246,24 +265,7 @@ test('approval against the Engine', { timeout: 600_000 }, async t => {
     await never(other, fm, 's2')
     await eng.refused('voyage_report', { voyage: other, step: 's2', result: 'Did it anyway.' }, NOT)
   })
-  await t.test('a started step given to someone else waits, and is his to approve again', async () => {
-    const theirs = { ...send, role: 'engineer' }
-    for (const state of ['running', 'done', 'failed']) {
-      const v = await approved()
-      await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
-      if (state !== 'running') await fm.use('voyage_step', { voyage: v, step: 's1', state })
-      const again = await fm.use('voyage_plan', { voyage: v, steps: [theirs] })
-      assert.equal(status(v), 'waiting', state); assert.match(again.approval, /asked to approve/)
-      await eng.refused('voyage_step', { voyage: v, step: 's1', state: 'running' }, NOT)
-      await press(v, 'approve')
-      await eng.use('voyage_step', { voyage: v, step: 's1', state: 'running' }); assert.equal(status(v), 'running')
-    }
-    // Their name written another way is the same crew member.
-    const v = await approved()
-    await fm.use('voyage_step', { voyage: v, step: 's1', state: 'running' })
-    await fm.use('voyage_plan', { voyage: v, steps: [{ ...send, role: 'First mate' }] })
-    assert.equal(status(v), 'running')
-  })
+  await t.test('a started step given to someone else waits, and is his to approve again', () => givenAway({ fm, eng, send, approved, NOT }))
   await t.test('only his press counts', async () => {
     const v = await voyage(); await fm.use('voyage_plan', { voyage: v, steps: [send] })
     const q = journal(v).at(-1)
