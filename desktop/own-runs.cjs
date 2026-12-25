@@ -7,13 +7,17 @@ const { randomUUID } = require('node:crypto'), { execFile } = require('node:chil
 const { ran, ended: endWords } = require('./own-engine.cjs')
 const { commands, run: runCommand } = require('./command-run.cjs')
 const { uuidOf } = require('./own-messages.cjs')
+const { agents } = require('./agents/index.cjs')
+
+// An app opened from inside an agent's session has these, and nothing it starts is part of that session.
+const INSIDE = new Set(Object.values(agents).flatMap(agent => agent.about.inside))
 
 // The environment a terminal would give: an app opened from the Dock has almost none of it. Kept in
 // memory and passed on, never shown or written down. The name and the shell are the account's own: macOS
-// gives them to a terminal, but not to an app that a script starts. Claude Code finds its sign-in by the name.
+// gives them to a terminal, but not to an app that a script starts. An agent can find its sign-in by the name.
 function shellOf(base) {
   const { username, shell } = os.userInfo()
-  const start = Object.fromEntries(Object.entries(base).filter(([k]) => !/^(ELECTRON_|MARLOTTE_|NODE_OPTIONS$|CLAUDECODE$|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|SSE_PORT)$)/.test(k)))
+  const start = Object.fromEntries(Object.entries(base).filter(([k]) => !/^(ELECTRON_|MARLOTTE_|NODE_OPTIONS$)/.test(k) && !INSIDE.has(k)))
   return Object.assign(start, { USER: username, LOGNAME: username, SHELL: start.SHELL || shell || '/bin/zsh' })
 }
 function terminalEnv(base) {

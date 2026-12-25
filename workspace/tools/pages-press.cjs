@@ -7,8 +7,8 @@
 // Stage as crew-press.cjs says. Prints one line per check and exits 1 if any fails.
 // PAGES_ONLY, a pattern, runs only the parts it names.
 //
-// The parts run four at a time, each group in a process with a browser and a temporary folder of
-// its own. Those in ALONE time the typing itself, so they run after the rest with nothing beside
+// The parts run four at a time, or fewer while the Mac's browser slots are taken, each group in a process with a
+// browser and a temporary folder of its own. Those in ALONE time the typing itself, so they run after the rest with nothing beside
 // them. The other limits in seconds are many times what they take.
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), { ended } = require('./ending.cjs')
 const pageText = require('../model/page-text.ts')
@@ -1370,7 +1370,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       const s = await visit(), { engine } = s, page = engine.write('Night orders', 'One')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
       await s.write(0, 'Two'); await s.kept()
-      let answer; engine.reading = () => new Promise(go => { answer = go }); await s.write(0, 'One'); await s.page.waitForTimeout(1300); engine.reading = undefined
+      let answer; engine.reading = () => new Promise(go => { answer = go }); await s.write(0, 'One'); for (let i = 0; !answer && i < 100; i++) await s.page.waitForTimeout(100); engine.reading = undefined
       const late = answer
       engine.pages.delete(page); await s.write(0, 'Three'); await s.save(); await s.told(GONE)
       await s.press.click(); await s.told('Saved as a new Page'); late(); await s.page.waitForTimeout(400)
@@ -2662,18 +2662,18 @@ on a second line with snake_case_name and 2 * 3 * 4</p>
 
 // Hands out the parts, prints what they say and counts what failed.
 async function lead() {
-  const { fork } = require('node:child_process'), started = Date.now()
-  let failed = 0, ran = 0, names = []
-  const start = (group, given) => new Promise(end => {
+  const { fork } = require('node:child_process'), slots = require('./slots.cjs'), started = Date.now()
+  let failed = 0, ran = 0, names = [], through = false
+  const start = (group, given, held) => new Promise(end => {
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-group-'))
-    const child = fork(__filename, process.argv.slice(2), { env: { ...process.env, PAGES_GROUP: group, TMPDIR: temporary } })
+    const child = fork(__filename, process.argv.slice(2), { env: { ...process.env, PAGES_GROUP: group, TMPDIR: temporary }, stdio: ['inherit', 'inherit', 'inherit', 'ipc', held] })
     let at, done = false
     child.on('message', about => {
       if (about.ready) child.send(given.next++)
       if (about.named) names.push(about.named)
       if (about.began) at = about.began
       if (about.ended) { at = undefined; failed += about.failed; ran += about.said.filter(line => /^(PASS|FAIL)/.test(line)).length; if (about.said.length) console.log(about.said.join('\n')) }
-      if (about.done) done = true
+      if (about.done) done = through = true
     })
     child.on('close', (code, signal) => {
       if (!done || code) { failed++; ran++; console.log(`FAIL group ${group} stopped${at ? ' in ' + at : ''} | ${signal ?? code}`) }
@@ -2682,8 +2682,8 @@ async function lead() {
     })
   })
   const together = { next: 0 }
-  await Promise.all(Array.from({ length: GROUPS }, (_, n) => start(String(n + 1), together)))
-  await start('alone', { next: 0 })
+  await slots.each(GROUPS, () => through, (n, held) => start(String(n), together, held))
+  await slots.each(1, () => false, (_, held) => start('alone', { next: 0 }, held))
   console.log(`  ${Math.round((Date.now() - started) / 1000)} s`)
   ended(ran, failed, process.env.PAGES_ONLY, names)
 }

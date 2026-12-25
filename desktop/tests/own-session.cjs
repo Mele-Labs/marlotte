@@ -2622,18 +2622,20 @@ test('a helper left running is done only when Claude Code says so, also after a 
   assert.deepEqual(stands(), expected)
 })
 
-test('the file tools can’t read the Engine’s owner key, or the session’s settings', { timeout: 60_000, skip: !real && 'needs the real program' }, async () => {
+test('the file tools can’t read the Engine’s owner key, a role’s, or the session’s settings', { timeout: 60_000, skip: !real && 'not run: needs the real program' }, async () => {
   const me = await session('key')
   await me.act('project')
   await me.act('mode', { value: 'auto' })
-  for (const words of ['read ' + path.join(key, 'owner.token'), 'cat ' + path.join(key, 'owner.token')]) {
+  const role = path.join(key, '../bindings/role.token')
+  fs.mkdirSync(path.dirname(role), { recursive: true }); fs.writeFileSync(role, 'A-ROLE-KEY')
+  for (const words of [path.join(key, 'owner.token'), role].flatMap(at => ['read ' + at, 'cat ' + at])) {
     await me.say(words)
     await me.idle()
     assert.equal(me.page().items.findLast(i => i.kind === 'tool').error, true)
   }
   await me.say(`Hello @${path.join(key, 'owner.token')}`)
   await me.idle()
-  assert.ok(!world.provider.seen.some(x => x.includes('THE-OWNER-KEY')))
+  assert.ok(!world.provider.seen.some(x => /THE-OWNER-KEY|A-ROLE-KEY/.test(x)))
   // Nor what the session was started with.
   await me.say('read ' + hidden(me)[0])
   await me.idle()
@@ -2649,7 +2651,7 @@ test('a session’s file tools are to ask before they change a file that names p
     await me.act('retry')
     const { permissions } = JSON.parse(fs.readFileSync(hidden(me)[0]))
     assert.deepEqual(permissions.ask, ['Edit(//**/.mcp.json)', 'Edit(//**/.claude/settings*.json)'])
-    assert.ok(permissions.deny.includes(`Edit(/${key}/**)`))
+    for (const at of [key, path.dirname(key)]) assert.ok(permissions.deny.includes(`Edit(/${at}/**)`) && permissions.deny.includes(`Read(/${at}/**)`))
     await me.close()
   }
 })

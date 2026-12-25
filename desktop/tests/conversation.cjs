@@ -8,7 +8,7 @@ const { spawn, execFileSync } = require('node:child_process')
 const { quiz } = require('./fixtures/quiz-journal.cjs')
 const { write } = require('../decision-text.cjs')
 const commands = require('./fixtures/conversation-commands.cjs')
-if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
+if (!process.argv[2]) return test('conversation', { skip: 'not run: needs the desktop and Engine that WALK=conversation scripts/check-conversation builds' })
 const [electron, fleetd, base, enrollment, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture')
 const env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
@@ -35,7 +35,7 @@ async function owner(op, input) {
   assert.equal(reply.ok, true, JSON.stringify(reply))
   return reply.result
 }
-async function open(stage) {
+async function open(stage, asItOpens) {
   const child = spawn(electron, [path.join(base, stage, 'src')], { env: { HOME: base, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'pipe', 'pipe'] })
   const asked = new Map()
   let ready, last = 0, said = ''
@@ -93,6 +93,8 @@ async function open(stage) {
   }
   // The window can say it is loaded a moment before the app has drawn anything.
   await until(`document.querySelector('[data-place=home]')`, 'the app to be drawn')
+  // Its steps are written for this size, except where they look at the window as it opens.
+  if (!asItOpens) await run('size', [1180, 800])
   return me
 }
 test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, async t => {
@@ -762,7 +764,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   const roomy = async () => { const was = await me.evaluate('innerWidth'); if (was !== 1280) { console.log('# opened ' + was + ' wide'); await me.run('size', [1280, 900]) } }
   const reopen = async () => {
     me = await open('own')
-    // Killed, the app may not have kept its window's size, and with less room the sidebar folds away beside a conversation.
+    // The width this walk is written for, whatever the window opens at.
     await roomy()
     // The page answers presses a moment after it is drawn.
     await me.until(`document.querySelector('[data-own-open=first-mate]')?.getClientRects().length || (document.querySelector('[data-link=conversations], [data-place=conversations]')?.click(), false)`, 'the conversations')
@@ -982,10 +984,16 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 900_000 : 480_000 }, as
   // The app dies under it. The role is not left held, and the width is the one chosen.
   app.kill('SIGKILL')
   await gone(app)
-  me = await open('own')
-  await roomy()
+  me = await open('own', true)
   await voyage()
   await stands()
+  // In the window as it opens, the sidebar, the Voyage and First mate are side by side.
+  const [has, nav, middle, side] = await me.evaluate(`[[innerWidth, innerHeight, screen.availWidth, screen.availHeight], ...['nav', 'main', '[data-beside]'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.height].map(Math.round) })]`)
+  console.log('# opens at', JSON.stringify({ has, nav, middle, side }))
+  assert.deepEqual(has.slice(0, 2), [Math.min(1400, has[2]), Math.min(880, has[3])])
+  if (has[0] === 1400) assert.ok(nav[0] >= 0 && nav[1] - nav[0] > 150 && nav[1] <= middle[0] + 1 && middle[1] - middle[0] >= 460 && middle[1] <= side[0] + 1 && side[1] <= has[0] && Math.min(nav[2], middle[2], side[2]) > 400, 'side by side ' + JSON.stringify([nav, middle, side]))
+  await me.shot('12b-opens')
+  await roomy()
   assert.equal(await width(), wide)
   await me.write(beside, 'Hello after that')
   await me.run('key', ['Return'])

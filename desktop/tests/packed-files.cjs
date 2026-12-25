@@ -7,9 +7,10 @@ const root = path.resolve(__dirname, '../..')
 function copy(t) {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'packed-files-'))
   t.after(() => fs.rmSync(at, { recursive: true, force: true }))
-  for (const dir of ['desktop', 'scripts', 'workspace/model']) fs.mkdirSync(path.join(at, dir), { recursive: true })
+  const agents = ['desktop/agents', 'desktop/agents/claude', 'desktop/agents/codex']
+  for (const dir of ['desktop', 'scripts', 'workspace/model', ...agents]) fs.mkdirSync(path.join(at, dir), { recursive: true })
   fs.copyFileSync(path.join(root, 'scripts/check-packed-files'), path.join(at, 'scripts/check-packed-files'))
-  for (const dir of ['desktop', 'workspace/model']) for (const name of fs.readdirSync(path.join(root, dir)).filter(x => /\.(cjs|mjs|ts)$/.test(x)))
+  for (const dir of ['desktop', 'workspace/model', ...agents]) for (const name of fs.readdirSync(path.join(root, dir)).filter(x => /\.(cjs|mjs|ts)$/.test(x)))
     fs.copyFileSync(path.join(root, dir, name), path.join(at, dir, name))
   return {
     change(file, from, to) {
@@ -30,6 +31,8 @@ for (const [what, file, from, by] of [
   ['one of the crew’s', 'own-messages.cjs', "'own-messages', ", 'own-session.cjs'],
   ['a worker started by its path', 'tools-server.cjs', "'tools-server', ", 'tools-main.cjs'],
   ['one of the workspace’s own', 'model/page-text.js', ", 'page-text']", 'model/page.js'],
+  ['one in an agent’s folder', 'agents/claude/session.cjs', "'agents/claude/session', ", 'agents/claude/index.cjs'],
+  ['one of theirs in the folder above', 'agents/keep.cjs', "'agents/keep', ", 'agents/claude/launch.cjs'],
   ['one packed on a line of its own', 'marks.cjs', "  emit('marks.cjs', read(desktop + '/marks.cjs'))\n", 'own-session.cjs'],
 ]) test(`${what} left out is named, with who loads it`, t => {
   const at = copy(t)

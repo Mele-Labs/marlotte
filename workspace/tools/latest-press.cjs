@@ -221,6 +221,17 @@ async function pages() {
       const mid = await s.seen(); await s.letGo()
       const at = await s.seen(); check('of two Pages pressed while Home saves, the last opens, and the first moves nothing', at.page === 'Lamp notes' && !mid.page && mid.home, [mid, at]); await s.context.close()
     })
+    // Home, pressed while a save is under way, waits for it. What he presses in that wait is where he is going.
+    for (const [then, go, there] of [['a Page', s => s.link(lamps), at => at.page === 'Lamp notes'], ['the conversation', talk, at => !at.home && !at.page && !at.voyage],
+      ['a Voyage', s => s.press(row('posters')), at => at.voyage === 'Print the posters'], ['a Page, then Home again', async s => { await s.link(lamps); await s.press('nav [data-place=home]') }, at => at.home && !at.page]])
+      await part(`Home during a save, then ${then}`, async () => {
+        const s = await late('')
+        await s.page.evaluate(() => { const d = window.development, save = d.save; d.save = async (...a) => { if (!window.__let) await new Promise(go => { window.__saved = () => { window.__let = true; go() } }); return save(...a) } })
+        await s.press('nav [data-place=home]'); await s.page.waitForFunction(() => window.__saved)
+        await s.link(tides); await s.page.waitForTimeout(100); await s.press('nav [data-place=home]'); await go(s); await s.page.waitForTimeout(250)
+        await s.page.evaluate(() => window.__saved()); await s.page.waitForTimeout(600)
+        const at = await s.seen(); check(`Home pressed while a save is under way, then ${then}: that is what opens`, there(at), at); await s.context.close()
+      })
     await part('words, then a Page that never opens', async () => {
       const s = await late(''), body = () => s.page.locator('[data-page-text] >> visible=true').first()
       await s.link(tides); await body().click(); await s.page.keyboard.press('End'); await s.page.keyboard.type(' Typed here.'); s.hold(); await s.link(lamps); await s.page.keyboard.type(' And more.')

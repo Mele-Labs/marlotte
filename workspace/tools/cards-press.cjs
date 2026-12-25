@@ -111,7 +111,7 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
 const raw = page => page.evaluate(() => /\{"|"\}|mcp__|voyage_|quiz_|ToolSearch/.exec(document.querySelector('[data-own-thread]').innerText)?.[0])
 const steps = [{ title: 'Draw three versions', outcome: 'You can compare three drawings side by side.', role: 'design' }, { title: 'Build the one you pick', outcome: 'You can open it and press everything in it.', role: 'engineer' }, { title: 'Try it with two students', outcome: 'You can read what they said.' }]
 
-;pieces(6, 1016, process.env.CARDS_ONLY, async takes => {
+;pieces(6, 1036, process.env.CARDS_ONLY, async takes => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   const part = async (name, fn) => { if (!await takes(name)) return; try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n').slice(0, 3)) } }
   // Scrolls to it. If it was drawn anew just then, the new one is scrolled to.
@@ -464,13 +464,34 @@ const steps = [{ title: 'Draw three versions', outcome: 'You can compare three d
       const s = await start(browser, { width }), { page } = s, plan = page.locator('[data-now]')
       const open = async () => { await s.go('home'); await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.waitForSelector('[data-now]') }
       try {
-        await s.show(); await open()
+        await s.show(); await open(); await page.waitForTimeout(400); await s.shot(`no-plan-${width}`)
+        check(`ask for a plan ${width}: what can be done starts under the heading`, await plan.locator('h2, [data-now-line], [data-ask-plan]').evaluateAll(a => a.length >= 3 && new Set(a.map(x => Math.round(x.getBoundingClientRect().left))).size === 1))
         await plan.locator('[data-ask-plan]').click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
         check(`ask for a plan ${width}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Please propose a plan/.test(await text(page.locator('[data-own-item=you]'))) && await page.locator('[data-own-box] textarea').inputValue() === '', s.lines)
         await open()
         check(`ask for a plan ${width}: while it is at it, no quiz and no second plan are offered`, !await page.locator('[data-quiz-ask], [data-ask-plan]').count(), await text(plan))
         await s.shot(`ask-plan-${width}`)
         check(`ask for a plan ${width}: no errors`, !s.errors.length, s.errors)
+      } finally { await s.close() }
+    })
+
+    // With First mate beside a Voyage that has no plan, a quiz can still be asked for, next to the plan's own button.
+    for (const [width, theme] of [[1400, 'fieldnotes'], [1400, 'midnight'], [1120, 'midnight']]) await part(`ask for a quiz ${width} ${theme}`, async () => {
+      const s = await start(browser, { width, theme }), { page } = s, name = `ask for a quiz ${width} ${theme}`, ask = page.locator('.journey [data-quiz-ask]'), plan = page.locator('.journey [data-ask-plan]')
+      const box = l => l.evaluate(x => { const r = x.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } })
+      try {
+        await page.setViewportSize({ width, height: 880 }); await s.show()
+        await page.locator('[data-home-work] [data-home-continue], [data-home-work] [data-slug=reminders]').first().click(); await page.locator('[data-now]').waitFor()
+        if (!await page.locator('[data-beside] >> visible=true').count()) await page.locator('[data-beside-toggle] >> visible=true').click()
+        await page.locator('[data-beside] >> visible=true').waitFor(); await page.waitForTimeout(400); await s.shot(`ask-quiz-${width}-${theme}`)
+        check(`${name}: it is there with its line, and Discuss is not`, await ask.isVisible() && await plan.isVisible() && /First mate can ask what it needs to know before it plans/.test(await page.locator('[data-now]').innerText()) && !await page.locator('.journey [data-voyage-ask] >> visible=true').count(), await text(page.locator('[data-now]')))
+        const [p, q, side, now] = [await box(plan), await box(ask), await box(page.locator('[data-beside]')), await box(page.locator('#journal-now'))], words = await page.locator('.journey [data-now-line], .journey [data-quiz-line] p').evaluateAll(a => a.map(x => Math.round(x.getBoundingClientRect().top)))
+        check(`${name}: next to the plan's button, or under it, and clear of First mate`, Math.abs(p.left - now.left) < 1 && (Math.abs(p.bottom - q.bottom) < 1 && Math.abs(p.top - q.top) < 1 && words[0] === words[1] && q.left >= p.right || q.top > p.bottom && Math.abs(q.left - p.left) < 1) && q.right < side.left, [p, q, side, now, words])
+        check(`${name}: and the quieter of the two`, await plan.evaluate(x => x.classList.contains('primary')) && await ask.evaluate(x => getComputedStyle(x).borderStyle === 'solid' && !x.classList.contains('primary')))
+        await ask.click(); s.t.working = true; await s.show(); await page.waitForSelector('[data-own-item=you] >> visible=true')
+        check(`${name}: one press sends it, once`, s.lines.filter(x => x.kind === 'you').length === 1 && /Quiz me on/.test(await text(page.locator('[data-own-item=you]').last())), s.lines)
+        check(`${name}: and then it isn't offered`, !await page.locator('.journey [data-quiz-ask] >> visible=true').count(), await text(page.locator('[data-now]')))
+        check(`${name}: no errors`, !s.errors.length, s.errors)
       } finally { await s.close() }
     })
 

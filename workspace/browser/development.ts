@@ -948,6 +948,10 @@ function show() {
   }
   journey?.select()
 }
+// He goes to a place outside the Voyage on show. Asked later: whether he has gone nowhere since.
+const goneTo = () => journey?.gone?.() ?? (() => true)
+// He goes there when he presses it. Another place he pressed while a write was waited for is where he is going.
+const goes = async (canLeave: () => Promise<boolean>) => { const wanted = goneTo(); return await canLeave() && wanted() }
 // How wide the owner made the sidebar and the conversation beside the work (edge.ts), painted again with the preferences.
 let besideKept: number | undefined
 const edges: Array<() => void> = []
@@ -1231,13 +1235,7 @@ async function start() {
   })
   for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-place]'))
     btn.onclick = async () => {
-      if (blocked || frozen || composing) return
-      capture()
-      if (staging) await rotation
-      // A failed write must leave the affected draft visible for copying.
-      // A second click or a new edit can start a different write while waiting.
-      if (saving) await saving
-      if (saving || dirty || blocked || frozen || composing || staging) return
+      if (!(await goes(canLeave))) return
       journey?.leave()
       crew?.leave()
       data.place = btn.dataset.place as Place
@@ -1271,6 +1269,8 @@ async function start() {
     if (blocked || frozen || composing) return false
     capture()
     if (staging) await rotation
+    // A failed write must leave the affected draft visible for copying.
+    // A second click or a new edit can start a different write while waiting.
     if (saving) await saving
     return !(saving || dirty || blocked || frozen || composing || staging)
   }
@@ -1281,7 +1281,7 @@ async function start() {
   shipThings = () => [...shipVoyages().map(v => ({ href: 'marlotte:voyage/' + v.slug, name: v.title, what: 'Voyage' })),
     ...(store?.rows() ?? []).flatMap(p => p.page ? [{ href: 'marlotte:page/' + p.page, name: p.title.trim() || 'Untitled', what: 'Page' }] : [])]
   crew = withNotices(root, host?.attention, attachCrew(root, canLeave))
-  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), gone: () => journey?.gone?.() ?? (() => true), planOf: async (page) => await host.planOf?.(page) ?? [] }, async wanted => {
+  if (host?.pages) pages = attachPages(root, store?.port ?? host.pages, { list: () => shipVoyages(), open: (slug) => toVoyage(slug), gone: goneTo, planOf: async (page) => await host.planOf?.(page) ?? [] }, async wanted => {
     root.querySelector<HTMLElement>('#destinations')!.hidden = true
     root.querySelector('.ship')!.setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return false
@@ -4659,7 +4659,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   async function visit(name: string, from?: Origin, expected?: number) {
     get('#destinations').hidden = true
     get('.ship').setAttribute('aria-expanded', 'false')
-    if (!(await canLeave())) return
+    if (!(await goes(canLeave))) return
     if (expected !== undefined && (view.state !== 'ready' || role(name)?.conversation !== expected ||
         !role(name)?.holding || view.roles.filter(r => r.name === name).length !== 1)) {
       const back = pane.querySelector<HTMLButtonElement>('[data-crew-return]')

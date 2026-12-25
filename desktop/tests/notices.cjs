@@ -5,7 +5,7 @@
 const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { spawn, execFileSync } = require('node:child_process')
-if (!process.argv[2]) return test('notices', { skip: 'not run: needs the desktop and Engine that scripts/check-conversation builds' })
+if (!process.argv[2]) return test('notices', { skip: 'not run: needs the desktop and Engine that WALK=notices scripts/check-conversation builds' })
 const [electron, fleetd, base, , shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture'), env = { HOME: base, PATH: '/usr/bin:/bin', MARLOTTE_FLEET_HOME: home }
 const wait = ms => new Promise(go => setTimeout(go, ms))

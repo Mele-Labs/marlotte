@@ -5,6 +5,7 @@
 const test = require('node:test'), assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
 const { spawn } = require('node:child_process')
+const { png } = require('./fakes/report-notes.cjs')
 if (!process.argv[2]) return test('Marlotte’s tools', { skip: 'not run: needs the desktop and Engine that scripts/check-tools builds' })
 const [electron, fleetd, base, shots] = process.argv.slice(2)
 const home = path.join(base, 'fixture'), stage = path.join(base, 'talk/src')
@@ -317,14 +318,16 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
 
   // Reports: this Ship's and those that name none, answered in one thread the app reads.
   const about = id => [{ kind: 'note', id: 'n' }, { kind: 'screen', id: 'Home' }, { kind: 'ship', id }]
-  await owner('reports.create', { note: 'The rail is too wide.\nOn my small screen.', attached: about('marlotte'), screenshot: { media_type: 'image/png', data: Buffer.from('89504e470d0a1a0a', 'hex').toString('base64') } })
+  await owner('reports.create', { note: 'The rail is too wide.\nOn my small screen.', attached: about('marlotte'), screenshot: { media_type: 'image/png', data: png(40, 30).toString('base64') }, wire_events: '{"event":"THE-APP-LOG"}\n' })
   await owner('reports.create', { note: 'Another Ship’s', attached: about('elsewhere') })
   await owner('reports.create', { note: 'From a terminal' })
   const listed = await fm.use('reports', {})
   assert.deepEqual(listed.reports.map(x => [x.report, x.first_line, x.from]), [[3, 'From a terminal', 'person:owner'], [1, 'The rail is too wide.', 'person:owner']])
   const one = await fm.use('report_read', { report: 1 })
-  assert.deepEqual([one.note, one.replied, one.files.map(f => f.kind)], ['The rail is too wide.\nOn my small screen.', [], ['screenshot']])
-  assert.ok(fs.existsSync(one.files[0].path))
+  assert.deepEqual([one.note, one.replied, one.files], ['The rail is too wide.\nOn my small screen.', [], [{ kind: 'screenshot', shown: 'It comes after this.' }, { kind: 'wire_events', text: '{"event":"THE-APP-LOG"}\n' }]])
+  assert.ok(!JSON.stringify(one).includes(home))
+  const { content } = (await fm.rpc('tools/call', { name: 'report_read', arguments: { report: 1 } })).result
+  assert.deepEqual(content.slice(1).map(c => [c.type, c.mimeType, Buffer.from(c.data, 'base64').subarray(1, 4).toString()]), [['image', 'image/png', 'PNG']])
   await fm.refused('report_read', { report: 2 }, /./)
   await fm.refused('report_reply', { report: 2, reply: 'Mine?' }, /./)
   await fm.use('report_reply', { report: 1, reply: 'Seen. Looking now.' })

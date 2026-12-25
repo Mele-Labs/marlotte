@@ -147,6 +147,25 @@ Left over since the messaging-only build was retired (`2ee63216`, 24 Dec 2026), 
 
 The same change is to retire the offline Voyage pilot of 16 December 2026 ([its guide](crew/offline-work.md)). Since its four checks went, no end-to-end check covers it: handing a step to the other worker and back, a worker from an old generation, evidence manifests and foreign tickets.
 
+It also retires ten test files from the trials before today's app. No command runs them, and `scripts/check-walks` prints them until then. Read on 24 Dec 2026 and matched to today's tests by name; none of the ten was run.
+
+| File in `desktop/tests` | What it asserts | Covered today by |
+|---|---|---|
+| `build-port.cjs` | A decision is recorded once, though the app quit before sending or the answer was lost. A wrong Engine program or a missing store opens nothing | `sitting.cjs`, `own-engine.cjs`, `packaged-startup.cjs`, `crew.cjs` |
+| `reconnect.cjs` | Messages survive a restart and are never sent twice. A full or damaged record stops it safely | `own-session.cjs`, `own-session-disk.cjs`, `conversation.cjs`; a full disk in `sitting.cjs` and `landing.cjs` |
+| `voyage.cjs` | Approve, two workers, results checked by their hash | Partly: `planning.cjs`, `handing.cjs`, `approval-engine.cjs`, `result-media.cjs` |
+| `voyage-recovery.cjs` | Closed right after a grant, it goes on once. With the Engine lost during a step, nothing starts twice | Partly: `handover.cjs`, with a stand-in for the Engine |
+| `assignment.cjs` | Give a job, stop it with its files kept, see the changed file and its preview | Partly: `handing.cjs`, `pilot-review.cjs`, `landing-walk.cjs` |
+| `operator.cjs` | The read-only view of an offline run, with formatted results that can't run anything | `journal.cjs`, `rich.cjs`, `media.cjs`, `markdown.cjs` |
+| `journey.cjs` | The old Voyage page: steps, results and a preview that expires | `planning.cjs`, `conversation.cjs`, `result-media.cjs`, `workspace/tools/voyage-press.cjs`. Today's app has no expiring preview |
+| `build.cjs` | The old Build Marlotte page: approve, a returned report and its files | `planning.cjs`, `sitting.cjs`, `result-media.cjs` |
+| `launch.cjs` | The first message box: drafts, sending, Stop, themes and text sizes | `own-session.cjs`, `conversation.cjs`, `crew-preload.cjs`, `workspace/tools/composer-press.cjs` and `settings-press.cjs` there |
+| `attended.cjs` | A Codex conversation through the old connector | Nothing. Today's app has no Codex conversation yet, and these assertions belong to the work that brings one |
+
+Gaps to close with a test in today's app before they go: the Engine or the app killed while a step is given out, in the real app with a real Engine; the crew's files still there after Stop; a step handed to another crew member and back; and a worker from an older run. Evidence manifests and foreign tickets belong to the pilot alone.
+
+These stay, as today's checks use them: the pinned Electron, asar and fuses inputs (`STOCK_ZIP` and `PACK_TOOLS`), which `scripts/check-blocks-packaged` packages with; the example `workspace_interaction`, as long as `scripts/d3-c2/qualify.py` builds it; and the example `build_marlotte`, as long as [headless.md](headless.md) does.
+
 ### Read-only access to the Engine: asked for versus enforced
 
 | Field | Record |
