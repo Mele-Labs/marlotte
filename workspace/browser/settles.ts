@@ -1,8 +1,8 @@
 // A press meant for what stood there before must not answer for the owner, nor play a command. So nothing that does takes a
 // press in the first moment after it is drawn, or after it moved by anything but their own scrolling. The one rule
 // for all of it: a new button that answers or runs something is added here. One that only tries again has `data-again`, and it
-// takes every press, as does one that only opens the plan or goes back a question.
-const ANSWERS = 'button:is([data-quiz-press]:not([data-again]), [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead], [data-own-act=run]), :is([data-quiz-foot], [data-approve-foot]) button:not([data-to-plan], [data-quiz-open], [data-quiz-back])'
+// takes every press, as does one that only opens the plan.
+const ANSWERS = 'button:is([data-quiz-press]:not([data-again]), [data-sitting-action], [data-crew-action=answer], [data-own-act=allow], [data-own-act=always], [data-own-act=deny], [data-own-act=answers], [data-own-act=instead], [data-own-act=run]), :is([data-quiz-foot], [data-approve-foot]) button:not([data-to-plan], [data-quiz-open])'
 export const MOMENT = 600
 const NEAR = 8
 // Each by its own markup. One that he turned on by choosing or writing is the same one.
@@ -30,8 +30,8 @@ function look(pressing = false, wrote: Element | null = null) {
     const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, key = named(b), was = spots.get(key) ?? []
     const same = was.find(s => Math.hypot(s.x - x, s.y - y) <= NEAR), had = same ?? was[0]
     // Moved with nothing drawn since, it was their own scrolling, or it slid there some time ago. Moved by what they write in
-    // the same form, it is theirs too.
-    const theirs = wrote?.contains(b) || !changed && (scrolled || pressing)
+    // the same form, it is theirs too. So is Back wherever it moves on its question, as it answers nothing.
+    const theirs = b.matches('[data-quiz-back]') || wrote?.contains(b) || !changed && (scrolled || pressing)
     const spot = same ?? { x, y, at: had && theirs ? had.at : now, drawn: had?.drawn ?? now }
     if (!same && spot.at === now) until = now + MOMENT
     next.set(key, [...next.get(key) ?? [], spot])
