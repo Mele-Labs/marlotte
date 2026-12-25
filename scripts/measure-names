@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Prints how often each product file under the current folder names a provider, one JSON object a line.
+
+    scripts/measure-names
+
+Marlotte runs crew on any agent, so what belongs to one stays in its own folder, desktop/agents/<agent>/ (see
+docs/design/any-agent/README.md). There it may name itself, and no other. desktop/agents/index.cjs lists them all.
+Everywhere else in desktop, workspace and crates a provider's name, its models, settings, tool names and folders count,
+in comments too. Tests don't: they have to say which agent they try.
+
+It reads words. A sentence that takes one provider for granted without naming it is not seen.
+A new agent adds a line to NAMES.
+"""
+import json
+import os
+import re
+
+NAMES = {
+    "claude": r"claude|anthropic|mcp__|\b(?:opus|sonnet|haiku|fable)\b",
+    "codex": r"codex|openai|chatgpt|\bgpt-",
+}
+LOOK = ("desktop", "workspace", "crates")
+TESTS = {"tests", "fixtures", "node_modules"}
+LIST = "desktop/agents/index.cjs"
+
+
+def names(path, data):
+    own = re.match(r"desktop/agents/([^/]+)/", path)
+    return sum(len(re.findall(words, data, re.I)) for agent, words in NAMES.items() if not own or own[1] != agent)
+
+
+for top in LOOK:
+    for folder, inside, files in os.walk(top):
+        inside[:] = sorted(d for d in inside if d not in TESTS)
+        for name in sorted(files):
+            path = os.path.join(folder, name)
+            with open(path, "rb") as file:
+                data = file.read()
+            if path != LIST and b"\0" not in data[:8192]:
+                print(json.dumps({"file": path, "value": names(path, data.decode(errors="replace"))}, ensure_ascii=False))
