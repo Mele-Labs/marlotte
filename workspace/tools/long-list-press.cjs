@@ -50,7 +50,7 @@ exports.longList = async ({ openFull, journal, v, check, until, goHome, pressed 
   await context.close()
 }
 // What opening with 200 Voyages takes is counted in times the whole page is restyled, so a busy Mac changes nothing. Each
-// is most of a second there. It is restyled as it is drawn, and once more when the lanterns are.
+// is most of a second there. It is restyled once, as it is drawn. Its lanterns, drawn after, are about half as many elements.
 exports.opening = async ({ launch, openFull, journal, v, check }) => {
   const browser = await launch(), many = Array.from({ length: 200 }, (_, i) => v('load-' + i, 'Loading Voyage ' + i, 'ship', { started: true }))
   try {
@@ -58,8 +58,26 @@ exports.opening = async ({ launch, openFull, journal, v, check }) => {
     const { page } = await openFull({ journal: journal(many) }, browser)
     await page.waitForTimeout(500)
     const styled = JSON.parse(await browser.stopTracing()).traceEvents.filter(x => x.name === 'UpdateLayoutTree' && x.args.elementCount).map(x => x.args.elementCount)
-    const whole = styled.filter(n => n > Math.max(...styled) / 2)
-    check('opening with 200 Voyages restyles the whole page twice at most', styled.length > 0 && whole.length <= 2, whole)
+    const most = Math.max(...styled), whole = styled.filter(n => n > most * .75), all = await page.evaluate(() => document.querySelectorAll('*').length)
+    check('opening with 200 Voyages styles the whole page once', whole.length === 1, styled.filter(n => n > most / 4))
+    check('and not the pictures far from the window', most < all, [most, all])
+    // A card is never in the window without its picture, read just after each frame of a scroll.
+    const seen = await page.evaluate(async () => {
+      const main = document.querySelector('main'), box = main.getBoundingClientRect(), pictures = [...main.querySelectorAll('[data-voyage-row] [data-life]')], high = main.scrollHeight
+      let shown = 0, bare = 0, jumped = 0
+      for (let i = 0; i < 40; i++) {
+        main.scrollTop += 200
+        await new Promise(done => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = done; c.port2.postMessage(0) }))
+        if (main.scrollHeight !== high) jumped++
+        for (const x of pictures) {
+          const r = x.getBoundingClientRect()
+          if (r.bottom <= box.top || r.top >= box.bottom) continue
+          shown++; if (!x.firstElementChild?.checkVisibility({ contentVisibilityAuto: true })) bare++
+        }
+      }
+      return { shown, bare, jumped }
+    })
+    check('scrolling shows no card without its picture, and the page keeps its height', seen.shown > 40 && !seen.bare && !seen.jumped, seen)
   } finally { await browser.close() }
 }
 if (require.main === module) { console.error('This is a part of mission-press.cjs, which runs it.'); process.exit(1) }
