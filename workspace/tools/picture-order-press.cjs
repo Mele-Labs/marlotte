@@ -3,6 +3,31 @@
 // made after it is done before it. `breaks` makes each of them throw until it is mended.
 const hold = (page, most = Infinity) => page.evaluate(most => { const was = HTMLCanvasElement.prototype.toBlob, held = []; let on = true, left = most ?? Infinity; HTMLCanvasElement.prototype.toBlob = function (...how) { on && left-- > 0 ? held.push(() => was.apply(this, how)) : was.apply(this, how) }; window.__made = () => { on = false; for (const go of held.splice(0)) go() } }, most === Infinity ? null : most)
 const breaks = page => page.evaluate(() => { const at = HTMLCanvasElement.prototype, was = at.toBlob; at.toBlob = () => { throw Error('No memory') }; window.__mend = () => { at.toBlob = was } })
+// When its marks can't be made, that is said, they stay to be tried again, and nothing is stuck.
+async function broken(part, check, name, inBox) {
+  await part(`${name}, marks that can’t be made`, { inBox }, async ({ s, box, says, open, went, left }) => {
+    const why = 'Your marks couldn’t be added. Press Send in the picture to try again.', line = () => s.layer.locator('[data-mark-says]').innerText()
+    await breaks(s.page); await open(); await left(); await s.line.fill('Look.')
+    check(`${name}: when its marks can’t be added it says so`, await line() === why, await line())
+    await s.layer.locator('[type=submit]').click(); await s.rest()
+    check(`${name}: Send then sends nothing, and can be pressed again`, !(await s.sent()).length && await s.layer.count() === 1 && await s.layer.locator('[type=submit]').isEnabled() && await line() === why, await line())
+    await s.page.keyboard.press('Escape'); await s.rest()
+    check(`${name}: put away, the box says so`, await says() === why, await says())
+    await open()
+    check(`${name}: and the marks are still on it`, await s.act('undo').isVisible() && /marked left$/.test(await s.canvas.getAttribute('aria-label')))
+    await s.page.evaluate(() => { window.__mend(); window.__made() }); await s.layer.locator('[type=submit]').click(); await s.rest(900); const all = await went()
+    check(`${name}: sent again, it goes with them`, all.length === 1 && all[0].text === 'Look.' && all[0].names.length === 1 && all[0].pinks[0] > 100 && !await s.layer.count(), all)
+  })
+  await part(`${name}, Back and Enter with marks that can’t be made`, { inBox }, async ({ s, box, says, open, went, left }) => {
+    await s.page.evaluate(() => { const at = HTMLCanvasElement.prototype, was = FileReader.prototype.readAsDataURL; FileReader.prototype.readAsDataURL = function () { window.__fail = () => { FileReader.prototype.readAsDataURL = was; this.onerror(new ProgressEvent('error')) } }; at.toBlob = go => go(new Blob(['x'])) })
+    await open(); await left(); await s.page.keyboard.press('Escape'); await box.fill('This.'); await box.press('Enter'); await s.rest(150)
+    check(`${name}: Enter waits for the marks`, await says() === 'Adding your marks first', await says())
+    await s.page.evaluate(() => window.__fail()); await s.rest()
+    check(`${name}: a failed read ends the wait, and nothing goes without them unsaid`, !(await s.sent()).length && await says() === 'Not sent: your marks couldn’t be added to a picture. Your words are still here.' && await box.inputValue() === 'This.', await says())
+    await box.press('Enter'); await s.rest(500); const all = await went()
+    check(`${name}: and Send works after that`, all.length === 1 && all[0].text === 'This.' && await box.inputValue() === '', [all, await says()])
+  })
+}
 exports.orders = async ({ start, check, pink, screen }) => {
   const png = Buffer.from(screen.split(',')[1], 'base64')
   const part = async (name, { inBox = false, most, ...o }, run) => {
@@ -50,28 +75,7 @@ exports.orders = async ({ start, check, pink, screen }) => {
       await box.press('Enter'); await s.rest(500); const all = await went()
       check(`${name}: and the newer ones go`, all.length === 1 && all[0].names.length === 1 && /, marked left, right$/.test(all[0].names[0]) && all[0].pinks[0] > 200, all)
     })
-    await part(`${name}, marks that can’t be made`, { inBox }, async ({ s, box, says, open, went, left }) => {
-      const why = 'Your marks couldn’t be added. Press Send in the picture to try again.', line = () => s.layer.locator('[data-mark-says]').innerText()
-      await breaks(s.page); await open(); await left(); await s.line.fill('Look.')
-      check(`${name}: when its marks can’t be added it says so`, await line() === why, await line())
-      await s.layer.locator('[type=submit]').click(); await s.rest()
-      check(`${name}: Send then sends nothing, and can be pressed again`, !(await s.sent()).length && await s.layer.count() === 1 && await s.layer.locator('[type=submit]').isEnabled() && await line() === why, await line())
-      await s.page.keyboard.press('Escape'); await s.rest()
-      check(`${name}: put away, the box says so`, await says() === why, await says())
-      await open()
-      check(`${name}: and the marks are still on it`, await s.act('undo').isVisible() && /marked left$/.test(await s.canvas.getAttribute('aria-label')))
-      await s.page.evaluate(() => { window.__mend(); window.__made() }); await s.layer.locator('[type=submit]').click(); await s.rest(900); const all = await went()
-      check(`${name}: sent again, it goes with them`, all.length === 1 && all[0].text === 'Look.' && all[0].names.length === 1 && all[0].pinks[0] > 100 && !await s.layer.count(), all)
-    })
-    await part(`${name}, Back and Enter with marks that can’t be made`, { inBox }, async ({ s, box, says, open, went, left }) => {
-      await s.page.evaluate(() => { const at = HTMLCanvasElement.prototype, was = FileReader.prototype.readAsDataURL; FileReader.prototype.readAsDataURL = function () { window.__fail = () => { FileReader.prototype.readAsDataURL = was; this.onerror(new ProgressEvent('error')) } }; at.toBlob = go => go(new Blob(['x'])) })
-      await open(); await left(); await s.page.keyboard.press('Escape'); await box.fill('This.'); await box.press('Enter'); await s.rest(150)
-      check(`${name}: Enter waits for the marks`, await says() === 'Adding your marks first', await says())
-      await s.page.evaluate(() => window.__fail()); await s.rest()
-      check(`${name}: a failed read ends the wait, and nothing goes without them unsaid`, !(await s.sent()).length && await says() === 'Not sent: your marks couldn’t be added to a picture. Your words are still here.' && await box.inputValue() === 'This.', await says())
-      await box.press('Enter'); await s.rest(500); const all = await went()
-      check(`${name}: and Send works after that`, all.length === 1 && all[0].text === 'This.' && await box.inputValue() === '', [all, await says()])
-    })
+    await broken(part, check, name, inBox)
   }
   await part('taken out while its file is written', { inBox: true }, async ({ s, box, says, open, went, left, made }) => {
     await s.page.evaluate(() => { const d = window.offlineVoyage.crew.own.draft, was = d.picture; d.picture = async src => { await new Promise(go => { window.__write = go }); return was(src) } })

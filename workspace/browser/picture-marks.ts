@@ -4,6 +4,7 @@ import { hintOf, markedName, namesOf, othersOf, pictureHTML, plainName } from '.
 import { CARRIES } from './own-pictures'
 import { board } from './picture-board'
 import { atBox, FULL, keeper, type Keeper, type Place } from './picture-keeper'
+export { picturesOf, type Coming } from './picture-keeper'
 
 // A picture opened large, to draw on and send back. What is drawn is never in the picture it is drawn on: the marked one is
 // a new picture in the message box, and is kept there as any other (own-pictures.ts), from the first line drawn. The words

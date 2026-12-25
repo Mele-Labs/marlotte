@@ -1,8 +1,7 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
 import type { Unsaved } from './closing-waits'
-import { CARRIES, boxRecord, pictures, sentFrom } from './own-pictures'
-import { pictureMarks } from './picture-marks'
-import { picturesOf, type Coming } from './picture-keeper'
+import { boxRecord, fits, pictures, sentFrom } from './own-pictures'
+import { pictureMarks, picturesOf, type Coming } from './picture-marks'
 import { menuUnder } from './menu'
 import { restOn, ANSWER } from './command'
 import { ownPlays } from './own-plays'
@@ -868,8 +867,7 @@ export function ownConversation(port: OwnPort, name: string, how: () => Paramete
 
   // ---- Pictures, files, places in Marlotte and long text ----
   let peeked: OwnPiece | undefined
-  // As many as one message can carry.
-  const room = (n: number) => { if (n >= CARRIES) feedback.textContent = 'One message can carry 20. Send this one first, or remove something.'; return n < CARRIES }
+  const room = (n: number) => fits(n, feedback)
   function paintPieces() {
     if (peeked && !pieces.includes(peeked)) peeked = undefined
     pieceRow.innerHTML = images.map((p, n) => ownPictureHTML(p, n, !record.failed())).join('') + pieces.map((p, n) => ownPieceHTML(p, n, p === peeked)).join('') + ownPeekHTML(peeked)
