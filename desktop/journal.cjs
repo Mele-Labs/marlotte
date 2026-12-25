@@ -215,7 +215,7 @@ function fold(voyage, brief, journal, check) {
     const old = step && !journal.partial ? work.reworded(step, id) : undefined, claim = work.claimed(id), redo = step && !journal.partial ? work.redo(step) : undefined
     // What was accepted before this: an earlier result of the same work, even one corrected since, or of the step's work before it.
     const prior = got || !step ? undefined : live.filter(a => a.body.step === b.step && a.seq < x.seq).map(a => work.of(a.id)).findLast(g => g?.on)
-    const past = got ? got.covers && !old ? undefined : got : prior
+    const past = got ? got.covers && !old && !redo ? undefined : got : prior
     const backs = journal.all.filter(h => h.kind === 'handback' && h !== back && (h === past?.on || (!superseded.has(h.id) && h.body.assignment === id)))
     const checks = journal.all.filter(v => v.kind === 'verification' && v.body.assignment === id && !superseded.has(v.id))
       .map(v => {
@@ -236,7 +236,7 @@ function fold(voyage, brief, journal, check) {
       // What came before it for the same work, oldest first.
       ...(backs.length ? { before: backs.map(handed) } : {}),
       checks,
-      accepted: got?.covers && !old ? taken(got) : undefined,
+      accepted: got?.covers && !old && !redo ? taken(got) : undefined,
       // Who says the owner accepted this, with no press of theirs here.
       ...(claim && !(got?.own && got.covers) ? { claimed: source(claim) } : {}),
       // The Engine takes no send-back of this work any more.
